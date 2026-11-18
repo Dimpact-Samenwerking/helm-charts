@@ -246,11 +246,14 @@
           mountPath: /tmp
       volumes:
       - name: work
-        emptyDir: {}
+        emptyDir:
+          sizeLimit: 64Mi
       - name: skip-flag
-        emptyDir: {}
+        emptyDir:
+          sizeLimit: 64Mi
       - name: tmp
-        emptyDir: {}
+        emptyDir:
+          sizeLimit: 64Mi
 {{- end }}
 {{- $operatorJobs := (index .Values "keycloak-operator").jobs }}
 {{- if and (index .Values "keycloak-operator").enabled $operatorJobs.ensurePodiumdAdminUser.enabled }}

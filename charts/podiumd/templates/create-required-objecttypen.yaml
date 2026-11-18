@@ -232,7 +232,58 @@ metadata:
     {{- include "openobject.configLabels" . | nindent 4 }}
 spec:
   ttlSecondsAfterFinished: 600
-  template:{{ $podTemplate }}
+  template:
+    spec:
+      containers:
+        - image: {{ include "podiumd.image" .Values.objecten.image }}
+          command: {{ include "podiumd.retryCommand" (list "/jobs/create-required-objecttypen.py") }}
+          name: create-required-objecttypen
+          resources:
+            {{- toYaml .Values.objecten.create_required_objecttypen_job.resources | nindent 12 }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          envFrom:
+            - configMapRef:
+                name: create-required-objecttypen-configmap
+          env:
+            - name: AUTHORIZATION_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: create-required-objecttypen-secret
+                  key: authorization-token
+          volumeMounts:
+            - mountPath: /jobs
+              name: jobs
+            - mountPath: /schemas
+              name: schemas
+              readOnly: true
+            - mountPath: /tmp
+              name: tmp
+      volumes:
+        - configMap:
+            defaultMode: 0755
+            name: create-required-objecttypen-configmap
+          name: jobs
+        - configMap:
+            name: create-required-objecttypen-schemas
+          name: schemas
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+      {{- with .Values.objecten.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      restartPolicy: OnFailure
+  backoffLimit: {{ .Values.objecten.create_required_objecttypen_job.backoffLimit | default 10 }}
+  activeDeadlineSeconds: {{ .Values.objecten.create_required_objecttypen_job.activeDeadlineSeconds | default 900 }}
 {{- end }}
 {{- end }}
 {{- end }}
