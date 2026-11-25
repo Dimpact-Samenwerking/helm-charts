@@ -28,6 +28,12 @@
   version: "3.15.2-slim"
   digest: "sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e"
 
+#   sidecar: redis-operator - redis-sentinel v8.10.1 (new)
+- name: opstree/redis-sentinel
+  url: quay.io/opstree/redis-sentinel
+  version: "v8.10.1"
+  digest: "sha256:99c6953e947b8e958198b6670d44800f388240a5e1939414be39a74c05953c0e"
+
 # openzaak 1.29.3 -> 1.31.1
 - name: openzaak/open-zaak
   url: docker.io/openzaak/open-zaak
