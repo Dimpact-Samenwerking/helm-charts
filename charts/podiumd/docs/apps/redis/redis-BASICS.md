@@ -119,8 +119,9 @@ memory as **"Increase for production"**: Redis holds all Celery task queues
 and Django caches, so memory grows with queued task volume; the suggested
 production sizing (request 256Mi, limit 512Mi) is already the chart default —
 monitor and raise per environment if queues back up. CPU numbers are idle-ish
-baselines, not peaks. The 3-replica StatefulSet has built-in quorum; a PDB is
-not required but `minAvailable: 2` may be added to protect quorum.
+baselines, not peaks. The redis-operator creates a PDB for the 3 Redis pods
+(`maxUnavailable: 1`, see [redis-ha.md](redis-ha.md)): a node drain evicts one
+Redis pod at a time.
 
 ## Integrating a new app with Redis
 
