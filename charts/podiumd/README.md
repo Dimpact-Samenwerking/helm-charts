@@ -872,10 +872,9 @@ PodiumD Helm chart
 | openbeheer.configuration.data | string | `""` |  |
 | openbeheer.configuration.enabled | bool | `true` |  |
 | openbeheer.configuration.job.backoffLimit | int | `12` |  |
-| openbeheer.configuration.job.enabled | bool | `true` |  |
-| openbeheer.configuration.job.resources | object | `{}` |  |
+| openbeheer.configuration.job.enabled | bool | `false` |  |
+| openbeheer.configuration.job.resources | object | `{"limits":{"cpu":"500m","memory":"512Mi"},"requests":{"cpu":"50m","memory":"256Mi"}}` | Resources of the setup_configuration Job (one Django process). podiumd renders this Job (podiumd-chart-50), so it sets them, as for the other apps. |
 | openbeheer.configuration.job.restartPolicy | string | `"Never"` |  |
-| openbeheer.configuration.job.ttlSecondsAfterFinished | int | `600` |  |
 | openbeheer.configuration.oidcUrl | string | `""` | Public https URL of this component; the Keycloak client's redirect URIs are built from it. No default: the render fails while the component is enabled and this is empty or an example.nl URL. E.g. `https://openbeheer.example.nl`. |
 | openbeheer.configuration.overwrite | bool | `false` |  |
 | openbeheer.configuration.pkceEnabled | bool | `false` | Enable PKCE (S256) on the Keycloak client. Keep false: the app cannot send PKCE yet (mozilla-django-oidc-db has no OIDC_USE_PKCE setting, and oidc_use_pkce in configuration.data is not read), so with this on the login fails. See docs/apps/keycloak/keycloak-security-updates.md, PKCE Enforcement. |
