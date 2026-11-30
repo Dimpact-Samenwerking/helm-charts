@@ -1468,7 +1468,7 @@ apps whose setup_configuration Job podiumd runs as a plain Job. Their own
 post-install/post-upgrade hook Jobs ran one after another.
 */}}
 {{- define "podiumd.maykinConfigJobApps" -}}
-objecten openarchiefbeheer openformulieren openinwoner openklant opennotificaties openvtb openzaak referentielijsten
+objecten openarchiefbeheer openbeheer openformulieren openinwoner openklant opennotificaties openvtb openzaak referentielijsten
 {{- end -}}
 
 {{/*

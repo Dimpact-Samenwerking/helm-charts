@@ -2931,13 +2931,24 @@ openbeheer:
     enabled: true
     overwrite: false
     job:
-      enabled: true
+      # false: podiumd runs this Job as a plain Job named openbeheer-config-<revision>,
+      # together with the other apps' (templates/maykin-config-jobs.yaml,
+      # podiumd-chart-50). true keeps the sub-chart's own Job with the fixed name
+      # openbeheer-config, which an upgrade cannot change while it still exists.
+      enabled: false
       # Enough retries to outlast Keycloak still pulling its image on a fresh
       # install (podiumd-chart-31).
       backoffLimit: 12
-      ttlSecondsAfterFinished: 600
       restartPolicy: Never
-      resources: {}
+      # -- Resources of the setup_configuration Job (one Django process). podiumd
+      # renders this Job (podiumd-chart-50), so it sets them, as for the other apps.
+      resources:
+        requests:
+          cpu: 50m
+          memory: 256Mi
+        limits:
+          cpu: 500m
+          memory: 512Mi
     # Secret substitution inside configuration.data uses django-setup-configuration's
     # `value_from: {env: VAR}` pattern (v0.11.0+). Shell-style `${VAR}` references are
     # NOT resolved at runtime. Exception: header fields with a literal prefix
