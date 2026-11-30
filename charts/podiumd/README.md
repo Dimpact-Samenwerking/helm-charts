@@ -1327,7 +1327,7 @@ PodiumD Helm chart
 | openzaak.podSecurityContext.seccompProfile.type | string | `"RuntimeDefault"` |  |
 | openzaak.replicaCount | int | `2` |  |
 | openzaak.resources.requests.cpu | string | `"1"` |  |
-| openzaak.resources.requests.memory | string | `"1Gi"` |  |
+| openzaak.resources.requests.memory | string | `"1280Mi"` |  |
 | openzaak.securityContext.allowPrivilegeEscalation | bool | `false` |  |
 | openzaak.settings.allowedHosts | string | `".svc.cluster.local"` |  |
 | openzaak.settings.cache.axes | string | `"redis-ha-master:6379/4"` |  |
@@ -1342,7 +1342,7 @@ PodiumD Helm chart
 | openzaak.settings.email.useTLS | bool | `true` |  |
 | openzaak.settings.uwsgi.harakiri | string | `"120"` | Seconds after which uWSGI restarts a process with a request still running (open-zaak-21). |
 | openzaak.settings.uwsgi.maxRequests | string | `"1000"` |  |
-| openzaak.settings.uwsgi.processes | string | `"2"` |  |
+| openzaak.settings.uwsgi.processes | string | `"3"` |  |
 | openzaak.settings.uwsgi.threads | string | `"4"` |  |
 | openzaak.tags.redis | bool | `false` |  |
 | openzaak.worker.livenessProbe.enabled | bool | `true` |  |

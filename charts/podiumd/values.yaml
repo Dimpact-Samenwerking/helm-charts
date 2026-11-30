@@ -928,7 +928,10 @@ openzaak:
       # -- Set to debug for test/acceptance environments
       logLevel: warning
     uwsgi:
-      processes: "2"
+      # podiumd-chart-51: a uWSGI process runs Python and uses about one core
+      # (GIL); under parallel load 2 processes per pod queued requests. 3 gave
+      # 11 % more throughput for about 170 MiB more memory per pod.
+      processes: "3"
       threads: "4"
       maxRequests: "1000"
       # open-zaak-21: a safety net for a process that hangs anyway; remove it with
@@ -963,8 +966,9 @@ openzaak:
       # podiumd-chart-51: under parallel load one pod used p95 1.68, peak 2.34
       # cores; with two replicas each needs about half, plus headroom.
       cpu: "1"
-      # Peaked at 872Mi storing four concurrent 45 MB documents.
-      memory: 1Gi
+      # Peaked at 872Mi storing four concurrent 45 MB documents with 2 uWSGI
+      # processes; the third adds about 170 MiB.
+      memory: 1280Mi
   worker:
     replicaCount: 1
     livenessProbe:
