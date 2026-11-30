@@ -2721,16 +2721,16 @@ openinwoner:
     #       containers:
     #       - name: elasticsearch
     #         resources:
-    #           # tune for larger environments; memory should match ES_JAVA_OPTS heap settings
+    #           # tune for larger environments; heap at most half of the memory limit
     #           requests:
     #             cpu: 200m
-    #             memory: 1536Mi
+    #             memory: 2Gi
     #           limits:
     #             cpu: 1000m
-    #             memory: 1536Mi
+    #             memory: 2Gi
     #         env:
     #         - name: ES_JAVA_OPTS
-    #           value: "-Xms1g -Xmx1g"   # set heap to ~75% of memory limit; increase for larger envs
+    #           value: "-Xms1g -Xmx1g"   # heap at most half of the memory limit
     #         - name: PRE_STOP_ADDITIONAL_WAIT_SECONDS
     #           value: "15"
     #   # volumeClaimTemplates is immutable — changing it requires deleting the StatefulSet and PVC manually.
