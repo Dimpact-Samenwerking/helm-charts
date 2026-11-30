@@ -15,25 +15,24 @@ Resource requests and limits for all chart components. Values reflect the chart 
 
 PDBs prevent all pods of a workload from being evicted simultaneously during node maintenance. They are only meaningful for components running **2 or more replicas**.
 
-**PDBs managed automatically by operators** (no manual configuration needed):
+**PDBs created by operators** (no chart setting needed):
 
-- `zac-solr-solrcloud` — `maxUnavailable: 2` (Solr Operator)
-- `zac-solr-solrcloud-zookeeper` — `maxUnavailable: 1` (Solr Operator)
-- `kiss-es-default` — `minAvailable: 1` (ECK Operator)
-- `openinwoner-elasticsearch-es-default` — `minAvailable: 0` (ECK Operator; should be raised to 1 for ≥2 ES nodes on production)
+- `redis-ha-replication`: `maxUnavailable: 1` (redis-operator, `redis-operator.redis-ha.pdb`)
+- `zac-solr-solrcloud`: `maxUnavailable: 25%` (Solr Operator, SolrCloud `availability.podDisruptionBudget`); with 3 Solr pods one at a time
+- `zac-solr-solrcloud-zookeeper`: `maxUnavailable: 1` (ZooKeeper operator, ZookeeperCluster `maxUnavailableReplicas`); with one ZooKeeper pod it does not block a node drain
+- `kiss-es-default`, `openinwoner-elasticsearch-es-default`: `minAvailable: 0` (ECK Operator, for a single Elasticsearch node; should be raised to 1 for ≥2 ES nodes on production)
 
-**PDBs to add manually for production** (components with ≥2 replicas where no PDB exists):
+**PDBs rendered by the chart or its sub-charts:**
 
-| Component | Recommended PDB |
-|-----------|-----------------|
-| openzaak | `minAvailable: 1` |
-| openklant | `minAvailable: 1` |
-| openformulieren | `minAvailable: 1` |
-| openinwoner | `minAvailable: 1` |
-| opennotificaties | `minAvailable: 1` |
-| objecten | `minAvailable: 1` |
-| keycloak | `minAvailable: 1` |
-| contact-web (KISS) | `minAvailable: 1` |
+| Component | PDB | Values |
+|-----------|-----|--------|
+| openzaak, opennotificaties, objecten, openklant, openformulieren, openinwoner | `maxUnavailable: 1` | `<component>.pdb` (on by default) |
+| Frank!Gateway gateway, dashboard, shim, oauth2-proxy (per instance) | `maxUnavailable: 1` | `frankgateway.podDisruptionBudget` (on by default; only for a workload with more than one replica) |
+| Frank!Gateway etcd | `maxUnavailable: 1` | `frankgateway.etcd.podDisruptionBudget` (only with more than one etcd replica) |
+| OpenBao | `maxUnavailable: 1` | OpenBao chart, HA mode |
+| keycloak | `maxUnavailable: 1` | `keycloak.podDisruptionBudget.enabled` (off by default; only with more than one instance) |
+
+**No PDB:** contact-web (KISS). The kiss chart's PDB selector also matches the contact-*-sync CronJob pods, which makes it block node drains; it needs a vendor fix (see `kiss` in `values.yaml`).
 
 > Components with a single replica (ClamAV, ZAC, workers, beats, nginx sidecars, operators) should **not** have a PDB — it would block node drains entirely.
 
