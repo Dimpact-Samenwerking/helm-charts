@@ -20,7 +20,7 @@
 - name: nginx/nginx-unprivileged
   url: docker.io/nginx/nginx-unprivileged
   version: "1.31.10"
-  digest: "sha256:a3ee8631f59c109deead35eef91f428233151b50ed5ee433057f3a93ca570c2c"
+  digest: "sha256:7927738224266bab96cffa83e8dd1c97c9a31322195671c3654323dd240a8f77"
 
 - name: curlimages/curl
   url: docker.io/curlimages/curl
@@ -60,7 +60,7 @@
 - name: library/python
   url: docker.io/library/python
   version: "3.15.2-slim"
-  digest: "sha256:63bb298d2b7b88f176f51b5189f54ce6535c997682ea70885d2132f5d473a8a5"
+  digest: "sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e"
 
 - name: opstree/redis-operator
   url: quay.io/opstree/redis-operator
@@ -220,7 +220,7 @@
 - name: clamav/clamav
   url: docker.io/clamav/clamav
   version: "1.5.5"
-  digest: "sha256:64e30c0bf976198024deb3dc6d5cfe2485fb969c0f73549ba0fdb364b9469614"
+  digest: "sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56"
 
 - name: sergeymakinen/clamav_exporter
   url: docker.io/sergeymakinen/clamav_exporter
