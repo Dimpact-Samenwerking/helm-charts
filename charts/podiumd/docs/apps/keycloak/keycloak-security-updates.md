@@ -162,6 +162,19 @@ Settings that are already at a secure default are logged for audit purposes but 
 - **History:** Flagged in the GreyBox Pentest Rotterdam (2026-06-11) as "Direct Access Grants toegestaan op public client" (tracked as [IN-2289](https://dimpact.atlassian.net/browse/IN-2289)). Direct Access Grants were kept as-is (they are the legitimate bootstrap path), and the browser-flow lockdown was added as a follow-up hardening step. **Solves [IN-2456](https://dimpact.atlassian.net/browse/IN-2456).**
 - **Implementation:** `keycloak-master-realm-config.yaml` → `clients` → `admin-cli.standardFlowEnabled: false`, `implicitFlowEnabled: false`
 
+### Account Console (Self-Service Portal)
+
+| Setting | Value | Keycloak default | Status |
+|---|---|---|---|
+| `account-console` client | `enabled: false` | enabled | ✅ Configured (was enabled) |
+| `account` client | `enabled: false` | enabled | ✅ Configured (was enabled) |
+
+**`account-console` and `account` clients disabled** ← explicitly set
+
+- **Standard:** BIO 2.0 / ISO 27002:2022 maatregel **8.2** (Geprivilegieerde toegangsrechten); **OWASP ASVS 4.0 V2.1**
+- **Why:** `/realms/master/account/` answered on the public Keycloak host of every environment, also where the admin host has an IP allowlist. Master holds only administrators, who set up OTP through the required action at login and need no self-service portal. Same setting as the podiumd realm.
+- **Implementation:** `keycloak-master-realm-config.yaml` → `clients` → `account-console.enabled: false`, `account.enabled: false`
+
 ### Audit Logging
 
 | Setting | Current value | Keycloak default | Status |
@@ -215,6 +228,22 @@ a realm created by an earlier chart version keeps its 90-day value.
 - **Standard:** BIO 2.0 / ISO 27002:2022 maatregel **8.2** (Geprivilegieerde toegangsrechten); **OWASP ASVS 4.0 V4.1.3** (least privilege)
 - **Why:** Before Keycloak 26.8.0 (CVE-2026-12388) an administrator with only `manage-identity-providers` could add a mapper that grants an admin role, and so escalate their own privileges. Keycloak now refuses such a mapper, on create and update and at broker login, unless an administrator with `manage-realm` enables the setting on the identity provider. Environments that log admins in through an identity provider (`oidc-hardcoded-role-idp-mapper` with role `admin`) need it on that one identity provider only.
 - **Implementation:** environment values `keycloak.config.adminIdentityProviders.identityProviders[].config.allowAdminRoleMapping` (example in `values.yaml`); `templates/validations.yaml` fails the render, when the master realm import job is enabled (`keycloak-operator.jobs.importMasterRealm.enabled`), when an `oidc-hardcoded-role-idp-mapper` in `keycloak.config.adminIdentityProviderMappers` grants `admin`, `create-realm`, or a `realm-management` or `<realm>-realm` client role through an identity provider in the values without it. Composite roles and group mappers are not detected ([IN-3203](https://dimpact.atlassian.net/browse/IN-3203)).
+
+## Server Features
+
+### Disabled Features
+
+| Setting | Value | Keycloak default | Status |
+|---|---|---|---|
+| `impersonation` | disabled | enabled | ✅ Configured (was enabled) |
+| `device-flow` | disabled | enabled | ✅ Configured (was enabled) |
+| `ciba` | disabled | enabled | ✅ Configured (was enabled) |
+
+**`keycloak.features.disabled: [impersonation, device-flow, ciba]`** ← changed from Keycloak defaults
+
+- **Standard:** BIO 2.0 / ISO 27002:2022 maatregel **8.2** (Geprivilegieerde toegangsrechten); **OWASP ASVS 4.0 V2.1** — unused authentication flows must be disabled
+- **Why:** Impersonation lets an administrator act as any user without that user's credentials. The OAuth Device Authorization Grant and CIBA are login flows that no PodiumD client uses. Turning the features off removes their endpoints in every realm.
+- **Implementation:** `values.yaml` → `keycloak.features.disabled`; `templates/keycloak-cr.yaml` → `spec.features.disabled` (`--features-disabled`). Keycloak does not start with an unknown feature name.
 
 ## Podiumd Realm
 

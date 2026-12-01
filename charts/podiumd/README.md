@@ -403,6 +403,7 @@ PodiumD Helm chart
 | keycloak.externalDatabase.port | int | `5432` |  |
 | keycloak.externalDatabase.user | string | `""` |  |
 | keycloak.externalDatabase.vendor | string | `"postgres"` |  |
+| keycloak.features.disabled | list | `["impersonation","device-flow","ciba"]` | Keycloak features turned off (`--features-disabled`). Default: admins logging in as another user (`impersonation`) and the device and CIBA login flows, which no PodiumD client uses. An unknown name stops Keycloak from starting. |
 | keycloak.features.enabled | list | `[]` |  |
 | keycloak.hostname | object | `{"admin":"","hostname":"","useRealmFrontendUrl":false}` | hostname configuration for keycloak-operator. `hostname` falls back to config.adminFrontendUrl, or with `useRealmFrontendUrl` to config.realmFrontendUrl first; `admin` falls back to config.adminFrontendUrl |
 | keycloak.hostname.useRealmFrontendUrl | bool | `false` | Without `hostname`, use config.realmFrontendUrl as Keycloak's public hostname instead of config.adminFrontendUrl. For fresh installs; on an existing environment, turning it on moves the public hostname and restarts Keycloak (see docs/apps/keycloak/keycloak-BASICS.md). |
