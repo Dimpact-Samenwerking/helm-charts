@@ -176,8 +176,8 @@ Expected outage of the writes, per failure:
 
 | Failure | Outage | Writes lost |
 | --- | --- | --- |
-| Master pod stopped by Kubernetes (drain, rollout, `kubectl delete pod`) | 1 to 3 seconds (minikube, and a node drain on a 3-node AKS cluster): the preStop failover; writes wait during the switch | none: the old master is paused before the promotion |
-| Master process or container dies, master node fails | about 10 seconds: 5 s until the sentinels call it down, the failover, the labeller (9 s measured; a failed node adds up to 3 s of timeouts per check) | the writes the replicas had not received yet (asynchronous replication: usually under a second) |
+| Master pod stopped by Kubernetes (drain, rollout, `kubectl delete pod` without `--force`) | 1 to 3 seconds (minikube, and a node drain on a 3-node AKS cluster): the preStop failover; writes wait during the switch | none: the old master is paused before the promotion |
+| Master process or container dies (OOM kill), master node fails, forced pod deletion, master pod stopped together with a sentinel | about 10 seconds: 5 s until the sentinels call it down, the failover, the labeller (9 s measured; a failed node adds up to 3 s of timeouts per check) | the writes the replicas had not received yet: [Writes lost at a failover](#writes-lost-at-a-failover) |
 | Network partition that cuts the master off from the sentinels' majority | as above for apps on the majority side | also the writes that apps on the master's side still send to the old master; they are dropped when it rejoins as a replica |
 | A replica or one sentinel | none | none |
 | Two of three nodes, or two sentinels | no failover: Redis is down until a pod returns, as before 4.11.0 | as above |
@@ -210,6 +210,35 @@ hook and the hostname settings from them. Going from 3 pods back to 1 recreates 
 Redis is down for about 35 s (minikube), and the old pod logs `FailedPreStopHook`: its preStop
 hook (still the Sentinel one) asks the sentinels for a failover while they are being removed,
 and the operator's `redis-cli` call has no timeout, so it waits until the grace period ends.
+
+### Writes lost at a failover
+
+Redis acknowledges a write as soon as the master has it, and sends it to the replicas
+afterwards (asynchronous replication). When the master goes without warning, the writes it
+acknowledged but had not sent on yet are gone after the takeover: the new master never had them.
+
+- **When:** an unannounced master loss: the Redis process or container is killed (OOM kill), the
+  master's node fails, the pod is deleted with `--force`, or the master pod is stopped together
+  with a sentinel (its preStop failover needs the sentinels). In a network partition the writes
+  that apps still send to the old master are lost as well (table above).
+- **Not:** a drain, a rollout or a plain `kubectl delete pod`. The preStop hook fails over first,
+  and the old master is paused before the promotion, so the replicas have every write.
+- **How much:** what the replicas were behind, usually well under a second of writes. A chaos
+  test on a 3-node AKS cluster (master pod and one sentinel deleted) lost 1 of 275 writes that
+  `redis-ha-master` had acknowledged; the replicas were 327 and 4,929 bytes behind.
+
+What a lost write means for the apps:
+
+- **Cache:** the entry is missing and the app fetches it again; only that request is slower.
+- **Sessions** kept in Redis: the user logs in again.
+- **Celery broker:** a task message that was just queued can be lost, and that task does not
+  run. A periodic task runs again at its next beat; a one-off task is not retried.
+
+`min-replicas-to-write` and `min-replicas-max-lag` do not close the window: they only refuse
+writes when no replica has answered within the lag (seconds), so a write acknowledged within
+that lag can still be lost, and they add a write outage when the replicas are gone. Only a client
+that waits for the replicas (Redis `WAIT`) or a durable broker would close it. None of the apps
+does that, and the chart cannot add it.
 
 ## Failover safeguards (since 4.10.0)
 
