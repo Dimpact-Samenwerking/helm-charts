@@ -154,21 +154,26 @@ data:
       # version when it is listed in updateExistingVersions and its latest
       # published version's schema differs from the chart's. Drafts are skipped:
       # the API accepts a new version on top of a draft, and a draft's schema is
-      # not what clients use.
+      # not what clients use. An unlisted type with a different schema only gets
+      # a warning: Helm cannot see the published schema, this Job can, and the
+      # Job stays green so the deploy goes on.
       if 'version' not in objecttype:
         publishVersion(objecttype, "creating version")
         print(f"created version for objecttype {objecttype['name']} ({objecttype['uuid']})")
+        continue
+      published = [v for v in listAll(
+        f"{objecttypes_url}/objecttypes/{objecttype['uuid']}/versions",
+        f"listing versions of objecttype {objecttype['name']}"
+      ) if v.get('status') == 'published']
+      latest_schema = max(published, key=lambda v: v['version'])['jsonSchema'] if published else None
+      if latest_schema == schemas[objecttype['name']]:
+        print(f"schema unchanged for objecttype {objecttype['name']} ({objecttype['uuid']}), skipping")
       elif objecttype['name'] in update_existing_versions:
-        published = [v for v in listAll(
-          f"{objecttypes_url}/objecttypes/{objecttype['uuid']}/versions",
-          f"listing versions of objecttype {objecttype['name']}"
-        ) if v.get('status') == 'published']
-        latest_schema = max(published, key=lambda v: v['version'])['jsonSchema'] if published else None
-        if latest_schema != schemas[objecttype['name']]:
-          publishVersion(objecttype, "publishing updated version")
-          print(f"published updated version for objecttype {objecttype['name']} ({objecttype['uuid']}): schema changed")
-        else:
-          print(f"schema unchanged for objecttype {objecttype['name']} ({objecttype['uuid']}), skipping")
+        publishVersion(objecttype, "publishing updated version")
+        print(f"published updated version for objecttype {objecttype['name']} ({objecttype['uuid']}): schema changed")
+      else:
+        print(f"WARNING: objecttype {objecttype['name']} ({objecttype['uuid']}): its latest published schema differs from the chart's;"
+              f" add it to objecten.create_required_objecttypen_job.updateExistingVersions; upgrade guide C2")
 ---
 apiVersion: batch/v1
 kind: Job
