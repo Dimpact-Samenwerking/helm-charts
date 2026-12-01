@@ -190,9 +190,17 @@ def test_existing_objecttypes_without_versions_only_get_a_version(
     assert sorted(api.name_of(path) for path, _ in api.posts) == sorted(schemas)
 
 
+def warnings(capsys: pytest.CaptureFixture[str]) -> list[str]:
+    return [line for line in capsys.readouterr().out.splitlines() if line.startswith("WARNING:")]
+
+
 @pytest.mark.parametrize("update_existing_versions", [None, []])
 def test_objecttypes_with_a_version_are_left_alone_by_default(
-    api: ObjecttypesApi, run_job: RunJob, schemas: dict[str, object], update_existing_versions: list[str] | None
+    api: ObjecttypesApi,
+    run_job: RunJob,
+    schemas: dict[str, object],
+    update_existing_versions: list[str] | None,
+    capsys: pytest.CaptureFixture[str],
 ):
     for name in sorted(schemas):
         api.add(name, ("published", {"old": True}))
@@ -200,6 +208,49 @@ def test_objecttypes_with_a_version_are_left_alone_by_default(
     run_job(update_existing_versions)
 
     assert api.posts == []
+    assert len(warnings(capsys)) == len(schemas)
+
+
+def test_an_unlisted_objecttype_with_another_published_schema_gets_a_warning(
+    api: ObjecttypesApi, run_job: RunJob, schemas: dict[str, object], capsys: pytest.CaptureFixture[str]
+):
+    """podiumd-chart-42: an upgraded estate keeps its old Productaanvraag-Dimpact schema unless it opts in."""
+    for name in sorted(schemas):
+        api.add(name, ("published", {"old": True} if name == PRODUCTAANVRAAG else schemas[name]))
+
+    run_job(None)
+
+    assert api.posts == []
+    expected = (
+        f"WARNING: objecttype {PRODUCTAANVRAAG} (uuid-{PRODUCTAANVRAAG}): its latest published schema differs from"
+        " the chart's; add it to objecten.create_required_objecttypen_job.updateExistingVersions; upgrade guide C2"
+    )
+    assert warnings(capsys) == [expected]
+
+
+@pytest.mark.parametrize(
+    ("existing", "update_existing_versions"),
+    [([], None), ([("published", {"old": True})], [PRODUCTAANVRAAG])],
+    ids=["created", "listed"],
+)
+def test_a_created_or_listed_objecttype_gets_no_warning(
+    api: ObjecttypesApi,
+    run_job: RunJob,
+    schemas: dict[str, object],
+    capsys: pytest.CaptureFixture[str],
+    existing: list[tuple[str, object]],
+    update_existing_versions: list[str] | None,
+):
+    for name in sorted(schemas):
+        if name == PRODUCTAANVRAAG:
+            api.add(name, *existing)
+        else:
+            api.add(name, ("published", schemas[name]))
+
+    run_job(update_existing_versions)
+    run_job(update_existing_versions)
+
+    assert warnings(capsys) == []
 
 
 def test_a_listed_objecttype_gets_a_new_version_when_its_published_schema_differs(
