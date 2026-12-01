@@ -144,6 +144,11 @@ keycloak:
   name: "keycloak"
   features:
     enabled: []
+    # -- Keycloak features turned off (`--features-disabled`). Default: admins logging in as another user (`impersonation`) and the device and CIBA login flows, which no PodiumD client uses. An unknown name stops Keycloak from starting.
+    disabled:
+      - impersonation
+      - device-flow
+      - ciba
   # -- hostname configuration for keycloak-operator. `hostname` falls back to config.adminFrontendUrl, or with `useRealmFrontendUrl` to config.realmFrontendUrl first; `admin` falls back to config.adminFrontendUrl
   hostname:
     hostname: ""
