@@ -1726,6 +1726,26 @@ openarchiefbeheer:
     #repository: maykinmedia/open-archiefbeheer
     tag: "2.2.0@sha256:890a7f77c0bd1483b96796d5dee9c71bf4c835a0868b026e20a6fc12d54c1468"
 
+  # open-archiefbeheer-15: 2.2.0 queues audit-log entries (TIMELINE_HANDLER_USE_QUEUE, hard-coded
+  # True, no env var); the queue drops entries and the destruction report crashes on one not yet
+  # written. templates/openarchiefbeheer-settings.yaml renders a settings module that imports
+  # baseModule and turns the queue off; settings.djangoSettingsModule selects it. Remove these,
+  # the template and its render check once upstream makes the queue configurable or fixes it.
+  # Helm replaces lists: an environment that sets its own extraVolumes or extraVolumeMounts
+  # repeats these items; the render checks it.
+  podiumdSettings:
+    # -- Settings module the podiumd module imports first, e.g. an environment's own module that imports openarchiefbeheer.conf.docker.
+    baseModule: openarchiefbeheer.conf.docker
+  extraVolumes:
+    - name: podiumd-settings
+      configMap:
+        name: openarchiefbeheer-podiumd-settings
+  extraVolumeMounts:
+    - name: podiumd-settings
+      mountPath: /app/src/openarchiefbeheer/conf/podiumd.py
+      subPath: podiumd.py
+      readOnly: true
+
   resources:
     limits: {}
     requests:
@@ -1742,6 +1762,8 @@ openarchiefbeheer:
       port: 587
       useTLS: true
       defaultFrom: ""
+    # The podiumd module of podiumdSettings above (open-archiefbeheer-15).
+    djangoSettingsModule: openarchiefbeheer.conf.podiumd
     # -- Name of the environment (used for displaying purposes)
     environment: ""
     requestsReadTimeout: "5000"
