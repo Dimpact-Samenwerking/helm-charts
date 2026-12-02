@@ -749,6 +749,10 @@ PodiumD Helm chart
 | openarchiefbeheer.settings.celery.brokerUrl | string | `"redis://redis-ha-master:6379/14"` |  |
 | openarchiefbeheer.settings.celery.logLevel | string | `"info"` | Log level of the celery worker and beat. On warning beat logs only its startup banner and the worker a few lines a day, so they hardly show in Grafana. Set to debug for test/acceptance environments. |
 | openarchiefbeheer.settings.celery.resultBackend | string | `"redis://redis-ha-master:6379/14"` |  |
+| openarchiefbeheer.settings.email.defaultFrom | string | `""` |  |
+| openarchiefbeheer.settings.email.host | string | `"localhost"` |  |
+| openarchiefbeheer.settings.email.port | int | `587` |  |
+| openarchiefbeheer.settings.email.useTLS | bool | `true` |  |
 | openarchiefbeheer.settings.environment | string | `""` | Name of the environment (used for displaying purposes) |
 | openarchiefbeheer.settings.frontend.apiPath | string | `"/api/v1"` |  |
 | openarchiefbeheer.settings.frontend.apiUrl | string | `""` |  |
