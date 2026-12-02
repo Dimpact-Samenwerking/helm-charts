@@ -106,6 +106,34 @@
 {{- end -}}
 {{- end -}}
 
+{{- /* open-archiefbeheer-15: without the podiumd settings module the audit-log queue stays on.
+     An environment's own extraVolumeMounts replace podiumd's list, and the module must be
+     selected and mounted, or every container fails to start or runs with the queue. */ -}}
+{{- if .Values.openarchiefbeheer.enabled -}}
+{{- $oab := .Values.openarchiefbeheer -}}
+{{- $oabMount := false -}}
+{{- range $m := $oab.extraVolumeMounts | default list -}}
+{{- if and (kindIs "map" $m) (eq (toString $m.mountPath) "/app/src/openarchiefbeheer/conf/podiumd.py") -}}{{- $oabMount = true -}}{{- end -}}
+{{- end -}}
+{{- $oabVolume := false -}}
+{{- range $vol := $oab.extraVolumes | default list -}}
+{{- if and (kindIs "map" $vol) (eq (toString (($vol.configMap | default dict).name)) "openarchiefbeheer-podiumd-settings") -}}{{- $oabVolume = true -}}{{- end -}}
+{{- end -}}
+{{- $oabProblems := list -}}
+{{- if ne (toString $oab.settings.djangoSettingsModule) "openarchiefbeheer.conf.podiumd" -}}
+{{- $oabProblems = append $oabProblems (printf "settings.djangoSettingsModule is %q: remove it (default openarchiefbeheer.conf.podiumd) and put an own module in podiumdSettings.baseModule" (toString $oab.settings.djangoSettingsModule)) -}}
+{{- end -}}
+{{- if not $oabVolume -}}
+{{- $oabProblems = append $oabProblems "extraVolumes lacks podiumd-settings (ConfigMap openarchiefbeheer-podiumd-settings): Helm replaces lists, repeat podiumd's item" -}}
+{{- end -}}
+{{- if not $oabMount -}}
+{{- $oabProblems = append $oabProblems "extraVolumeMounts lacks podiumd-settings (mountPath /app/src/openarchiefbeheer/conf/podiumd.py, subPath podiumd.py): Helm replaces lists, repeat podiumd's item" -}}
+{{- end -}}
+{{- if $oabProblems -}}
+{{- fail (printf "openarchiefbeheer: podiumd's settings module turns off Open Archiefbeheer 2.2.0's audit-log queue, which drops audit entries (open-archiefbeheer-15):\n  %s\nSee openarchiefbeheer in docs/_UPGRADE_PATHS/4.10.3-to-4.11.0-values-deltas.md" (join "\n  " $oabProblems)) -}}
+{{- end -}}
+{{- end -}}
+
 {{- /* Open Archiefbeheer 2.1+ setup-configuration has one external_registers field per
      plugin, typed but not Optional: a missing plugin fails the openarchiefbeheer-config
      hook Job, and with it the helm upgrade. */ -}}
