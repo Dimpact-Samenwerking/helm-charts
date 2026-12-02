@@ -94,8 +94,8 @@
 
 - name: maykinmedia/open-archiefbeheer
   url: docker.io/maykinmedia/open-archiefbeheer
-  version: "2.0.0"
-  digest: "sha256:e5217d748869c62d26393311c3cfdcaacf69d8dde80ca3bc172ff41f3885f0ff"
+  version: "2.2.0"
+  digest: "sha256:890a7f77c0bd1483b96796d5dee9c71bf4c835a0868b026e20a6fc12d54c1468"
 
 - name: maykinmedia/open-klant
   url: docker.io/maykinmedia/open-klant
