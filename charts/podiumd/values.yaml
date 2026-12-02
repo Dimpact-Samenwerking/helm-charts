@@ -1685,6 +1685,8 @@ openarchiefbeheer:
     #   #   objecten  -> objecten-api
     #   # A mismatch silently breaks that register's link. See
     #   # docs/_UPGRADE_PATHS/4.7.3-to-4.7.4-upgrade.md.
+    #   # List every plugin (openklant, objecten, openproduct): from 2.1 setup-configuration
+    #   # refuses external_registers with one missing. The render checks it.
     #   external_registers_enabled: true
     #   external_registers:
     #     openklant:
@@ -1695,6 +1697,9 @@ openarchiefbeheer:
     #       enabled: true
     #       services_identifiers:
     #       - objecten-api
+    #     openproduct:
+    #       enabled: false
+    #       services_identifiers: []
 
     #   oidc_db_config_enable: true
     #   oidc_use_pkce: false -- not read by the app yet (mozilla-django-oidc-db has no OIDC_USE_PKCE field); keep configuration.pkceEnabled false

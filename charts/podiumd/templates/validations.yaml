@@ -106,6 +106,22 @@
 {{- end -}}
 {{- end -}}
 
+{{- /* Open Archiefbeheer 2.1+ setup-configuration has one external_registers field per
+     plugin, typed but not Optional: a missing plugin fails the openarchiefbeheer-config
+     hook Job, and with it the helm upgrade. */ -}}
+{{- if .Values.openarchiefbeheer.enabled -}}
+{{- $oabData := include "podiumd.configurationData" (dict "root" $ "component" "openarchiefbeheer") | fromYaml -}}
+{{- if and $oabData (not (hasKey $oabData "Error")) (kindIs "map" (index $oabData "external_registers")) -}}
+{{- $oabMissing := list -}}
+{{- range $plugin := list "openklant" "objecten" "openproduct" -}}
+{{- if not (kindIs "map" (index $oabData "external_registers" $plugin)) -}}{{- $oabMissing = append $oabMissing $plugin -}}{{- end -}}
+{{- end -}}
+{{- if $oabMissing -}}
+{{- fail (printf "openarchiefbeheer.configuration.data -> external_registers must list every plugin; missing: %s. Add each as {enabled: false, services_identifiers: []} when not used (Open Archiefbeheer 2.1+ setup-configuration refuses the configuration without it)." (join ", " $oabMissing)) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
 {{- /* The openobject chart's own required check never fires on the shipped
      objecten.example.nl default, so an environment that keeps it runs with
      SITE_DOMAIN=objecten.example.nl. */ -}}
