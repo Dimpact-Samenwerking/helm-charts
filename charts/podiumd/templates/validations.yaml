@@ -73,6 +73,16 @@
 {{- fail "openinwoner.nginx.config.basicAuth.enabled needs openinwoner.nginx.config.basicAuth.users (htpasswd lines): 4.10.0 no longer ships an example user. See openinwoner in docs/_UPGRADE_PATHS/4.9.5-to-4.10.0-upgrade.md" -}}
 {{- end -}}
 
+{{- /* Open Archiefbeheer 2.1+ mails reviewers inside the request (no error handling), so
+     the chart's localhost default turns every review action into a 500. */ -}}
+{{- if .Values.openarchiefbeheer.enabled -}}
+{{- $oabMail := (.Values.openarchiefbeheer.settings | default dict).email | default dict -}}
+{{- $oabHost := trim (toString ($oabMail.host | default "")) -}}
+{{- if or (not $oabHost) (eq $oabHost "localhost") (not (trim (toString ($oabMail.defaultFrom | default "")))) -}}
+{{- fail (printf "openarchiefbeheer.settings.email.host (found %q) and .defaultFrom must be set to this environment's mail server and sender (the ones the other apps use): Open Archiefbeheer 2.1+ sends review mails inside the request, so without them review actions answer 500. See openarchiefbeheer in docs/_UPGRADE_PATHS/4.10.3-to-4.11.0-values-deltas.md" $oabHost) -}}
+{{- end -}}
+{{- end -}}
+
 {{- /* The openobject chart's own required check never fires on the shipped
      objecten.example.nl default, so an environment that keeps it runs with
      SITE_DOMAIN=objecten.example.nl. */ -}}
