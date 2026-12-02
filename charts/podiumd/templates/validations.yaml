@@ -262,6 +262,35 @@
 {{- end -}}
 {{- end -}}
 
+{{- /* Open Notificaties' abonnement on kanaal autorisaties to its own callbacks
+     endpoint (podiumd-chart-44) needs auth_type zgw, so Open Notificaties signs a
+     new JWT for every callback. A fixed token in auth expires after JWT_EXPIRY
+     (1 hour), and every callback then gets 403: the cached Applicaties never
+     refresh. */ -}}
+{{- $onData := include "podiumd.configurationData" (dict "root" $ "component" "opennotificaties") | fromYaml -}}
+{{- if and $onData (eq (toString (index $onData "notifications_abonnementen_config_enable")) "true") -}}
+{{- $onName := .Values.opennotificaties.fullnameOverride | default "opennotificaties" -}}
+{{- $onHosts := list $onName (printf "%s.%s" $onName .Release.Namespace) (printf "%s.%s.svc" $onName .Release.Namespace) (printf "%s.%s.svc.cluster.local" $onName .Release.Namespace) -}}
+{{- $onUrl := include "podiumd.hostOf" ((.Values.opennotificaties.configuration | default dict).oidcUrl) -}}
+{{- if $onUrl -}}{{- $onHosts = append $onHosts $onUrl -}}{{- end -}}
+{{- $badAbon := list -}}
+{{- range $item := (index $onData "notifications_abonnementen_config" | default dict).items | default list -}}
+{{- if and (kindIs "map" $item) (kindIs "string" $item.callback_url) -}}
+{{- $kanalen := list -}}
+{{- range $k := $item.kanalen | default list -}}
+{{- if kindIs "map" $k -}}{{- $kanalen = append $kanalen (toString $k.naam) -}}{{- end -}}
+{{- end -}}
+{{- $own := and (has (include "podiumd.hostOf" $item.callback_url) $onHosts) (regexMatch "/api/v1/callbacks/?$" (regexReplaceAll "[?#].*$" $item.callback_url "")) -}}
+{{- if and $own (has "autorisaties" $kanalen) (ne (toString $item.auth_type) "zgw") -}}
+{{- $badAbon = append $badAbon (printf "%v (auth_type %q)" $item.uuid (toString ($item.auth_type | default "api_key"))) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if $badAbon -}}
+{{- fail (printf "opennotificaties.configuration.data: the abonnement on kanaal autorisaties to Open Notificaties' own /api/v1/callbacks needs auth_type zgw: %s. A fixed token in auth expires after 1 hour, and every callback then gets 403. Set auth_type: zgw, auth_client_id: open-notificaties and secret: {value_from: {env: <the env var with the open-notificaties secret>}}, and remove auth; keep the uuid. See the commented example in the chart's values.yaml." (join ", " $badAbon)) -}}
+{{- end -}}
+{{- end -}}
+
 {{- /* Open Inwoner 2.5.0 dropped its environment-variable configuration steps and
      ignores these variables without an error, so the setting would be lost
      silently. openinwoner.extraEnvVars is the only list the subchart passes to
