@@ -725,6 +725,12 @@ PodiumD Helm chart
 | openarchiefbeheer.configuration.pkceEnabled | bool | `false` | Enable PKCE (S256) on the Keycloak client. |
 | openarchiefbeheer.configuration.secrets.keycloak_client_secret | string | `""` |  |
 | openarchiefbeheer.enabled | bool | `false` |  |
+| openarchiefbeheer.extraVolumeMounts[0].mountPath | string | `"/app/src/openarchiefbeheer/conf/podiumd.py"` |  |
+| openarchiefbeheer.extraVolumeMounts[0].name | string | `"podiumd-settings"` |  |
+| openarchiefbeheer.extraVolumeMounts[0].readOnly | bool | `true` |  |
+| openarchiefbeheer.extraVolumeMounts[0].subPath | string | `"podiumd.py"` |  |
+| openarchiefbeheer.extraVolumes[0].configMap.name | string | `"openarchiefbeheer-podiumd-settings"` |  |
+| openarchiefbeheer.extraVolumes[0].name | string | `"podiumd-settings"` |  |
 | openarchiefbeheer.fullnameOverride | string | `"openarchiefbeheer"` |  |
 | openarchiefbeheer.image.tag | string | `"2.2.0@sha256:890a7f77c0bd1483b96796d5dee9c71bf4c835a0868b026e20a6fc12d54c1468"` |  |
 | openarchiefbeheer.nameOverride | string | `"openarchiefbeheer"` |  |
@@ -739,6 +745,7 @@ PodiumD Helm chart
 | openarchiefbeheer.persistence.storageClassName | string | `"podiumd-standard"` |  |
 | openarchiefbeheer.persistentVolume.storageClassName | string | `"podiumd-standard"` |  |
 | openarchiefbeheer.persistentVolume.volumeAttributeShareName | string | `"openarchiefbeheer"` |  |
+| openarchiefbeheer.podiumdSettings.baseModule | string | `"openarchiefbeheer.conf.docker"` | Settings module the podiumd module imports first, e.g. an environment's own module that imports openarchiefbeheer.conf.docker. |
 | openarchiefbeheer.replicaCount | int | `1` |  |
 | openarchiefbeheer.resources.limits | object | `{}` |  |
 | openarchiefbeheer.resources.requests.cpu | string | `"250m"` |  |
@@ -750,6 +757,7 @@ PodiumD Helm chart
 | openarchiefbeheer.settings.celery.brokerUrl | string | `"redis://redis-ha-master:6379/14"` |  |
 | openarchiefbeheer.settings.celery.logLevel | string | `"info"` | Log level of the celery worker and beat. On warning beat logs only its startup banner and the worker a few lines a day, so they hardly show in Grafana. Set to debug for test/acceptance environments. |
 | openarchiefbeheer.settings.celery.resultBackend | string | `"redis://redis-ha-master:6379/14"` |  |
+| openarchiefbeheer.settings.djangoSettingsModule | string | `"openarchiefbeheer.conf.podiumd"` |  |
 | openarchiefbeheer.settings.email.defaultFrom | string | `""` |  |
 | openarchiefbeheer.settings.email.host | string | `"localhost"` |  |
 | openarchiefbeheer.settings.email.port | int | `587` |  |
