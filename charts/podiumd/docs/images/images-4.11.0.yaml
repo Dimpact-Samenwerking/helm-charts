@@ -4,8 +4,9 @@
 #
 # Changes:
 #   1. openzaak 1.29.3 -> 1.31.1 (chart 1.14.2 -> 1.16.0).
-#   2. openklant 2.15.0 -> 2.19.2 (chart 1.11.0 -> 1.14.2).
-#   3. omc 2.3.1 -> 2.4.1 (chart 0.17.4 -> 0.17.8).
+#   2. openarchiefbeheer 2.0.0 -> 2.2.0.
+#   3. openklant 2.15.0 -> 2.19.2 (chart 1.11.0 -> 1.14.2).
+#   4. omc 2.3.1 -> 2.4.1 (chart 0.17.4 -> 0.17.8).
 #
 # See docs/_UPGRADE_PATHS/4.10.3-to-4.11.0-upgrade.md for the operator upgrade notes.
 #
@@ -17,6 +18,12 @@
   url: docker.io/openzaak/open-zaak
   version: "1.31.1"
   digest: "sha256:63448221142145b0f56eabadaa9ef9578dd4aacc7f95476bd5368f767883ada0"
+
+# openarchiefbeheer 2.0.0 -> 2.2.0
+- name: maykinmedia/open-archiefbeheer
+  url: docker.io/maykinmedia/open-archiefbeheer
+  version: "2.2.0"
+  digest: "sha256:890a7f77c0bd1483b96796d5dee9c71bf4c835a0868b026e20a6fc12d54c1468"
 
 # openklant 2.15.0 -> 2.19.2
 - name: maykinmedia/open-klant
