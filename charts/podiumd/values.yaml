@@ -1767,6 +1767,14 @@ openarchiefbeheer:
 
   settings:
     allowedHosts: ".svc.cluster.local"
+    # Open Archiefbeheer 2.1+ mails reviewers inside the request: without a reachable mail
+    # server a review action answers 500. The render fails while host is localhost or
+    # defaultFrom is empty; set both per environment.
+    email:
+      host: localhost
+      port: 587
+      useTLS: true
+      defaultFrom: ""
     # -- Name of the environment (used for displaying purposes)
     environment: ""
     requestsReadTimeout: "5000"
