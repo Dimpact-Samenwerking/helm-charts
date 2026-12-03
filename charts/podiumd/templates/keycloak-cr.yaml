@@ -46,12 +46,22 @@ spec:
     httpEnabled: {{ .Values.keycloak.http.httpEnabled }}
   proxy:
     headers: {{ .Values.keycloak.proxy.headers }}
-  {{- with .Values.keycloak.features.enabled }}
+  {{- with .Values.keycloak.features }}
+  {{- if or .enabled .disabled }}
   features:
+    {{- with .enabled }}
     enabled:
     {{- range . }}
     - {{ . }}
     {{- end }}
+    {{- end }}
+    {{- with .disabled }}
+    disabled:
+    {{- range . }}
+    - {{ . }}
+    {{- end }}
+    {{- end }}
+  {{- end }}
   {{- end }}
   db:
     {{- include "podiumd.keycloak.db" . | nindent 4 }}
