@@ -14,7 +14,7 @@
 #   9. zac - opa 1.21.3-static -> 1.23.0-static.
 #   10. zac - opentelemetry-collector-contrib 0.161.0 -> 0.166.0.
 #   11. clamav 1.5.5 (digest changed).
-#   12. omc 2.3.1 -> 2.4.1 (chart 0.17.4 -> 0.17.8).
+#   12. omc 2.3.1 -> 2.4.2 (chart 0.17.4 -> 0.18.2).
 #
 # See docs/_UPGRADE_PATHS/4.10.3-to-4.11.0-upgrade.md for the operator upgrade notes.
 #
@@ -84,8 +84,8 @@
   version: "1.5.5"
   digest: "sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56"
 
-# omc 2.3.1 -> 2.4.1
+# omc 2.3.1 -> 2.4.2
 - name: worthnl/notifynl-omc
   url: docker.io/worthnl/notifynl-omc
-  version: "2.4.1"
-  digest: "sha256:2836b71bae7eeb01999bb1550542a6d1a9d6394ca70ddf3f26b3237805a3b54c"
+  version: "2.4.2"
+  digest: "sha256:6c9570b346590358715d40ea2a67a3ee8105f9bee838ef0f949a89acd6898dbb"
