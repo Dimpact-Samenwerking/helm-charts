@@ -7,8 +7,10 @@ Every app reaches an external service at
 
 which the gateway maps onto the service's root URL; <app> is zac, kiss, forms
 or oip. The roots come from the apiproxy locations (bag, brp, kvk) and Open
-Formulieren's pdok service. Run the phases in order, each as its own commit
-and deploy:
+Formulieren's pdok service. --brp, --kvk, --bag and --pdok choose which of
+them the gateway routes (default: every one the file has); apiproxy then keeps
+serving the others, so phase 3 waits for them. Run the phases in order, each
+as its own commit and deploy:
 
   --phase 0  Add OpenBao and a `frankgateway:` block whose outway has no
              routes yet. The chart requires OpenBao with the gateway, and the
@@ -62,7 +64,7 @@ migrating; else 0.
 Usage:
   pip install ruamel.yaml
   python3 migrate-apiproxy-to-frankgateway.py --phase 0 <values-repo>/applications/gemeenten/<gemeente>/<stage>/podiumd.yml
-  python3 migrate-apiproxy-to-frankgateway.py --phase 1 --dry-run <values-repo>/applications/gemeenten/<gemeente>/<stage>/podiumd.yml
+  python3 migrate-apiproxy-to-frankgateway.py --phase 1 --brp --dry-run <values-repo>/applications/gemeenten/<gemeente>/<stage>/podiumd.yml
   python3 migrate-apiproxy-to-frankgateway.py --phase 1 <values-repo>/applications/gemeenten/<gemeente>/<stage>/podiumd.yml
   python3 migrate-apiproxy-to-frankgateway.py --phase 2 --forms-application <name> path/to/podiumd.yml
 """
@@ -101,6 +103,8 @@ CLIENT_CERT = "apiproxy"
 PDOK_ROOT = "https://api.pdok.nl/"
 APPLICATION_HEADER = "x-request-application"
 PHASE_OPENBAO, PHASE_GATEWAY, PHASE_APPS, PHASE_OFF = 0, 1, 2, 3
+# The external services the gateway can route, each with its own switch.
+SERVICE_NAMES = ("brp", "kvk", "bag", "pdok")
 # The app key in podiumd.yml of each path prefix.
 APP_KEYS = {"zac": "zac", "kiss": "kiss", "forms": "openformulieren", "oip": "openinwoner"}
 _PLACEHOLDER = re.compile(r"^REP_(.+)_REP$")
@@ -222,8 +226,10 @@ def _host(url: str) -> str:
     return urlsplit(url).hostname or ""
 
 
-def services(values: dict, brp_key: str = BRP_KEY) -> tuple[dict[str, Service], list[str]]:
-    """The services the gateway routes to, from the apiproxy locations and Open Formulieren's pdok."""
+def services(
+    values: dict, brp_key: str = BRP_KEY, wanted: tuple[str, ...] = SERVICE_NAMES
+) -> tuple[dict[str, Service], list[str]]:
+    """The `wanted` services the gateway routes to, from the apiproxy locations and Open Formulieren's pdok."""
     found: dict[str, Service] = {}
     notes: list[str] = []
     locations = get(values, "apiproxy.locations") or {}
@@ -240,13 +246,13 @@ def services(values: dict, brp_key: str = BRP_KEY) -> tuple[dict[str, Service], 
             name, root.rstrip("/") + "/", settings.get("hostHeader") or host, key_header, key, client_cert
         )
 
-    if bag := get(locations, "bag.targetUrl"):
+    if "bag" in wanted and (bag := get(locations, "bag.targetUrl")):
         add("bag", "bag", "X-Api-Key", bag)
-    if brp := get(locations, "brp.targetUrl"):
+    if "brp" in wanted and (brp := get(locations, "brp.targetUrl")):
         # apiproxy adds no BRP key (the apps send their own), so the note
         # names the env's Key Vault placeholder for it.
         add("brp", "brp", "x-api-key", brp, brp_key)
-    if kvk := get(locations, "kvkSearch.targetUrl"):
+    if "kvk" in wanted and (kvk := get(locations, "kvkSearch.targetUrl")):
         # Every KVK client appends api/v2/zoeken, api/v1/basisprofielen, ...
         # to the root, so the root is the search URL without that tail.
         if match := re.match(r"^(.*/)api/v2/zoeken/?$", kvk):
@@ -256,9 +262,18 @@ def services(values: dict, brp_key: str = BRP_KEY) -> tuple[dict[str, Service], 
                 f"CHECK kvk: apiproxy.locations.kvkSearch.targetUrl {kvk} does not end in api/v2/zoeken: "
                 "no kvk service; route KVK by hand"
             )
-    if service_root(values, "openformulieren", "pdok").startswith(PDOK_ROOT):
+    if "pdok" in wanted and service_root(values, "openformulieren", "pdok").startswith(PDOK_ROOT):
         found["pdok"] = Service("pdok", PDOK_ROOT, _host(PDOK_ROOT), "", "", client_cert=False)
     return found, notes
+
+
+def chosen_services(values: dict, args: argparse.Namespace) -> tuple[dict[str, Service], list[str]]:
+    """The services of the --brp/--kvk/--bag/--pdok switches; every one in the file without a switch."""
+    wanted = tuple(name for name in SERVICE_NAMES if getattr(args, name))
+    found, notes = services(values, args.brp_key, wanted or SERVICE_NAMES)
+    return found, notes + [
+        f"CHECK --{name}: this file has no {name} service to route" for name in wanted if name not in found
+    ]
 
 
 def key_field(service: str) -> str:
@@ -345,8 +360,8 @@ def _enabled(values: dict, app: str) -> bool:
 
 
 def routes(values: dict, args: argparse.Namespace) -> tuple[dict[str, dict], list[str]]:
-    """One route per app setting in TARGETS whose app is enabled and whose service exists."""
-    found, notes = services(values, args.brp_key)
+    """One route per app setting in TARGETS whose app is enabled and whose service is chosen and exists."""
+    found, notes = chosen_services(values, args)
     body_rewrite = get(values, "apiproxy.locations.bag.urlRewrite.enabled") is True
     out: dict[str, dict] = {}
     for target in TARGETS:
@@ -463,12 +478,12 @@ def openbao_block(values: dict, chart: dict, text: str, args: argparse.Namespace
 def openbao_entries(values: dict, args: argparse.Namespace) -> list[str]:
     """OPENBAO notes: the client certificate and API keys to load before the routes go out."""
     notes: list[str] = []
-    if certs := get(values, "apiproxy.nginxCertsSecret"):
+    found, _ = chosen_services(values, args)
+    if (certs := get(values, "apiproxy.nginxCertsSecret")) and any(s.client_cert for s in found.values()):
         notes.append(
             f"OPENBAO <mount>/frankgateway/client-certs/{CLIENT_CERT} cert=<client.crt + chain> key=<client.key> "
             f"<- Secret {certs}"
         )
-    found, _ = services(values, args.brp_key)
     for service in found.values():
         if service.key:
             literal = "" if _PLACEHOLDER.match(service.key) else " (a LITERAL in this file: remove it from git)"
@@ -501,7 +516,8 @@ def frankgateway_block(values: dict, chart: dict, text: str, args: argparse.Name
         raise MigrationError(msg)
     block, image_notes = empty_outway(values, chart, text)
     outway = block["instances"]["outway"]
-    if certs := get(values, "apiproxy.nginxCertsSecret"):
+    found, _ = chosen_services(values, args)
+    if (certs := get(values, "apiproxy.nginxCertsSecret")) and any(s.client_cert for s in found.values()):
         outway["clientCertificates"] = {CLIENT_CERT: {"openbaoPath": f"frankgateway/client-certs/{CLIENT_CERT}"}}
         if "caBundleSecretRef" in (get(chart, "frankgateway.upstreamTls") or {}):
             outway["upstreamTls"] = {"caBundleSecretRef": {"name": certs, "key": "ca.crt"}}
@@ -791,6 +807,10 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         default=BRP_KEY,
         help=f"the env's placeholder of the BRP key, named in the OPENBAO note of field brp_api_key (default: {BRP_KEY})",
     )
+    for name in SERVICE_NAMES:
+        parser.add_argument(
+            f"--{name}", action="store_true", help=f"route {name.upper()} (default without any of these: every service)"
+        )
     parser.add_argument(
         "--openbao-url",
         help="openbao.configuration.oidcUrl (default: the Keycloak host with keycloak -> openbao-admin)",

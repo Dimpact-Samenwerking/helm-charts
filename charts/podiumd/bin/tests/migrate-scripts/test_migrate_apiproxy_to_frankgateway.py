@@ -102,9 +102,13 @@ openbao:
 
 
 def phase_args(
-    tmp_path: Path, phase: int, forms_application: str | None = None, openbao_url: str | None = None
+    tmp_path: Path,
+    phase: int,
+    forms_application: str | None = None,
+    openbao_url: str | None = None,
+    services: tuple[str, ...] = (),
 ) -> argparse.Namespace:
-    """The command line of one phase, with CHART as the chart defaults."""
+    """The command line of one phase, with CHART as the chart defaults and the switches of `services`."""
     chart = tmp_path / "values.yaml"
     chart.write_text(CHART, encoding="utf-8")
     return argparse.Namespace(
@@ -114,6 +118,10 @@ def phase_args(
         oip_application=None,
         brp_key="REP_API_BRP_KEY_REP",
         openbao_url=openbao_url,
+        brp="brp" in services,
+        kvk="kvk" in services,
+        bag="bag" in services,
+        pdok="pdok" in services,
     )
 
 
@@ -233,6 +241,48 @@ def test_an_openbao_block_that_is_off_is_refused(apiproxy: ModuleType, tmp_path:
 
     with pytest.raises(apiproxy.MigrationError, match="openbao is in this file but not enabled"):
         apiproxy.migrate_text(text, phase_args(tmp_path, 0))
+
+
+def test_only_the_chosen_services_are_routed(apiproxy: ModuleType, tmp_path: Path):
+    new, notes = apiproxy.migrate_text(ENV, phase_args(tmp_path, 1, services=("brp",)))
+
+    outway = apiproxy.load_safe(new)["frankgateway"]["instances"]["outway"]
+    assert sorted(outway["routes"]) == ["forms-brp", "kiss-brp", "zac-brp"]
+    assert [n.split(" <- ")[0] for n in notes if n.startswith("OPENBAO")] == [
+        "OPENBAO <mount>/frankgateway/client-certs/apiproxy cert=<client.crt + chain> key=<client.key>",
+        "OPENBAO <mount>/frankgateway field brp_api_key",
+    ]
+
+
+def test_phase0_names_the_keys_of_the_chosen_services(apiproxy: ModuleType, tmp_path: Path):
+    _, notes = apiproxy.migrate_text(BASE, phase_args(tmp_path, 0, services=("bag",)))
+
+    assert [n.split(" <- ")[0] for n in notes if n.startswith("OPENBAO")] == [
+        "OPENBAO <mount>/frankgateway/client-certs/apiproxy cert=<client.crt + chain> key=<client.key>",
+        "OPENBAO <mount>/frankgateway field bag_api_key",
+    ]
+
+
+def test_a_service_without_the_client_certificate_gets_none(apiproxy: ModuleType, tmp_path: Path):
+    new, notes = apiproxy.migrate_text(ENV, phase_args(tmp_path, 1, services=("pdok",)))
+
+    outway = apiproxy.load_safe(new)["frankgateway"]["instances"]["outway"]
+    assert sorted(outway["routes"]) == ["forms-pdok"]
+    assert "clientCertificates" not in outway
+    assert "upstreamTls" not in outway
+    assert all(not n.startswith("OPENBAO") for n in notes)
+
+
+def test_a_chosen_service_the_file_lacks_is_reported(apiproxy: ModuleType, tmp_path: Path):
+    text = ENV.replace(
+        '    kvkSearch:\n      targetUrl: "https://api.kvk.example.nl/test/api/v2/zoeken"\n'
+        '      apikey: "REP_API_KVK_KEY_REP"\n',
+        "",
+    )
+
+    _, notes = apiproxy.migrate_text(text, phase_args(tmp_path, 1, services=("brp", "kvk")))
+
+    assert "CHECK --kvk: this file has no kvk service to route" in notes
 
 
 def test_a_route_maps_the_prefix_onto_the_service_root(apiproxy: ModuleType, tmp_path: Path):
