@@ -13,6 +13,13 @@ and deploy:
   --phase 1  Add a `frankgateway:` block: the outway with one route per app
              and service, inway and internal off. apiproxy keeps running and
              no app uses the gateway yet.
+             - The chart requires OpenBao with the gateway. Without an
+               `openbao:` block, one is added: the Keycloak URL from
+               keycloak.config.realmFrontendUrl, oidcUrl from its host with
+               keycloak -> openbao-admin (or --openbao-url), the database on
+               global.settings.databaseHost, the password and seal key as
+               REP_OPENBAO_DB_PASSWORD_REP and REP_OPENBAO_SEAL_KEY_REP. A
+               block that is there but not enabled is refused.
              - The gateway sets the API keys from OpenBao <mount>/frankgateway,
                field <service>_api_key: BAG X-Api-Key, KVK apikey and BRP
                x-api-key. No key enters the values file, the route or etcd.
@@ -25,15 +32,16 @@ and deploy:
                OpenBao (frankgateway/client-certs/apiproxy). Its ca.crt is
                trusted for the upstreams through
                upstreamTls.caBundleSecretRef, when the chart has that setting.
-             - apiproxy's nodeSelector goes to every gateway workload, and its
-               mirror registry to the gateway images.
+             - apiproxy's nodeSelector goes to every gateway and OpenBao
+               workload, and its mirror registry to their images.
   --phase 2  Point ZAC, KISS, Open Formulieren and Open Inwoner at their
              routes: one value per setting changes, nothing else in the file.
   --phase 3  Set apiproxy.enabled to false. Refused while a value in the file
              still points at api-proxy.
 
 Notes name what needs a person: OpenBao entries to load (OPENBAO), images to
-mirror, settings to change by hand and services that are not routed (CHECK).
+mirror, the OpenBao database, seal key, host and reader token, settings to
+change by hand and services that are not routed (CHECK).
 Selectielijst and other external ZGW APIs are never routed: their absolute URLs
 are stored in Open Zaak, so the apps must keep the real address.
 
@@ -81,6 +89,8 @@ if TYPE_CHECKING:
 GATEWAY = "http://frankgateway-outway.podiumd.svc.cluster.local:9080"
 CHART_VALUES = Path(__file__).resolve().parents[1] / "values.yaml"
 BRP_KEY = "REP_API_BRP_KEY_REP"
+OPENBAO_DB_PASSWORD = "REP_OPENBAO_DB_PASSWORD_REP"
+OPENBAO_SEAL_KEY = "REP_OPENBAO_SEAL_KEY_REP"
 CLIENT_CERT = "apiproxy"
 PDOK_ROOT = "https://api.pdok.nl/"
 APPLICATION_HEADER = "x-request-application"
@@ -353,26 +363,94 @@ def routes(values: dict, args: argparse.Namespace) -> tuple[dict[str, dict], lis
     return out, notes
 
 
-def _images(values: dict, chart: dict, text: str) -> tuple[dict[str, Any], list[str]]:
-    """The gateway image repositories on apiproxy's mirror registry; notes for the images to mirror."""
+def _mirror(values: dict) -> str:
+    """apiproxy's mirror registry, "" when its image has none."""
     repository = str(get(values, "apiproxy.image.repository") or "")
     mirror = repository.split("/", 1)[0]
-    if "/" not in repository or "." not in mirror:
+    return mirror if "/" in repository and "." in mirror else ""
+
+
+def _mirrored(mirror: str, chart: dict, image: str) -> tuple[str, list[str]]:
+    """The chart image at dotted `image` (repository and tag) on `mirror`, and the note to mirror it."""
+    source = str(get(chart, f"{image}.repository") or "")
+    first, _, rest = source.partition("/")
+    mirrored = f"{mirror}/{rest if rest and '.' in first else source}"
+    tag = str(get(chart, f"{image}.tag") or "").split("@")[0]
+    return mirrored, [f"CHECK image {mirrored}:{tag} must be mirrored before this deploy"]
+
+
+def _set_path(block: dict, path: str, value: Any) -> None:
+    node = block
+    *parents, last = path.split(".")
+    for key in parents:
+        node = node.setdefault(key, {})
+    node[last] = value
+
+
+def _images(values: dict, chart: dict, text: str) -> tuple[dict[str, Any], list[str]]:
+    """The gateway image repositories on apiproxy's mirror registry; notes for the images to mirror."""
+    mirror = _mirror(values)
+    if not mirror:
         return {}, []
     images: dict[str, Any] = {}
     notes: list[str] = []
     for path in ("image", "etcd.image", "seed.job.image"):
-        source = str(get(chart, f"frankgateway.{path}.repository") or "")
-        first, _, rest = source.partition("/")
-        mirrored = f"{mirror}/{rest if rest and '.' in first else source}"
-        node = images
-        for key in path.split("."):
-            node = node.setdefault(key, {})
-        node["repository"] = mirrored
-        if not re.search(rf"{re.escape(mirrored)}[\"' ]*$", text, re.MULTILINE):
-            tag = str(get(chart, f"frankgateway.{path}.tag") or "").split("@")[0]
-            notes.append(f"CHECK image {mirrored}:{tag} must be mirrored before this deploy")
+        mirrored, note = _mirrored(mirror, chart, f"frankgateway.{path}")
+        _set_path(images, f"{path}.repository", mirrored)
+        notes += _unused(mirrored, text, note)
     return images, notes
+
+
+def _unused(mirrored: str, text: str, note: list[str]) -> list[str]:
+    """`note` when no value in the file uses `mirrored` yet."""
+    return [] if re.search(rf"{re.escape(mirrored)}[\"' ]*$", text, re.MULTILINE) else note
+
+
+def openbao_url(values: dict, given: str | None) -> str:
+    """The OpenBao admin URL: `given`, else the Keycloak host with "keycloak" -> "openbao-admin"."""
+    if given:
+        return given
+    host = _host(str(get(values, "keycloak.config.realmFrontendUrl") or ""))
+    label, dot, domain = host.partition(".")
+    if not dot or not label.endswith("keycloak"):
+        msg = "openbao: keycloak.config.realmFrontendUrl has no <prefix>keycloak.<domain> host: pass --openbao-url"
+        raise MigrationError(msg)
+    return f"https://{label.removesuffix('keycloak')}openbao-admin.{domain}"
+
+
+def openbao_block(values: dict, chart: dict, text: str, args: argparse.Namespace) -> tuple[dict, list[str]]:
+    """The `openbao:` values the gateway needs (it reads its keys from OpenBao), and their notes."""
+    keycloak = str(get(values, "keycloak.config.realmFrontendUrl") or "")
+    host = get(values, "global.settings.databaseHost")
+    if not keycloak or not host:
+        msg = "openbao: needs keycloak.config.realmFrontendUrl and global.settings.databaseHost; add it by hand"
+        raise MigrationError(msg)
+    url = openbao_url(values, args.openbao_url)
+    realm = get(chart, "openbao.configuration.keycloak.realm") or "podiumd"
+    block: dict[str, Any] = {
+        "enabled": True,
+        "configuration": {"enabled": True, "oidcUrl": url, "keycloak": {"url": keycloak, "realm": realm}},
+        "database": {"host": host, "name": "openbao", "username": "openbao", "password": OPENBAO_DB_PASSWORD},
+        "seal": {"static": {"key": OPENBAO_SEAL_KEY}},
+    }
+    notes = [
+        f"CHECK database openbao with user openbao on {host}; its password in {OPENBAO_DB_PASSWORD}",
+        f"CHECK {OPENBAO_SEAL_KEY}: a new 32-byte key (openssl rand -base64 32); without it every secret is lost",
+        f"CHECK {_host(url)} reaches OpenBao (DNS, gateway route)",
+        "CHECK Secret frankgateway-openbao-token: a reader token for the frankgateway mount, after OpenBao is up",
+    ]
+    if mirror := _mirror(values):
+        # The server image is registry + repository; it is the job's image.
+        job, job_note = _mirrored(mirror, chart, "openbao.server.image")
+        schema, schema_note = _mirrored(mirror, chart, "openbao.database.schemaJob.image")
+        _set_path(block, "configuration.job.image.repository", job)
+        _set_path(block, "database.schemaJob.image.repository", schema)
+        _set_path(block, "server.image", {"registry": mirror, "repository": job.removeprefix(f"{mirror}/")})
+        notes += _unused(job, text, job_note) + _unused(schema, text, schema_note)
+    if node_selector := get(values, "apiproxy.nodeSelector"):
+        for path in ("configuration.job", "database.schemaJob", "server"):
+            _set_path(block, f"{path}.nodeSelector", copy.deepcopy(node_selector))
+    return block, notes
 
 
 def frankgateway_block(values: dict, chart: dict, text: str, args: argparse.Namespace) -> tuple[dict, list[str]]:
@@ -412,10 +490,7 @@ def frankgateway_block(values: dict, chart: dict, text: str, args: argparse.Name
         # Run where apiproxy runs: every gateway workload.
         block["nodeSelector"] = node_selector
         for path in ("etcd", "seed.job", "clientCertSync"):
-            node = block
-            for key in path.split("."):
-                node = node.setdefault(key, {})
-            node["nodeSelector"] = copy.deepcopy(node_selector)
+            _set_path(block, f"{path}.nodeSelector", copy.deepcopy(node_selector))
     block["instances"] = {"inway": {"enabled": False}, "internal": {"enabled": False}, "outway": outway}
     notes += image_notes + _not_routed(values)
     return block, notes
@@ -475,11 +550,23 @@ def phase1(text: str, doc: dict, values: dict, args: argparse.Namespace) -> tupl
         return text, []
     chart = _chart_values(args.chart_values)
     block, notes = frankgateway_block(values, chart, text, args)
+    new = text.rstrip("\n") + "\n"
+    want = dict(doc)
+    if "openbao" not in doc:
+        bao, bao_notes = openbao_block(values, chart, text, args)
+        added = dump({"openbao": bao})
+        want["openbao"] = load_safe(added)["openbao"]
+        # No comment line: environment values files carry no comments.
+        new += "\n" + added
+        notes += bao_notes
+    elif get(doc, "openbao.enabled") is not True:
+        # A block set by hand may lack the database or seal: finish it by hand.
+        msg = "openbao is in this file but not enabled: complete it and set openbao.enabled: true first"
+        raise MigrationError(msg)
     added = dump({"frankgateway": block})
-    want = load_safe(added)["frankgateway"]
-    # No comment line: environment values files carry no comments.
-    new = text.rstrip("\n") + "\n\n" + added
-    _check(new, {**doc, "frankgateway": want})
+    want["frankgateway"] = load_safe(added)["frankgateway"]
+    new += "\n" + added
+    _check(new, want)
     return new, notes
 
 
@@ -645,6 +732,10 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         "--brp-key",
         default=BRP_KEY,
         help=f"the env's placeholder of the BRP key, named in the OPENBAO note of field brp_api_key (default: {BRP_KEY})",
+    )
+    parser.add_argument(
+        "--openbao-url",
+        help="openbao.configuration.oidcUrl (default: the Keycloak host with keycloak -> openbao-admin)",
     )
 
 
