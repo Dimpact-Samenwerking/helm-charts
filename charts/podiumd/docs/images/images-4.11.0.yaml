@@ -3,14 +3,29 @@
 # Images new or changed in podiumd 4.11.0 vs 4.10.3.
 #
 # Changes:
-#   1. openzaak 1.29.3 -> 1.31.1 (chart 1.14.2 -> 1.16.0).
-#   2. openklant 2.15.0 -> 2.19.2 (chart 1.11.0 -> 1.14.2).
-#   3. omc 2.3.1 -> 2.4.1 (chart 0.17.4 -> 0.17.8).
+#   1. nginx-unprivileged 1.31.10 (digest changed).
+#   2. keycloak-operator - python 3.15.2-slim (digest changed).
+#   3. openzaak 1.29.3 -> 1.31.1 (chart 1.14.2 -> 1.16.0).
+#   4. openklant 2.15.0 -> 2.19.2 (chart 1.11.0 -> 1.14.2).
+#   5. clamav 1.5.5 (digest changed).
+#   6. omc 2.3.1 -> 2.4.1 (chart 0.17.4 -> 0.17.8).
 #
 # See docs/_UPGRADE_PATHS/4.10.3-to-4.11.0-upgrade.md for the operator upgrade notes.
 #
 # Digests are the OCI image index (multi-arch manifest) digest as returned in
 # the Docker-Content-Digest response header from the source registry.
+
+# nginx-unprivileged 1.31.10 (digest changed)
+- name: nginx/nginx-unprivileged
+  url: docker.io/nginx/nginx-unprivileged
+  version: "1.31.10"
+  digest: "sha256:7927738224266bab96cffa83e8dd1c97c9a31322195671c3654323dd240a8f77"
+
+#   sidecar: keycloak-operator - python 3.15.2-slim (digest changed)
+- name: library/python
+  url: docker.io/library/python
+  version: "3.15.2-slim"
+  digest: "sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e"
 
 # openzaak 1.29.3 -> 1.31.1
 - name: openzaak/open-zaak
@@ -23,6 +38,12 @@
   url: docker.io/maykinmedia/open-klant
   version: "2.19.2"
   digest: "sha256:f85ef0b31610cbf3ef6c09cbe217f113145e11623aa9ba140abd2e4ffb7bddff"
+
+# clamav 1.5.5 (digest changed)
+- name: clamav/clamav
+  url: docker.io/clamav/clamav
+  version: "1.5.5"
+  digest: "sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56"
 
 # omc 2.3.1 -> 2.4.1
 - name: worthnl/notifynl-omc
