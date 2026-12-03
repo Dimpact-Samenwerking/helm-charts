@@ -16,7 +16,9 @@ data:
       xRobotsTag: "none"
       xFrameOptions: "SAMEORIGIN"
       contentSecurityPolicy: "frame-src 'self'; frame-ancestors 'self'; object-src 'none';"
-      xXSSProtection: "1; mode=block"
+      # Empty: Keycloak sends no X-XSS-Protection header. Browsers ignore it, and
+      # leaving the key out would keep an existing realm's value (IA-06).
+      xXSSProtection: ""
       strictTransportSecurity: "max-age=31536000; includeSubDomains"
     bruteForceProtected: true
     failureFactor: 5
@@ -25,8 +27,6 @@ data:
     adminEventsEnabled: true
     adminEventsDetailsEnabled: true
     eventsExpiration: 2592000
-    offlineSessionMaxLifespanEnabled: true
-    offlineSessionMaxLifespan: 7776000
     # Disable offline_access (persistent refresh-token) grants realm-wide — see
     # keycloak-podiumd-realm-config.yaml for the rationale and
     # docs/apps/keycloak/keycloak-security-updates.md § "Offline Access Disabled".
@@ -44,6 +44,12 @@ data:
         defaultAction: "true"
         alias: CONFIGURE_TOTP
     clients:
+      # No self-service portal (/realms/master/account/): it was reachable on the
+      # public host, and admins set up OTP through the required action at login.
+      - clientId: account-console
+        enabled: false
+      - clientId: account
+        enabled: false
       # admin-cli ships with the browser-redirect flows enabled by default, but the
       # only legitimate use in this chart is Direct Access Grants (ROPC): the
       # one-time podiumd-admin bootstrap login in keycloak-ensure-operator-sa.yaml,
