@@ -1379,6 +1379,39 @@ Usage: {{- $svcs := include "podiumd.zgwServices" (dict "root" $ "component" "op
 {{- end -}}
 
 {{/*
+podiumd-chart-49: the enabled Maykin apps whose settings.allowedHosts does not cover
+their Service's cluster name <service>.<namespace>.svc.cluster.local, which the
+hosting standard requires to work, and for objecten also the objecttypen
+compatibility Service's name, which reaches the same pods. The Maykin charts put only the short names in
+ALLOWED_HOSTS and take settings.allowedHosts as a fixed string, so an environment
+that replaces the chart's ".svc.cluster.local" makes the app answer 400 to that
+name. A Django pattern with a leading dot also matches its subdomains. A YAML list
+of "<app>: <cluster name>"; NOTES.txt warns with it.
+Usage: {{- $missing := include "podiumd.allowedHostsWithoutClusterName" . | fromYamlArray -}}
+*/}}
+{{- define "podiumd.allowedHostsWithoutClusterName" -}}
+{{- $out := list -}}
+{{- range $comp := include "podiumd.setupConfigurationComponents" . | fromYamlArray -}}
+{{- if include "podiumd.dependencyEnabled" (index $.Values $comp | default dict) -}}
+{{- $v := (index $.Subcharts $comp).Values -}}
+{{- $fqdns := list (printf "%s.%s.svc.cluster.local" (include "podiumd.subchartFullname" (dict "v" $v "chart" $comp "release" $.Release.Name)) $.Release.Namespace) -}}
+{{- if and (eq $comp "objecten") $.Values.objecttypenCompatService.enabled -}}
+{{- $fqdns = append $fqdns (printf "objecttypen.%s.svc.cluster.local" $.Release.Namespace) -}}
+{{- end -}}
+{{- $hosts := splitList "," ((($v.settings | default dict).allowedHosts | default "") | toString | replace " " "") -}}
+{{- range $fqdn := $fqdns -}}
+{{- $ok := false -}}
+{{- range $h := $hosts -}}
+{{- if or (eq $h "*") (eq $h $fqdn) (and (hasPrefix "." $h) (or (hasSuffix $h $fqdn) (eq $fqdn (trimPrefix "." $h)))) -}}{{- $ok = true -}}{{- end -}}
+{{- end -}}
+{{- if not $ok -}}{{- $out = append $out (printf "%s: %s" $comp $fqdn) -}}{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- toYaml $out -}}
+{{- end -}}
+
+{{/*
 The fullname a subchart gives its resources with the standard Helm
 <chart>.fullname helper: fullnameOverride, else <release>-<nameOverride or
 chart name>, or just <release> when that already contains the name. For
