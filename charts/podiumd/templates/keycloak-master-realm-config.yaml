@@ -44,6 +44,12 @@ data:
         defaultAction: "true"
         alias: CONFIGURE_TOTP
     clients:
+      # No self-service portal (/realms/master/account/): it was reachable on the
+      # public host, and admins set up OTP through the required action at login.
+      - clientId: account-console
+        enabled: false
+      - clientId: account
+        enabled: false
       # admin-cli ships with the browser-redirect flows enabled by default, but the
       # only legitimate use in this chart is Direct Access Grants (ROPC): the
       # one-time podiumd-admin bootstrap login in keycloak-ensure-operator-sa.yaml,
