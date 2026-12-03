@@ -28,8 +28,9 @@ global:
       repository: library/postgres
       tag: "16.16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d"
       pullPolicy: IfNotPresent
-    # kubectl for the redis-ha Jobs, the zookeeper-operator hooks, the ZAC
-    # restart Job and the Maykin configuration wait hook. No template reads
+    # kubectl for the redis-ha Jobs, curl, jq and nc for the redis-ha labeller
+    # (redis-operator.redis-ha.sentinel.labeller.image), the zookeeper-operator
+    # hooks, the ZAC restart Job and the Maykin configuration wait hook. No template reads
     # this key: the anchor is resolved in this file only, so overriding it in
     # an environment changes nothing.
     # Environments set their ACR mirror on each of the image paths that
@@ -143,6 +144,11 @@ keycloak:
   name: "keycloak"
   features:
     enabled: []
+    # -- Keycloak features turned off (`--features-disabled`). Default: admins logging in as another user (`impersonation`) and the device and CIBA login flows, which no PodiumD client uses. An unknown name stops Keycloak from starting.
+    disabled:
+      - impersonation
+      - device-flow
+      - ciba
   # -- hostname configuration for keycloak-operator. `hostname` falls back to config.adminFrontendUrl, or with `useRealmFrontendUrl` to config.realmFrontendUrl first; `admin` falls back to config.adminFrontendUrl
   hostname:
     hostname: ""
@@ -581,7 +587,8 @@ redis-operator:
         type: RuntimeDefault
     # -- Spread the Redis pods over the nodes, so one node failure or drain takes out at most one
     # of them. ScheduleAnyway: on a cluster with fewer nodes than replicas the pods still start.
-    # The template adds the selector (app: redis-ha) to an item without its own labelSelector.
+    # The template adds the selector (app: redis-ha; with Sentinel also role: replication, so the
+    # sentinel pods do not count) to an item without its own labelSelector.
     # Set to [] to schedule freely.
     topologySpreadConstraints:
       - maxSkew: 1
@@ -589,7 +596,8 @@ redis-operator:
         whenUnsatisfiable: ScheduleAnyway
     # -- PodDisruptionBudget the redis-operator creates for the Redis pods: a node drain evicts
     # one Redis pod at a time, so a replica is always left to take over as master. The operator
-    # selects the pods with `app: redis-ha` (the CR name), so the render fails when it is enabled
+    # selects the pods with `app: redis-ha` (the CR name) and `role: replication`, so the sentinel
+    # pods are not in it (they have redis-ha-sentinel), and the render fails when it is enabled
     # with another `serviceName`.
     pdb:
       enabled: true
@@ -606,6 +614,57 @@ redis-operator:
     # Disable to fall back to the operator's PING probe.
     masterReadinessCheck:
       enabled: true
+    # -- Automatic failover (podiumd-chart-24): three sentinels promote a replica when the master
+    # pod or its node goes, and the labeller moves `redis-ha-master` to it. Only with more than one
+    # Redis pod; with one pod nothing of this is rendered. The operator leaves the sentinels running
+    # when this is turned off or redis-ha goes back to one pod; labelMasterCronJob deletes them.
+    # See docs/apps/redis/redis-ha.md.
+    sentinel:
+      enabled: true
+      # -- Number of sentinel pods, odd and at least 3; a failover needs a majority of them
+      # (the operator sets the quorum to size/2+1, and so does the labeller).
+      size: 3
+      image:
+        repository: quay.io/opstree/redis-sentinel
+        tag: "v8.10.1@sha256:99c6953e947b8e958198b6670d44800f388240a5e1939414be39a74c05953c0e"
+      # -- Time without an answer from the master before a sentinel calls it down.
+      downAfterMilliseconds: "5000"
+      failoverTimeout: "10000"
+      resources:
+        requests:
+          cpu: 10m
+          memory: 32Mi
+        limits:
+          cpu: 100m
+          memory: 64Mi
+      # -- Spread the sentinels over the nodes, so one node failure leaves a majority.
+      # The template adds the sentinel pods' selector to an item without its own labelSelector.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+      # -- PodDisruptionBudget of the sentinel pods (the operator makes none for them).
+      pdb:
+        maxUnavailable: 1
+      # -- Deployment that labels the master that a majority of sentinels reports
+      # (files/redis-ha/labeller.sh). It replaces labelMasterCronJob while Sentinel is on.
+      labeller:
+        # -- Two pods on different nodes: the labeller must also run when the master's node fails.
+        replicaCount: 2
+        image: *alpineK8sImage
+        # -- Seconds between two checks.
+        interval: 2
+        # -- Seconds a replica may follow another address than the master before the labeller
+        # points it at the master.
+        repairAfter: 10
+        nodeSelector: {}
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            cpu: 100m
+            memory: 64Mi
     redisConfig:
       # -- Optional extra redis.conf directives for runtime-configurable parameters.
       # Note: startup-only parameters (e.g. databases) will NOT take effect here due to an operator
@@ -615,10 +674,11 @@ redis-operator:
     # RedisReplication.status.masterNode, every 2 minutes; it changes nothing when the labels
     # already match. Required while masterReadinessCheck is on: an old master that comes back as
     # a replica but keeps redis-role=master is NotReady, the operator then skips it, and only this
-    # Job removes the stale label. The render fails when masterReadinessCheck is on and this Job
-    # is off. It was first a workaround for an OT Redis Operator 0.24.0 bug (PR #1720, missing
-    # labels after a simultaneous pod restart), fixed since operator 0.25.0. See
-    # docs/apps/redis/redis-ha.md.
+    # Job removes the stale label. The render fails when masterReadinessCheck is on and neither
+    # this Job nor Sentinel is on. It was first a workaround for an OT Redis Operator 0.24.0 bug
+    # (PR #1720, missing labels after a simultaneous pod restart), fixed since operator 0.25.0.
+    # Not rendered while Sentinel is on: its master, status.masterNode, is stale during a
+    # failover, and the sentinel labeller takes over. See docs/apps/redis/redis-ha.md.
     labelMasterCronJob:
       enabled: true
       # Default: every 2 minutes, always on (suitable for production).
@@ -860,14 +920,32 @@ openzaak:
       axes: redis-ha-master:6379/4
     celery:
       brokerUrl: redis://redis-ha-master:6379/5
-      # The openzaak chart reads resultBackend; the misspelled resultBackendl left it empty.
-      resultBackend: redis://redis-ha-master:6379/5
+      # open-zaak-21: with a Redis result backend, Task.delay subscribes to the
+      # result channel, and redis-py 6.2.0 deadlocks a uWSGI process when that
+      # connection dropped (Redis restart or failover). Open Zaak reads no task results; up
+      # to 4.9.x the misspelled key resultBackendl left this empty, so Open Zaak
+      # ran without one then too. Open Zaak's settings also read
+      # CELERY_BROKER_URL from this variable, but Celery takes the broker from
+      # the CELERY_BROKER_URL environment variable, and nothing in Open Zaak
+      # 1.31.1 reads the Django setting.
+      # -- No result backend until Open Zaak ships redis-py 6.4.0 or later (open-zaak-21).
+      resultBackend: disabled
       # -- Set to debug for test/acceptance environments
       logLevel: warning
     uwsgi:
-      processes: "2"
+      # podiumd-chart-51: a uWSGI process runs Python and uses about one core
+      # (GIL); under parallel load 2 processes per pod queued requests. 3 gave
+      # 11 % more throughput for about 170 MiB more memory per pod.
+      processes: "3"
       threads: "4"
       maxRequests: "1000"
+      # open-zaak-21: a safety net for a process that hangs anyway; remove it with
+      # celery.resultBackend above. It kills the whole process, so the other
+      # requests in flight in it (threads) get 502 too. nginx buffers request
+      # and response bodies and serves downloads through X-Accel, so uWSGI
+      # handles even a 500 MB ZAC document well within this.
+      # -- Seconds after which uWSGI restarts a process with a request still running (open-zaak-21).
+      harakiri: "120"
     # -- Backend for the Documenten API. Supported values: filesystem | azure_blob_storage
     documentApiBackend: filesystem
     # azureBlobStorage:
@@ -893,27 +971,37 @@ openzaak:
       # podiumd-chart-51: under parallel load one pod used p95 1.68, peak 2.34
       # cores; with two replicas each needs about half, plus headroom.
       cpu: "1"
-      # Peaked at 872Mi storing four concurrent 45 MB documents.
-      memory: 1Gi
+      # Peaked at 872Mi storing four concurrent 45 MB documents with 2 uWSGI
+      # processes; the third adds about 170 MiB.
+      memory: 1280Mi
   worker:
     replicaCount: 1
     livenessProbe:
       enabled: true
-    maxWorkerLivenessDelta: "300"
     resources:
       requests:
         cpu: 200m
         memory: 1Gi
-  # -- Override OPENZAAK_PORT to prevent Kubernetes service-discovery injection
-  # (tcp://<ip>:80) from being passed to uwsgi as the port number.
-  # Since Open Zaak 1.27.3 the app reads OPENZAAK_PORT for uwsgi_port; K8s
-  # auto-injects OPENZAAK_PORT=tcp://<svc-ip>:80 for the openzaak Service,
-  # which uwsgi cannot parse. See https://github.com/open-zaak/open-zaak/issues/2415
+  # CELERY_MAX_AGE turns off the event-loop file check of the worker's liveness
+  # probe (maykin-common-1), see its entry below.
   extraEnvVars:
-    - name: OPENZAAK_PORT
-      value: "8000"
+    # maykin-common-1 (see openinwoner.worker.livenessProbe): the image's
+    # /celery_worker_liveness_probe.sh has no switch for the event-loop file but
+    # takes its --max-age from CELERY_MAX_AGE; ten years turns the file check
+    # off. Its ping through the broker was already there. The render fails
+    # while the worker's liveness probe is on and this entry is missing, as in
+    # an environment that sets its own openzaak.extraEnvVars.
+    - name: CELERY_MAX_AGE
+      value: "315360000"
   nameOverride: openzaak
   fullnameOverride: openzaak
+  # Set here, not left to the chart default: with service links Kubernetes
+  # injects OPENZAAK_PORT=tcp://<service-ip>:80 into the web pod, and the image's
+  # /start.sh reads that variable as uWSGI's port, so uWSGI fails to start
+  # (podiumd-chart-53). The chart sets this on the web pod only; the worker,
+  # beat and Job pods get the variable but nothing there reads it. Turning it
+  # back on needs OPENZAAK_PORT: "8000" in extraEnvVars.
+  enableServiceLinks: false
   flower:
     enabled: false
   beat:
@@ -954,24 +1042,6 @@ opennotificaties:
     create: true
     minAvailable: ""
     maxUnavailable: 1
-  # -- Override OPENNOTIFICATIES_PORT to prevent Kubernetes service-discovery
-  # injection (tcp://<ip>:80) from being passed to uwsgi as the port number.
-  # Since Open Notificaties 1.16.2 the app reads OPENNOTIFICATIES_PORT for
-  # uwsgi_port; K8s auto-injects OPENNOTIFICATIES_PORT=tcp://<svc-ip>:80 for the
-  # opennotificaties Service, so uwsgi binds on the Service ClusterIP instead of
-  # the pod and both probes get "connection refused". Same defect as
-  # OPENZAAK_PORT above (Open Zaak 1.27.3).
-  # Only bites when the release's Service is named "opennotificaties", i.e. the
-  # chart default: environments that set fullnameOverride (the QA rigs use
-  # "notificaties") never see it.
-  # NOTE: a gemeente that sets its own opennotificaties.extraEnvVars REPLACES
-  # this list and silently loses the fix — keep this entry when overriding.
-  # The opennotificaties subchart sets enableServiceLinks: false since 2.1.0,
-  # so Kubernetes no longer injects the variable; this entry stays as a
-  # safeguard for an environment that turns service links back on.
-  extraEnvVars:
-    - name: OPENNOTIFICATIES_PORT
-      value: "8000"
   configuration:
     http_request_job:
       enabled: false
@@ -1136,11 +1206,15 @@ opennotificaties:
     #           - naam: zaken
     #       # Open Notificaties caches a client's Applicatie from the Autorisaties API
     #       # and refreshes it only on an autorisaties notification to its own
-    #       # callbacks endpoint (podiumd-chart-44). auth: a ZGW JWT of client
-    #       # open-notificaties, signed with its secret above.
+    #       # callbacks endpoint (podiumd-chart-44). auth_type zgw: Open Notificaties
+    #       # signs a new JWT for every callback; a fixed token in auth expires after
+    #       # JWT_EXPIRY (1 hour) and every callback then gets 403. The render fails
+    #       # on such an abonnement without auth_type zgw.
     #       - uuid: <new uuid per environment>
     #         callback_url: https://opennotificaties.example.nl/api/v1/callbacks
-    #         auth: Bearer <JWT>
+    #         auth_type: zgw
+    #         auth_client_id: open-notificaties
+    #         secret: {value_from: {env: opennotificaties_opennotificaties_secret}}
     #         kanalen:
     #           - naam: autorisaties
     #   notifications_config_enable: true
@@ -1227,6 +1301,13 @@ opennotificaties:
         memory: 386Mi
   nameOverride: opennotificaties
   fullnameOverride: opennotificaties
+  # Set here, not left to the chart default: with service links Kubernetes
+  # injects OPENNOTIFICATIES_PORT=tcp://<service-ip>:80 into the web pod, and the image's
+  # /start.sh reads that variable as uWSGI's port, so uWSGI fails to start
+  # (podiumd-chart-53). The chart sets this on the web pod only; the worker,
+  # beat and Job pods get the variable but nothing there reads it. Turning it
+  # back on needs OPENNOTIFICATIES_PORT: "8000" in extraEnvVars.
+  enableServiceLinks: false
   beat:
     resources:
       requests:
@@ -1647,6 +1728,8 @@ openarchiefbeheer:
     #   #   objecten  -> objecten-api
     #   # A mismatch silently breaks that register's link. See
     #   # docs/_UPGRADE_PATHS/4.7.3-to-4.7.4-upgrade.md.
+    #   # List every plugin (openklant, objecten, openproduct): from 2.1 setup-configuration
+    #   # refuses external_registers with one missing. The render checks it.
     #   external_registers_enabled: true
     #   external_registers:
     #     openklant:
@@ -1657,6 +1740,9 @@ openarchiefbeheer:
     #       enabled: true
     #       services_identifiers:
     #       - objecten-api
+    #     openproduct:
+    #       enabled: false
+    #       services_identifiers: []
 
     #   oidc_db_config_enable: true
     #   oidc_use_pkce: false -- not read by the app yet (mozilla-django-oidc-db has no OIDC_USE_PKCE field); keep configuration.pkceEnabled false
@@ -1716,25 +1802,29 @@ openarchiefbeheer:
 
   replicaCount: 1
 
-  # maykinmedia/open-archiefbeheer:2.0.0
+  # maykinmedia/open-archiefbeheer:2.2.0
   image:
     #repository: maykinmedia/open-archiefbeheer
-    tag: "2.0.0@sha256:e5217d748869c62d26393311c3cfdcaacf69d8dde80ca3bc172ff41f3885f0ff"
+    tag: "2.2.0@sha256:890a7f77c0bd1483b96796d5dee9c71bf4c835a0868b026e20a6fc12d54c1468"
 
-  # Loads files/openarchiefbeheer/sitecustomize.py (ConfigMap openarchiefbeheer-patches),
-  # which queues process_review_response only after the transaction commits
-  # (open-archiefbeheer#1103). Remove these three keys with that file once upstream fixes it.
-  # Helm replaces lists: an environment that sets one of these keys must repeat these items.
-  extraEnvVars:
-    - name: PYTHONPATH
-      value: /opt/podiumd-patches
+  # open-archiefbeheer-15: 2.2.0 queues audit-log entries (TIMELINE_HANDLER_USE_QUEUE, hard-coded
+  # True, no env var); the queue drops entries and the destruction report crashes on one not yet
+  # written. templates/openarchiefbeheer-settings.yaml renders a settings module that imports
+  # baseModule and turns the queue off; settings.djangoSettingsModule selects it. Remove these,
+  # the template and its render check once upstream makes the queue configurable or fixes it.
+  # Helm replaces lists: an environment that sets its own extraVolumes or extraVolumeMounts
+  # repeats these items; the render checks it.
+  podiumdSettings:
+    # -- Settings module the podiumd module imports first, e.g. an environment's own module that imports openarchiefbeheer.conf.docker.
+    baseModule: openarchiefbeheer.conf.docker
   extraVolumes:
-    - name: podiumd-patches
+    - name: podiumd-settings
       configMap:
-        name: openarchiefbeheer-patches
+        name: openarchiefbeheer-podiumd-settings
   extraVolumeMounts:
-    - name: podiumd-patches
-      mountPath: /opt/podiumd-patches
+    - name: podiumd-settings
+      mountPath: /app/src/openarchiefbeheer/conf/podiumd.py
+      subPath: podiumd.py
       readOnly: true
 
   resources:
@@ -1745,6 +1835,16 @@ openarchiefbeheer:
 
   settings:
     allowedHosts: ".svc.cluster.local"
+    # Open Archiefbeheer 2.1+ mails reviewers inside the request: without a reachable mail
+    # server a review action answers 500. The render fails while host is localhost or
+    # defaultFrom is empty; set both per environment.
+    email:
+      host: localhost
+      port: 587
+      useTLS: true
+      defaultFrom: ""
+    # The podiumd module of podiumdSettings above (open-archiefbeheer-15).
+    djangoSettingsModule: openarchiefbeheer.conf.podiumd
     # -- Name of the environment (used for displaying purposes)
     environment: ""
     requestsReadTimeout: "5000"
@@ -2597,7 +2697,25 @@ openinwoner:
     replicaCount: 1
     livenessProbe:
       enabled: true
-    maxWorkerLivenessDelta: "300"
+      # maykin-common-1: maykin-common 0.22 and 0.23 stop updating the worker's
+      # event-loop liveness file after the worker reconnects to Redis, so a
+      # probe on that file killed working workers 3 to 6 minutes after every
+      # Redis restart or failover. This probe skips the file and pings the
+      # worker through the broker instead, by the name /celery_worker.sh gives
+      # it. The ping is new here (the chart default had --skip-ping): a Redis
+      # outage longer than 6 x 50 s now restarts the worker. The Open VTB worker
+      # uses the same command (openvtb.celery.worker.livenessProbe). Back to the
+      # chart default once a maykin-common release with the fix is in the images.
+      exec: &celeryWorkerLivenessExec
+        command:
+          - /bin/sh
+          - -c
+          - |
+            name="${CELERY_WORKER_NAME:-${CELERY_WORKER_QUEUE:-celery}@%n}"
+            case "$name" in *@*) ;; *) name="celery@$name" ;; esac
+            name=$(printf '%s' "$name" | sed "s/%[nh]/$(cat /proc/sys/kernel/hostname)/g")
+            exec maykin-common worker-health-check --skip-event-loop-liveness --broker="$CELERY_BROKER_URL" --worker-name="$name"
+      failureThreshold: 6
     resources:
       requests:
         cpu: 200m
@@ -2678,16 +2796,16 @@ openinwoner:
     #       containers:
     #       - name: elasticsearch
     #         resources:
-    #           # tune for larger environments; memory should match ES_JAVA_OPTS heap settings
+    #           # tune for larger environments; heap at most half of the memory limit
     #           requests:
     #             cpu: 200m
-    #             memory: 1536Mi
+    #             memory: 2Gi
     #           limits:
     #             cpu: 1000m
-    #             memory: 1536Mi
+    #             memory: 2Gi
     #         env:
     #         - name: ES_JAVA_OPTS
-    #           value: "-Xms1g -Xmx1g"   # set heap to ~75% of memory limit; increase for larger envs
+    #           value: "-Xms1g -Xmx1g"   # heap at most half of the memory limit
     #         - name: PRE_STOP_ADDITIONAL_WAIT_SECONDS
     #           value: "15"
     #   # volumeClaimTemplates is immutable — changing it requires deleting the StatefulSet and PVC manually.
@@ -2841,13 +2959,24 @@ openbeheer:
     enabled: true
     overwrite: false
     job:
-      enabled: true
+      # false: podiumd runs this Job as a plain Job named openbeheer-config-<revision>,
+      # together with the other apps' (templates/maykin-config-jobs.yaml,
+      # podiumd-chart-50). true keeps the sub-chart's own Job with the fixed name
+      # openbeheer-config, which an upgrade cannot change while it still exists.
+      enabled: false
       # Enough retries to outlast Keycloak still pulling its image on a fresh
       # install (podiumd-chart-31).
       backoffLimit: 12
-      ttlSecondsAfterFinished: 600
       restartPolicy: Never
-      resources: {}
+      # -- Resources of the setup_configuration Job (one Django process). podiumd
+      # renders this Job (podiumd-chart-50), so it sets them, as for the other apps.
+      resources:
+        requests:
+          cpu: 50m
+          memory: 256Mi
+        limits:
+          cpu: 500m
+          memory: 512Mi
     # Secret substitution inside configuration.data uses django-setup-configuration's
     # `value_from: {env: VAR}` pattern (v0.11.0+). Shell-style `${VAR}` references are
     # NOT resolved at runtime. Exception: header fields with a literal prefix
@@ -3236,6 +3365,9 @@ openvtb:
       replicaCount: 1
       # -- Extra environment variables of the worker, after openvtb.extraEnvVars, e.g. CELERY_WORKER_CONCURRENCY (default 1).
       extraEnvVars: []
+      # -- Liveness probe command of the worker: the one of openinwoner.worker.livenessProbe (maykin-common-1).
+      livenessProbe:
+        exec: *celeryWorkerLivenessExec
       # -- Resources of the Celery worker (one process, concurrency 1). Measured on minikube: 295 MiB, about 15m CPU.
       resources:
         requests:
@@ -3778,7 +3910,7 @@ zac:
   securityContext:
     runAsNonRoot: true
     runAsUser: 1001
-    # null cancels the zac chart's runAsGroup 10001 (1.0.354 and later): the 5.9.1 image runs with its own group, as tested.
+    # null cancels the zac chart's runAsGroup 10001 (1.0.354 and later): the images run with their own group, as tested with ZAC 5.9.1.
     runAsGroup: null
   # Every "changeme"/"dummy" credential below is a placeholder: the render fails
   # (templates/validations.yaml) until each one is set per environment.
@@ -3838,6 +3970,42 @@ zac:
     user: zac
     password: changeme
   enabled: true
+  # ZAC's REST clients have no timeouts of their own, so a component that
+  # accepts a connection but does not answer holds a ZAC request until the
+  # edge's timeout (zac-5). Milliseconds, as MicroProfile Rest Client
+  # <configKey>/mp-rest/connectTimeout and readTimeout. Open Zaak (ZGW) gets
+  # 120s to read: document uploads and downloads take longer than the others.
+  # extraEnv replaces the list: an environment that sets its own extraEnv
+  # repeats these.
+  extraEnv:
+    - name: ZGW_API_CLIENT_MP_REST_CONNECTTIMEOUT
+      value: "5000"
+    - name: ZGW_API_CLIENT_MP_REST_READTIMEOUT
+      value: "120000"
+    - name: KLANTINTERACTIES_API_CLIENT_MP_REST_CONNECTTIMEOUT
+      value: "5000"
+    - name: KLANTINTERACTIES_API_CLIENT_MP_REST_READTIMEOUT
+      value: "30000"
+    - name: BRP_API_CLIENT_MP_REST_CONNECTTIMEOUT
+      value: "5000"
+    - name: BRP_API_CLIENT_MP_REST_READTIMEOUT
+      value: "30000"
+    - name: KVK_API_CLIENT_MP_REST_CONNECTTIMEOUT
+      value: "5000"
+    - name: KVK_API_CLIENT_MP_REST_READTIMEOUT
+      value: "30000"
+    - name: BAG_API_CLIENT_MP_REST_CONNECTTIMEOUT
+      value: "5000"
+    - name: BAG_API_CLIENT_MP_REST_READTIMEOUT
+      value: "30000"
+    - name: OBJECTS_API_CLIENT_MP_REST_CONNECTTIMEOUT
+      value: "5000"
+    - name: OBJECTS_API_CLIENT_MP_REST_READTIMEOUT
+      value: "30000"
+    - name: PABC_API_CLIENT_MP_REST_CONNECTTIMEOUT
+      value: "5000"
+    - name: PABC_API_CLIENT_MP_REST_READTIMEOUT
+      value: "30000"
   nameOverride: zac
   fullnameOverride: zac
   gemeente:
@@ -3846,11 +4014,11 @@ zac:
     mail: "noreply@example.nl"
   global:
     curlImage: *curlImage
-  # ghcr.io/infonl/zaakafhandelcomponent:5.9.1
+  # ghcr.io/infonl/zaakafhandelcomponent:5.13.0
   image:
     #repository: ghcr.io/infonl/zaakafhandelcomponent
     pullPolicy: IfNotPresent
-    tag: 5.9.1@sha256:d2b43634c21205183ed7ce9591791fa0112501bb2e4b04baff0362da9e001da4
+    tag: 5.13.0@sha256:21a5e996acef1b11185c4d41526704736db298b43d978b05120c08676600f685
   # Liveness probe uses /health/ready (not /health/live) with a high failureThreshold so
   # Kubernetes automatically restarts ZAC after extended OpenZaak/catalogus unavailability.
   # The ZGW-API-Client has no connectTimeout/readTimeout, causing stale TCP connections
@@ -3882,7 +4050,7 @@ zac:
     securityContext:
       runAsNonRoot: true
       runAsUser: 100
-      # null cancels the zac chart's runAsGroup 10001 (1.0.354 and later): the 5.9.1 image runs with its own group, as tested.
+      # null cancels the zac chart's runAsGroup 10001 (1.0.354 and later): the images run with their own group, as tested with ZAC 5.9.1.
       runAsGroup: null
     enabled: true
     resources:
@@ -3934,19 +4102,20 @@ zac:
     securityContext:
       runAsNonRoot: true
       runAsUser: 1001
-      # null cancels the zac chart's runAsGroup 10001 (1.0.354 and later): the 5.9.1 image runs with its own group, as tested.
+      # null cancels the zac chart's runAsGroup 10001 (1.0.354 and later): the images run with their own group, as tested with ZAC 5.9.1.
       runAsGroup: null
     # -- Basic auth user shared by ZAC and its office converter (Gotenberg). Override per environment: the converter Service is reachable from any pod in the cluster.
     username: "dummy"
     # -- Basic auth password for the office converter; see username.
     password: "dummy"
-    # gotenberg/gotenberg:8.38.1@sha256:aa552cc115db488e0f0bcb07446aac13071ad51505b642c84bb894500907b42b
+    # gotenberg/gotenberg:9.10.2@sha256:daede2c52129da3b9eef655fdad5de0c0a978f1119bb1c459ee88388982b1b70
     image:
       # repository: gotenberg/gotenberg
-      tag: "8.38.1@sha256:aa552cc115db488e0f0bcb07446aac13071ad51505b642c84bb894500907b42b"
+      tag: "9.10.2@sha256:daede2c52129da3b9eef655fdad5de0c0a978f1119bb1c459ee88388982b1b70"
     # Gotenberg needs about 200Mi plus 60Mi per 12-megapixel photo, and ZAC accepts
-    # files up to 500 MB: the zac chart's 1Gi limit OOM-kills a Word file with 40
-    # photos (podiumd-chart-39).
+    # files up to 500 MB: the zac chart's 1Gi limit OOM-killed a Word file with 40
+    # photos (podiumd-chart-39). Its peak: 1,665 MiB on 9.4.1, 1,625 MiB on 8.38.1;
+    # not measured again on 9.10.2.
     resources:
       requests:
         cpu: 100m
@@ -3962,13 +4131,13 @@ zac:
     securityContext:
       runAsNonRoot: true
       runAsUser: 1000
-      # null cancels the zac chart's runAsGroup 10001 (1.0.354 and later): the 5.9.1 image runs with its own group, as tested.
+      # null cancels the zac chart's runAsGroup 10001 (1.0.354 and later): the images run with their own group, as tested with ZAC 5.9.1.
       runAsGroup: null
     sidecar: true
-    # openpolicyagent/opa:1.21.3-static@sha256:bf27411c17e72f3d16063725a74c69f711fb267eb9a4cebdae78028b72adc847
+    # openpolicyagent/opa:1.23.0-static@sha256:5eda3af02ff7b2c5f12bbf893a5bdebfde3adb8d6338e7fcf1f37d90b819e88d
     image:
       #repository: openpolicyagent/opa
-      tag: "1.21.3-static@sha256:bf27411c17e72f3d16063725a74c69f711fb267eb9a4cebdae78028b72adc847"
+      tag: "1.23.0-static@sha256:5eda3af02ff7b2c5f12bbf893a5bdebfde3adb8d6338e7fcf1f37d90b819e88d"
     resources:
       requests:
         cpu: 10m
@@ -3981,7 +4150,7 @@ zac:
     # check_digest_pinning (charts/podiumd's own values.yaml only) noticing.
     image:
       repository: otel/opentelemetry-collector-contrib
-      tag: "0.161.0@sha256:fd328de2552466ad78385e1b1289c3f2402b1c45f265b252aab1955b42845ac1"
+      tag: "0.166.0@sha256:3e18fe04181de50bdd72e23ad4a4d6214b54351e63d496f1c58127cc4541ad7f"
   organizations:
     bron:
       rsin: "000000000"
@@ -4200,6 +4369,11 @@ clamav:
     image:
       repository: docker.io/sergeymakinen/clamav_exporter
       tag: "v2.1.14@sha256:6e7c6e71076e18121ac718dada6da9155d2ac1b52e2e5b2a59fbdcf3a04ae889"
+    # The exporter's scrape sometimes times out although clamd answers at once;
+    # one retry gets the metrics, and 2s keeps two attempts under the 10s scrape timeout.
+    extraArgs:
+      - --clamav.retries=1
+      - --clamav.timeout=2s
     serviceMonitor:
       enabled: false
   nameOverride: clamav
@@ -4570,7 +4744,7 @@ pabc:
     # mappings with the dataset contents each run, so PABC UI edits are lost.
     # Prefer a one-shot seed Job that mounts the pabc-dataset ConfigMap
     # (see datasetConfigMap below) and runs this same image once.
-    # -- Applications and application roles the migrations job creates when they do not exist yet (PABC 2.1.0 prefill, PREFILL_PATH). Non-destructive: an existing application is skipped as a whole, with its roles, and nothing is ever changed or removed, so it is safe on curated environments. The default is the application roles ZAC 5.9.1 checks (policies/rollen.rego); functional roles, domains and mappings are not part of prefill. Set to [] per environment to turn it off.
+    # -- Applications and application roles the migrations job creates when they do not exist yet (PABC 2.1.0 prefill, PREFILL_PATH). Non-destructive: an existing application is skipped as a whole, with its roles, and nothing is ever changed or removed, so it is safe on curated environments. The default is the application roles ZAC 5.13.0 checks (policies/rollen.rego); functional roles, domains and mappings are not part of prefill. Set to [] per environment to turn it off.
     prefill:
       applications:
         - name: zaakafhandelcomponent
@@ -4641,7 +4815,10 @@ pabc:
       username: "pabc"
       password: ""
 
-    apiKeys: [""]
+    # -- API keys that PABC accepts in X-API-KEY, as quoted strings. Required
+    # (unless pabc.existingSecret holds them): the render fails when the list is
+    # empty, holds an empty key, or lacks zac.pabcApi.apiKey.
+    apiKeys: []
 
     oidc:
       authority: ""

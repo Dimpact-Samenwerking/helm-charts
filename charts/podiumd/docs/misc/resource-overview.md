@@ -15,25 +15,24 @@ Resource requests and limits for all chart components. Values reflect the chart 
 
 PDBs prevent all pods of a workload from being evicted simultaneously during node maintenance. They are only meaningful for components running **2 or more replicas**.
 
-**PDBs managed automatically by operators** (no manual configuration needed):
+**PDBs created by operators** (no chart setting needed):
 
-- `zac-solr-solrcloud` — `maxUnavailable: 2` (Solr Operator)
-- `zac-solr-solrcloud-zookeeper` — `maxUnavailable: 1` (Solr Operator)
-- `kiss-es-default` — `minAvailable: 1` (ECK Operator)
-- `openinwoner-elasticsearch-es-default` — `minAvailable: 0` (ECK Operator; should be raised to 1 for ≥2 ES nodes on production)
+- `redis-ha-replication`: `maxUnavailable: 1` (redis-operator, `redis-operator.redis-ha.pdb`)
+- `zac-solr-solrcloud`: `maxUnavailable: 25%` (Solr Operator, SolrCloud `availability.podDisruptionBudget`); with 3 Solr pods one at a time
+- `zac-solr-solrcloud-zookeeper`: `maxUnavailable: 1` (ZooKeeper operator, ZookeeperCluster `maxUnavailableReplicas`); with one ZooKeeper pod it does not block a node drain
+- `kiss-es-default`, `openinwoner-elasticsearch-es-default`: `minAvailable: 0` (ECK Operator, for a single Elasticsearch node; should be raised to 1 for ≥2 ES nodes on production)
 
-**PDBs to add manually for production** (components with ≥2 replicas where no PDB exists):
+**PDBs rendered by the chart or its sub-charts:**
 
-| Component | Recommended PDB |
-|-----------|-----------------|
-| openzaak | `minAvailable: 1` |
-| openklant | `minAvailable: 1` |
-| openformulieren | `minAvailable: 1` |
-| openinwoner | `minAvailable: 1` |
-| opennotificaties | `minAvailable: 1` |
-| objecten | `minAvailable: 1` |
-| keycloak | `minAvailable: 1` |
-| contact-web (KISS) | `minAvailable: 1` |
+| Component | PDB | Values |
+|-----------|-----|--------|
+| openzaak, opennotificaties, objecten, openklant, openformulieren, openinwoner | `maxUnavailable: 1` | `<component>.pdb` (on by default) |
+| Frank!Gateway gateway, dashboard, shim, oauth2-proxy (per instance) | `maxUnavailable: 1` | `frankgateway.podDisruptionBudget` (on by default; only for a workload with more than one replica) |
+| Frank!Gateway etcd | `maxUnavailable: 1` | `frankgateway.etcd.podDisruptionBudget` (only with more than one etcd replica) |
+| OpenBao | `maxUnavailable: 1` | OpenBao chart, HA mode |
+| keycloak | `maxUnavailable: 1` | `keycloak.podDisruptionBudget.enabled` (off by default; only with more than one instance) |
+
+**No PDB:** contact-web (KISS). The kiss chart's PDB selector also matches the contact-*-sync CronJob pods, which makes it block node drains; it needs a vendor fix (see `kiss` in `values.yaml`).
 
 > Components with a single replica (ClamAV, ZAC, workers, beats, nginx sidecars, operators) should **not** have a PDB — it would block node drains entirely.
 
@@ -81,10 +80,12 @@ Redis HA runs **3 replicas** by default (StatefulSet).
 | redis-ha `(op)` | 100m | 256Mi | 500m | 512Mi | Set via `redis-operator.redis-ha.resources` → RedisReplication CRD |
 | redis-ha exporter `(op)` | 10m | 32Mi | 100m | 64Mi | Set via `redis-operator.redis-ha.redisExporter.resources` → RedisReplication CRD (only with `redisExporter.enabled`) |
 | redis-ha init busybox `(op)` | 10m | 16Mi | 50m | 32Mi | Set via `redis-operator.redis-ha.initContainerResources` → RedisReplication CRD |
+| redis-ha-s sentinel `(op)` ×3 | 10m | 32Mi | 100m | 64Mi | Set via `redis-operator.redis-ha.sentinel.resources` → RedisReplication CRD (only with more than one Redis pod) |
+| redis-ha-labeller ×2 | 10m | 32Mi | 100m | 64Mi | `redis-operator.redis-ha.sentinel.labeller.resources` (only with the sentinels) |
 
 > ⚠️ **Increase for production**: Redis holds all Celery task queues and Django caches. Under production load 128Mi per pod may be tight if many tasks are queued simultaneously. Suggested: memory request `256Mi`, limit `512Mi`.
 
-*Redis HA StatefulSet has built-in quorum (3 replicas). A PDB is not required but may be added with `minAvailable: 2` to protect quorum.*
+*The operator's PodDisruptionBudget (`redis-operator.redis-ha.pdb`, `maxUnavailable: 1`) protects the Redis pods, and `redis-ha-sentinel` the sentinels: a node drain evicts one at a time.*
 
 ---
 
