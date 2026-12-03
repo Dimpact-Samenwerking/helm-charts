@@ -13,9 +13,9 @@ and deploy:
   --phase 1  Add a `frankgateway:` block: the outway with one route per app
              and service, inway and internal off. apiproxy keeps running and
              no app uses the gateway yet.
-             - The gateway sets the API keys (BAG X-Api-Key, KVK apikey) from
-               OpenBao, and a static `x-api-key: <--brp-key>` on every BRP
-               route.
+             - The gateway sets the API keys from OpenBao <mount>/frankgateway,
+               field <service>_api_key: BAG X-Api-Key, KVK apikey and BRP
+               x-api-key. No key enters the values file, the route or etcd.
              - forms-brp and oip-brp also get KISS's fixed
                kiss.settings.haalCentraal.customHeaders, with "kiss" in
                x-request-application replaced by the app (or the value of
@@ -206,20 +206,20 @@ def _host(url: str) -> str:
     return urlsplit(url).hostname or ""
 
 
-def services(values: dict) -> tuple[dict[str, Service], list[str]]:
+def services(values: dict, brp_key: str = BRP_KEY) -> tuple[dict[str, Service], list[str]]:
     """The services the gateway routes to, from the apiproxy locations and Open Formulieren's pdok."""
     found: dict[str, Service] = {}
     notes: list[str] = []
     locations = get(values, "apiproxy.locations") or {}
     client_cert = bool(get(values, "apiproxy.nginxCertsSecret"))
 
-    def add(name: str, location: str, key_header: str, root: str) -> None:
+    def add(name: str, location: str, key_header: str, root: str, default_key: str = "") -> None:
         host = _host(root)
         if host == "api-proxy" or host.startswith("api-proxy."):
             notes.append(f"{name}: apiproxy targetUrl points back at api-proxy itself (a placeholder), no service")
             return
         settings = locations.get(location) or {}
-        key = str(settings.get("apikey") or "") if key_header else ""
+        key = str(settings.get("apikey") or default_key) if key_header else ""
         found[name] = Service(
             name, root.rstrip("/") + "/", settings.get("hostHeader") or host, key_header, key, client_cert
         )
@@ -227,7 +227,9 @@ def services(values: dict) -> tuple[dict[str, Service], list[str]]:
     if bag := get(locations, "bag.targetUrl"):
         add("bag", "bag", "X-Api-Key", bag)
     if brp := get(locations, "brp.targetUrl"):
-        add("brp", "brp", "", brp)
+        # apiproxy adds no BRP key (the apps send their own), so the note
+        # names the env's Key Vault placeholder for it.
+        add("brp", "brp", "x-api-key", brp, brp_key)
     if kvk := get(locations, "kvkSearch.targetUrl"):
         # Every KVK client appends api/v2/zoeken, api/v1/basisprofielen, ...
         # to the root, so the root is the search URL without that tail.
@@ -243,10 +245,9 @@ def services(values: dict) -> tuple[dict[str, Service], list[str]]:
     return found, notes
 
 
-def key_field(key: str, service: str) -> str:
-    """The OpenBao field of an API key: the placeholder's name, lower case."""
-    match = _PLACEHOLDER.match(key)
-    return match.group(1).lower() if match else f"{service}_api_key"
+def key_field(service: str) -> str:
+    """The OpenBao field of an API key: <service>_api_key, the names in frankgateway-openbao.md."""
+    return f"{service}_api_key"
 
 
 def brp_headers(values: dict, application: str) -> tuple[dict[str, str], list[str]]:
@@ -294,7 +295,7 @@ def route(app: str, service: Service, headers: dict[str, str], *, body_rewrite: 
     if service.key:
         function = (
             'local set_secret_header = require("openbao-secret-header") return set_secret_header({ '
-            f'path = "frankgateway", field = "{key_field(service.key, service.name)}", '
+            f'path = "frankgateway", field = "{key_field(service.name)}", '
             f'header = "{service.key_header}" }})'
         )
         plugins["serverless-pre-function"] = {"phase": "rewrite", "functions": [function]}
@@ -329,7 +330,7 @@ def _enabled(values: dict, app: str) -> bool:
 
 def routes(values: dict, args: argparse.Namespace) -> tuple[dict[str, dict], list[str]]:
     """One route per app setting in TARGETS whose app is enabled and whose service exists."""
-    found, notes = services(values)
+    found, notes = services(values, args.brp_key)
     body_rewrite = get(values, "apiproxy.locations.bag.urlRewrite.enabled") is True
     out: dict[str, dict] = {}
     for target in TARGETS:
@@ -337,19 +338,17 @@ def routes(values: dict, args: argparse.Namespace) -> tuple[dict[str, dict], lis
         if not service or not current_value(values, target) or not _enabled(values, target.app):
             continue
         headers: dict[str, str] = {}
-        if target.service == "brp":
-            headers["x-api-key"] = args.brp_key
-            if target.app in {"forms", "oip"}:
-                application = application_name(values, target.app, getattr(args, f"{target.app}_application"))
-                if application:
-                    fixed, skipped = brp_headers(values, application)
-                    headers.update(fixed)
-                    notes += [n for n in skipped if n not in notes]
-                else:
-                    notes.append(
-                        f"CHECK {target.route}: no --{target.app}-application and KISS has no {APPLICATION_HEADER} "
-                        "with 'kiss' in it: no protocollering headers"
-                    )
+        if target.service == "brp" and target.app in {"forms", "oip"}:
+            application = application_name(values, target.app, getattr(args, f"{target.app}_application"))
+            if application:
+                fixed, skipped = brp_headers(values, application)
+                headers.update(fixed)
+                notes += [n for n in skipped if n not in notes]
+            else:
+                notes.append(
+                    f"CHECK {target.route}: no --{target.app}-application and KISS has no {APPLICATION_HEADER} "
+                    "with 'kiss' in it: no protocollering headers"
+                )
         out[target.route] = route(target.app, service, headers, body_rewrite=body_rewrite and target.service == "bag")
     return out, notes
 
@@ -384,7 +383,7 @@ def frankgateway_block(values: dict, chart: dict, text: str, args: argparse.Name
         raise MigrationError(msg)
     outway: dict[str, Any] = {"enabled": True}
     certs = get(values, "apiproxy.nginxCertsSecret")
-    found, _ = services(values)
+    found, _ = services(values, args.brp_key)
     if certs:
         outway["clientCertificates"] = {CLIENT_CERT: {"openbaoPath": f"frankgateway/client-certs/{CLIENT_CERT}"}}
         notes.append(
@@ -402,7 +401,7 @@ def frankgateway_block(values: dict, chart: dict, text: str, args: argparse.Name
         if service.key:
             literal = "" if _PLACEHOLDER.match(service.key) else " (a LITERAL in this file: remove it from git)"
             notes.append(
-                f"OPENBAO <mount>/frankgateway field {key_field(service.key, service.name)} <- {service.key}"
+                f"OPENBAO <mount>/frankgateway field {key_field(service.name)} <- {service.key}"
                 f"{literal} ({service.name}, header {service.key_header})"
             )
     outway["routes"] = outway_routes
@@ -478,8 +477,8 @@ def phase1(text: str, doc: dict, values: dict, args: argparse.Namespace) -> tupl
     block, notes = frankgateway_block(values, chart, text, args)
     added = dump({"frankgateway": block})
     want = load_safe(added)["frankgateway"]
-    new = text.rstrip("\n") + "\n\n# Frank!Gateway outway, replaces apiproxy (migrate-apiproxy-to-frankgateway.py).\n"
-    new += added
+    # No comment line: environment values files carry no comments.
+    new = text.rstrip("\n") + "\n\n" + added
     _check(new, {**doc, "frankgateway": want})
     return new, notes
 
@@ -642,7 +641,11 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--oip-application", help="x-request-application for Open Inwoner (default: KISS's, kiss -> oip)"
     )
-    parser.add_argument("--brp-key", default=BRP_KEY, help=f"x-api-key on every BRP route (default: {BRP_KEY})")
+    parser.add_argument(
+        "--brp-key",
+        default=BRP_KEY,
+        help=f"the env's placeholder of the BRP key, named in the OPENBAO note of field brp_api_key (default: {BRP_KEY})",
+    )
 
 
 if __name__ == "__main__":

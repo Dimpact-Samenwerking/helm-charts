@@ -96,6 +96,7 @@ def test_phase1_appends_the_outway_and_keeps_the_file(apiproxy: ModuleType, tmp_
     new, notes = apiproxy.migrate_text(ENV, phase_args(tmp_path, 1))
 
     assert new.startswith(ENV)
+    assert "#" not in new.removeprefix(ENV)
     block = apiproxy.load_safe(new)["frankgateway"]
     outway = block["instances"]["outway"]
     assert sorted(outway["routes"]) == ["forms-brp", "forms-pdok", "kiss-brp", "zac-brp"]
@@ -113,10 +114,9 @@ def test_a_route_maps_the_prefix_onto_the_service_root(apiproxy: ModuleType, tmp
 
     zac_brp = apiproxy.load_safe(new)["frankgateway"]["instances"]["outway"]["routes"]["zac-brp"]
     assert zac_brp["uri"] == "/zac/brp/*"
-    assert zac_brp["plugins"]["proxy-rewrite"] == {
-        "regex_uri": ["^/zac/brp/(.*)", "/gateway/$1"],
-        "headers": {"set": {"x-api-key": "REP_API_BRP_KEY_REP"}},
-    }
+    assert zac_brp["plugins"]["proxy-rewrite"] == {"regex_uri": ["^/zac/brp/(.*)", "/gateway/$1"]}
+    functions = zac_brp["plugins"]["serverless-pre-function"]["functions"]
+    assert 'field = "brp_api_key", header = "x-api-key"' in functions[0]
     assert zac_brp["upstream"]["nodes"] == {"brp.example.nl:443": 1}
     assert zac_brp["upstream"]["tls"] == {"client_cert_id": "client-apiproxy"}
 
@@ -128,7 +128,6 @@ def test_forms_brp_gets_kiss_headers_with_its_own_application(apiproxy: ModuleTy
         "proxy-rewrite"
     ]
     assert headers["headers"]["set"] == {
-        "x-api-key": "REP_API_BRP_KEY_REP",
         "x-request-afnemerscode": "123456",
         "x-request-application": "gem-acc-forms-podiumd-contact",
     }
@@ -170,8 +169,9 @@ def test_the_bag_body_rewrite_of_nginx_is_kept(apiproxy: ModuleType, tmp_path: P
     assert forms_bag["plugins"]["response-rewrite"]["filters"][0]["regex"] == r"https://api\.bag\.example\.nl/lvbag/v2/"
     assert forms_bag["plugins"]["proxy-rewrite"]["headers"]["remove"] == ["Accept-Encoding"]
     functions = forms_bag["plugins"]["serverless-pre-function"]["functions"]
-    assert 'field = "api_bag_key", header = "X-Api-Key"' in functions[0]
-    assert "OPENBAO <mount>/frankgateway field api_bag_key <- REP_API_BAG_KEY_REP (bag, header X-Api-Key)" in notes
+    assert 'field = "bag_api_key", header = "X-Api-Key"' in functions[0]
+    assert "OPENBAO <mount>/frankgateway field bag_api_key <- REP_API_BAG_KEY_REP (bag, header X-Api-Key)" in notes
+    assert "OPENBAO <mount>/frankgateway field brp_api_key <- REP_API_BRP_KEY_REP (brp, header x-api-key)" in notes
 
 
 def test_a_kvk_root_without_the_search_tail_is_reported(apiproxy: ModuleType, tmp_path: Path):
