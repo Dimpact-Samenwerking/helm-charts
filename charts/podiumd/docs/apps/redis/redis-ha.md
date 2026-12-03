@@ -182,7 +182,7 @@ Expected outage of the writes, per failure:
 | A replica or one sentinel | none | none |
 | Two of three nodes, or two sentinels | no failover: Redis is down until a pod returns, as before 4.11.0 | as above |
 
-Every master change shows in the labeller's log (`kubectl logs deploy/redis-ha-labeller`):
+Every master change shows in the labeller's log (`kubectl --context "$CTX" -n "$NS" logs deploy/redis-ha-labeller`):
 `master change: <pod> is master behind redis-ha-master (labelled master before: <pod>)`, with
 the time. The sentinels log `+switch-master`.
 A failover logs that line a few times within seconds, once per sentinel event. While a
@@ -191,11 +191,12 @@ sentinel is replaced the labeller may log `no master agreed by 2 of 3 sentinels`
 majority is back.
 
 After node maintenance, check that the sentinels are on three nodes again
-(`kubectl get pods -l role=sentinel -o wide`). The spread is a preference
+(`kubectl --context "$CTX" -n "$NS" get pods -l role=sentinel -o wide`). The spread is a preference
 (`whenUnsatisfiable: ScheduleAnyway`), so a sentinel that a drain moved stays on its new node
 after the uncordon, next to another sentinel; a failure of that node then leaves one sentinel,
-and no failover. Delete one of the two (`kubectl delete pod redis-ha-s-<n>`) and the
-StatefulSet recreates it on the node without a sentinel. The spread is not required
+and no failover. Delete one of the two (`kubectl --context "$CTX" -n "$NS" delete pod
+redis-ha-s-<n>`; on aks-blue through the pipeline) and the StatefulSet recreates it on the
+node without a sentinel. The spread is not required
 (`DoNotSchedule`), because a cluster with fewer schedulable nodes than sentinels, or with
 tainted node pools that the sentinels cannot use, would then leave a sentinel Pending, and the
 operator updates nothing while a sentinel is not Ready.

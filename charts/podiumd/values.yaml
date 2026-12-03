@@ -514,7 +514,7 @@ redis-operator:
     # -- Grafana/Loki `app` + `service_name` label for the redis-ha pods (IN-2060).
     # Without an explicit value the pods inherit `app.kubernetes.io/name: podiumd`
     # from the shared chart labels and show up in Grafana as "podiumd" instead of
-    # "redis-ha". Set to "" to omit the override.
+    # "redis-ha". Set to "" to omit the override; Sentinel needs "redis-ha".
     serviceName: redis-ha
     image:
       repository: quay.io/opstree/redis
