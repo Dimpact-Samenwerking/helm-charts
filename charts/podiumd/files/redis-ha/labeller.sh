@@ -146,12 +146,16 @@ pod_address() {
 
 # Close the app connections (type normal) of former master $2 (address $1), so
 # the apps reconnect through redis-ha-master, turn it into a replica of the
-# master at address $3 and lift a write pause. $4 says why.
+# master at address $3 and lift a write pause. $4 says why. Fails when Redis
+# does not confirm REPLICAOF, so the caller can try again.
 fence() {
   redis_cmd "$1" 6379 "CLIENT KILL TYPE normal" >/dev/null
-  redis_cmd "$1" 6379 "REPLICAOF $3 6379" >/dev/null
+  reply=$(redis_cmd "$1" 6379 "REPLICAOF $3 6379" | sed -n 1p)
   redis_cmd "$1" 6379 "CLIENT UNPAUSE" >/dev/null
-  log "fence: $2 ($1) is now a replica of ${3%%.*}, its client connections closed ($4)"
+  case "$reply" in
+    +OK*) log "fence: $2 ($1) is now a replica of ${3%%.*}, its client connections closed ($4)" ;;
+    *) log "fence: $2 ($1) did not confirm REPLICAOF ${3%%.*}: ${reply:-no answer} ($4)"; return 1 ;;
+  esac
 }
 
 # Move the labels from old master $1 to new master $2 and fence $1 ($3 and $4
@@ -311,13 +315,34 @@ while true; do
   master_ip=$(printf '%s\n' "$master_line" | awk -F'|' '{print ($3 == "" ? "-" : $3)}')
   labelled=$(printf '%s\n' "$pods" | awk -F'|' '$2 == "master" {print $1}' | tr '\n' ' ')
 
-  # Demote first: the Service must never select two pods.
-  printf '%s\n' "$pods" | while IFS='|' read -r pod role ip; do
-    if [ -z "$pod" ] || [ "$pod" = "$master" ] || [ "$role" != "master" ]; then continue; fi
-    if label "$pod" slave; then
-      log "label: $pod redis-role=slave (sentinel master is $master)"
-    fi
-  done
+  # The labeller replicas share no state. A quorum that still names the old
+  # master after another replica moved the labels must not move them back, so
+  # the labels follow only a master that reports role:master itself.
+  if [ "$(info_field "$(redis_cmd "$master_ip" 6379 "INFO replication")" role)" != "master" ]; then
+    [ "$last_state" = "not-master:$master" ] || log "sentinel master $master does not report role:master; labels unchanged"
+    last_state="not-master:$master"
+    sleep "$INTERVAL"
+    continue
+  fi
+
+  # Demote first: the Service must never select two pods, so a failed demotion
+  # leaves the master label for the next pass.
+  if ! printf '%s\n' "$pods" | {
+    rc=0
+    while IFS='|' read -r pod role ip; do
+      if [ -z "$pod" ] || [ "$pod" = "$master" ] || [ "$role" != "master" ]; then continue; fi
+      if label "$pod" slave; then
+        log "label: $pod redis-role=slave (sentinel master is $master)"
+      else
+        log "label: $pod redis-role=slave failed; $master keeps its label for now"
+        rc=1
+      fi
+    done
+    exit "$rc"
+  }; then
+    sleep "$INTERVAL"
+    continue
+  fi
   if [ "$master_role" != "master" ]; then
     if label "$master" master; then
       log "master change: $master is master behind $CR-master (labelled master before: ${labelled:-none})"
@@ -343,8 +368,11 @@ while true; do
         [ -f "$FENCE_DIR/$pod" ] || date +%s > "$FENCE_DIR/$pod"
         since=$(( $(date +%s) - $(cat "$FENCE_DIR/$pod") ))
         if [ "$since" -ge "$REPAIR_AFTER" ] && [ ! -f "$FENCE_DIR/$pod.done" ]; then
-          touch "$FENCE_DIR/$pod.done"
-          fence "$ip" "$pod" "$master.$CR-headless.$NAMESPACE.svc" "it reported role:master for ${since}s"
+          if fence "$ip" "$pod" "$master.$CR-headless.$NAMESPACE.svc" "it reported role:master for ${since}s"; then
+            touch "$FENCE_DIR/$pod.done"
+          else
+            date +%s > "$FENCE_DIR/$pod"
+          fi
         fi
         continue ;;
       *)

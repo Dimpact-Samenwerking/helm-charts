@@ -528,6 +528,13 @@
 {{- if and $redisHaCheck.enabled ($redisHaCheck.pdb | default dict).enabled $redisHaCheck.serviceName (ne (toString $redisHaCheck.serviceName) "redis-ha") -}}
 {{- fail (printf "redis-operator.redis-ha.pdb.enabled needs redis-operator.redis-ha.serviceName \"redis-ha\" (or empty): the redis-operator selects the PodDisruptionBudget's pods with app: redis-ha, the CR name, so with serviceName %q it would protect no pod" (toString $redisHaCheck.serviceName)) -}}
 {{- end -}}
+{{- /* The operator labels the sentinel pods app: redis-ha-s and lays the CR's labels
+     over them; only serviceName "redis-ha" gives them app: redis-ha, which their
+     PodDisruptionBudget, spread and NetworkPolicies select. Without it the Redis
+     NetworkPolicy refuses the sentinels, and no failover happens. */ -}}
+{{- if and $redisHaCheck.enabled (include "podiumd.redisHa.sentinel" .) (ne (toString ($redisHaCheck.serviceName | default "")) "redis-ha") -}}
+{{- fail (printf "redis-ha.sentinel.enabled needs redis-operator.redis-ha.serviceName \"redis-ha\": with %q the sentinel pods lose app: redis-ha, so their PodDisruptionBudget, spread and NetworkPolicies select no pod and the Redis NetworkPolicy refuses them" (toString ($redisHaCheck.serviceName | default ""))) -}}
+{{- end -}}
 {{- /* The master-only readiness check makes a stale master label permanent unless the
      label-master CronJob removes it (the operator skips a NotReady pod). */ -}}
 {{- if and $redisHaCheck.enabled ($redisHaCheck.masterReadinessCheck | default dict).enabled (not ($redisHaCheck.labelMasterCronJob | default dict).enabled) (not (include "podiumd.redisHa.sentinel" .)) -}}
