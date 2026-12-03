@@ -10,16 +10,21 @@ or oip. The roots come from the apiproxy locations (bag, brp, kvk) and Open
 Formulieren's pdok service. Run the phases in order, each as its own commit
 and deploy:
 
-  --phase 1  Add a `frankgateway:` block: the outway with one route per app
-             and service, inway and internal off. apiproxy keeps running and
-             no app uses the gateway yet.
-             - The chart requires OpenBao with the gateway. Without an
-               `openbao:` block, one is added: the Keycloak URL from
+  --phase 0  Add OpenBao and a `frankgateway:` block whose outway has no
+             routes yet. The chart requires OpenBao with the gateway, and the
+             routes fail the release until OpenBao holds the client
+             certificate, so load the OPENBAO notes after this deploy.
+             - `openbao:`: the Keycloak URL from
                keycloak.config.realmFrontendUrl, oidcUrl from its host with
                keycloak -> openbao-admin (or --openbao-url), the database on
-               global.settings.databaseHost, the password and seal key as
-               REP_OPENBAO_DB_PASSWORD_REP and REP_OPENBAO_SEAL_KEY_REP. A
-               block that is there but not enabled is refused.
+               global.settings.databaseHost with the chart's name and role,
+               the password and seal key as REP_OPENBAO_DB_PASSWORD_REP and
+               REP_OPENBAO_SEAL_KEY_REP. An enabled block is kept; one that
+               is there but not enabled is refused.
+  --phase 1  Give the outway one route per app and service, inway and
+             internal off; phase 0's empty outway is replaced. Needs an
+             enabled OpenBao. apiproxy keeps running and no app uses the
+             gateway yet.
              - The gateway sets the API keys from OpenBao <mount>/frankgateway,
                field <service>_api_key: BAG X-Api-Key, KVK apikey and BRP
                x-api-key. No key enters the values file, the route or etcd.
@@ -56,6 +61,7 @@ migrating; else 0.
 
 Usage:
   pip install ruamel.yaml
+  python3 migrate-apiproxy-to-frankgateway.py --phase 0 <values-repo>/applications/gemeenten/<gemeente>/<stage>/podiumd.yml
   python3 migrate-apiproxy-to-frankgateway.py --phase 1 --dry-run <values-repo>/applications/gemeenten/<gemeente>/<stage>/podiumd.yml
   python3 migrate-apiproxy-to-frankgateway.py --phase 1 <values-repo>/applications/gemeenten/<gemeente>/<stage>/podiumd.yml
   python3 migrate-apiproxy-to-frankgateway.py --phase 2 --forms-application <name> path/to/podiumd.yml
@@ -94,7 +100,7 @@ OPENBAO_SEAL_KEY = "REP_OPENBAO_SEAL_KEY_REP"
 CLIENT_CERT = "apiproxy"
 PDOK_ROOT = "https://api.pdok.nl/"
 APPLICATION_HEADER = "x-request-application"
-PHASE_GATEWAY, PHASE_APPS, PHASE_OFF = 1, 2, 3
+PHASE_OPENBAO, PHASE_GATEWAY, PHASE_APPS, PHASE_OFF = 0, 1, 2, 3
 # The app key in podiumd.yml of each path prefix.
 APP_KEYS = {"zac": "zac", "kiss": "kiss", "forms": "openformulieren", "oip": "openinwoner"}
 _PLACEHOLDER = re.compile(r"^REP_(.+)_REP$")
@@ -429,12 +435,13 @@ def openbao_block(values: dict, chart: dict, text: str, args: argparse.Namespace
     realm = get(chart, "openbao.configuration.keycloak.realm") or "podiumd"
     block: dict[str, Any] = {
         "enabled": True,
-        "configuration": {"enabled": True, "oidcUrl": url, "keycloak": {"url": keycloak, "realm": realm}},
-        "database": {"host": host, "name": "openbao", "username": "openbao", "password": OPENBAO_DB_PASSWORD},
+        "configuration": {"oidcUrl": url, "keycloak": {"url": keycloak, "realm": realm}},
+        "database": {"host": host, "password": OPENBAO_DB_PASSWORD},
         "seal": {"static": {"key": OPENBAO_SEAL_KEY}},
     }
+    database = f"{get(chart, 'openbao.database.name')} with login role {get(chart, 'openbao.database.username')}"
     notes = [
-        f"CHECK database openbao with user openbao on {host}; its password in {OPENBAO_DB_PASSWORD}",
+        f"CHECK database {database} on {host}; its password in {OPENBAO_DB_PASSWORD}",
         f"CHECK {OPENBAO_SEAL_KEY}: a new 32-byte key (openssl rand -base64 32); without it every secret is lost",
         f"CHECK {_host(url)} reaches OpenBao (DNS, gateway route)",
         "CHECK Secret frankgateway-openbao-token: a reader token for the frankgateway mount, after OpenBao is up",
@@ -453,28 +460,15 @@ def openbao_block(values: dict, chart: dict, text: str, args: argparse.Namespace
     return block, notes
 
 
-def frankgateway_block(values: dict, chart: dict, text: str, args: argparse.Namespace) -> tuple[dict, list[str]]:
-    """The `frankgateway:` values of phase 1, and its notes."""
-    outway_routes, notes = routes(values, args)
-    if not outway_routes:
-        msg = "no app uses a service the gateway can route: nothing to migrate"
-        raise MigrationError(msg)
-    outway: dict[str, Any] = {"enabled": True}
-    certs = get(values, "apiproxy.nginxCertsSecret")
-    found, _ = services(values, args.brp_key)
-    if certs:
-        outway["clientCertificates"] = {CLIENT_CERT: {"openbaoPath": f"frankgateway/client-certs/{CLIENT_CERT}"}}
+def openbao_entries(values: dict, args: argparse.Namespace) -> list[str]:
+    """OPENBAO notes: the client certificate and API keys to load before the routes go out."""
+    notes: list[str] = []
+    if certs := get(values, "apiproxy.nginxCertsSecret"):
         notes.append(
             f"OPENBAO <mount>/frankgateway/client-certs/{CLIENT_CERT} cert=<client.crt + chain> key=<client.key> "
             f"<- Secret {certs}"
         )
-        if "caBundleSecretRef" in (get(chart, "frankgateway.upstreamTls") or {}):
-            outway["upstreamTls"] = {"caBundleSecretRef": {"name": certs, "key": "ca.crt"}}
-        else:
-            notes.append(
-                f"CHECK nginx trusts ca.crt from Secret {certs}; this chart cannot add it to the gateway "
-                "(upstreamTls.caBundleSecretRef, 4.10.2): an upstream under a private CA fails verification"
-            )
+    found, _ = services(values, args.brp_key)
     for service in found.values():
         if service.key:
             literal = "" if _PLACEHOLDER.match(service.key) else " (a LITERAL in this file: remove it from git)"
@@ -482,17 +476,42 @@ def frankgateway_block(values: dict, chart: dict, text: str, args: argparse.Name
                 f"OPENBAO <mount>/frankgateway field {key_field(service.name)} <- {service.key}"
                 f"{literal} ({service.name}, header {service.key_header})"
             )
-    outway["routes"] = outway_routes
+    return notes
+
+
+def empty_outway(values: dict, chart: dict, text: str) -> tuple[dict, list[str]]:
+    """The `frankgateway:` values of phase 0: the outway without routes, inway and internal off."""
     block: dict[str, Any] = {"enabled": True}
-    images, image_notes = _images(values, chart, text)
+    images, notes = _images(values, chart, text)
     block.update(images)
     if node_selector := get(values, "apiproxy.nodeSelector"):
         # Run where apiproxy runs: every gateway workload.
         block["nodeSelector"] = node_selector
         for path in ("etcd", "seed.job", "clientCertSync"):
             _set_path(block, f"{path}.nodeSelector", copy.deepcopy(node_selector))
-    block["instances"] = {"inway": {"enabled": False}, "internal": {"enabled": False}, "outway": outway}
-    notes += image_notes + _not_routed(values)
+    block["instances"] = {"inway": {"enabled": False}, "internal": {"enabled": False}, "outway": {"enabled": True}}
+    return block, notes
+
+
+def frankgateway_block(values: dict, chart: dict, text: str, args: argparse.Namespace) -> tuple[dict, list[str]]:
+    """The `frankgateway:` values of phase 1, and its notes."""
+    outway_routes, notes = routes(values, args)
+    if not outway_routes:
+        msg = "no app uses a service the gateway can route: nothing to migrate"
+        raise MigrationError(msg)
+    block, image_notes = empty_outway(values, chart, text)
+    outway = block["instances"]["outway"]
+    if certs := get(values, "apiproxy.nginxCertsSecret"):
+        outway["clientCertificates"] = {CLIENT_CERT: {"openbaoPath": f"frankgateway/client-certs/{CLIENT_CERT}"}}
+        if "caBundleSecretRef" in (get(chart, "frankgateway.upstreamTls") or {}):
+            outway["upstreamTls"] = {"caBundleSecretRef": {"name": certs, "key": "ca.crt"}}
+        else:
+            notes.append(
+                f"CHECK nginx trusts ca.crt from Secret {certs}; this chart cannot add it to the gateway "
+                "(upstreamTls.caBundleSecretRef, 4.10.2): an upstream under a private CA fails verification"
+            )
+    outway["routes"] = outway_routes
+    notes += openbao_entries(values, args) + image_notes + _not_routed(values)
     return block, notes
 
 
@@ -543,29 +562,66 @@ def _parsed(doc: dict) -> dict:
     return out
 
 
-def phase1(text: str, doc: dict, values: dict, args: argparse.Namespace) -> tuple[str, list[str]]:
-    if "frankgateway" in doc:
-        # Done before, or set by hand: phase 2 changes what phase 1 would add
-        # (Open Formulieren's pdok root), so the block is never compared.
-        return text, []
-    chart = _chart_values(args.chart_values)
-    block, notes = frankgateway_block(values, chart, text, args)
-    new = text.rstrip("\n") + "\n"
-    want = dict(doc)
-    if "openbao" not in doc:
-        bao, bao_notes = openbao_block(values, chart, text, args)
-        added = dump({"openbao": bao})
-        want["openbao"] = load_safe(added)["openbao"]
-        # No comment line: environment values files carry no comments.
-        new += "\n" + added
-        notes += bao_notes
-    elif get(doc, "openbao.enabled") is not True:
+def _appended(text: str, key: str, block: dict) -> tuple[str, Any]:
+    """`text` with `key: block` at the end, and the block as it parses back."""
+    added = dump({key: block})
+    # No comment line: environment values files carry no comments.
+    return text.rstrip("\n") + "\n\n" + added, load_safe(added)[key]
+
+
+def phase0(text: str, doc: dict, values: dict, args: argparse.Namespace) -> tuple[str, list[str]]:
+    if "openbao" in doc and get(doc, "openbao.enabled") is not True:
         # A block set by hand may lack the database or seal: finish it by hand.
         msg = "openbao is in this file but not enabled: complete it and set openbao.enabled: true first"
         raise MigrationError(msg)
-    added = dump({"frankgateway": block})
-    want["frankgateway"] = load_safe(added)["frankgateway"]
-    new += "\n" + added
+    chart = _chart_values(args.chart_values)
+    new, want, notes = text, dict(doc), []
+    if "openbao" not in doc:
+        bao, notes = openbao_block(values, chart, text, args)
+        new, want["openbao"] = _appended(new, "openbao", bao)
+    if "frankgateway" not in doc:
+        block, image_notes = empty_outway(values, chart, text)
+        new, want["frankgateway"] = _appended(new, "frankgateway", block)
+        notes += image_notes
+    if new == text:
+        return text, []
+    _check(new, want)
+    return new, [*notes, *openbao_entries(values, args)]
+
+
+def _block_lines(text: str, key: str) -> tuple[int, int]:
+    """The [start, end) lines of top-level `key` in `text`: up to the next top-level key."""
+    rt = load_rt(text)
+    keys = list(rt)
+    start = rt.lc.key(key)[0]
+    at = keys.index(key)
+    return start, rt.lc.key(keys[at + 1])[0] if at + 1 < len(keys) else len(text.splitlines())
+
+
+def phase1(text: str, doc: dict, values: dict, args: argparse.Namespace) -> tuple[str, list[str]]:
+    if get(doc, "frankgateway.instances.outway.routes"):
+        # Done before, or set by hand: phase 2 changes what phase 1 would add
+        # (Open Formulieren's pdok root), so the block is never compared.
+        return text, []
+    if get(doc, "openbao.enabled") is not True:
+        msg = "no enabled openbao in this file: run --phase 0, deploy, load the OPENBAO entries, then --phase 1"
+        raise MigrationError(msg)
+    chart = _chart_values(args.chart_values)
+    block, notes = frankgateway_block(values, chart, text, args)
+    want = dict(doc)
+    if "frankgateway" not in doc:
+        new, want["frankgateway"] = _appended(text, "frankgateway", block)
+    elif doc["frankgateway"] == empty_outway(values, chart, text)[0]:
+        # Phase 0's empty outway: replaced in place.
+        lines = text.splitlines(keepends=True)
+        start, end = _block_lines(text, "frankgateway")
+        added = dump({"frankgateway": block})
+        want["frankgateway"] = load_safe(added)["frankgateway"]
+        rest = "".join(lines[end:])
+        new = "".join(lines[:start]) + added + ("\n" + rest if rest else "")
+    else:
+        msg = "frankgateway has no outway routes but differs from what --phase 0 writes: change it by hand"
+        raise MigrationError(msg)
     _check(new, want)
     return new, notes
 
@@ -706,6 +762,8 @@ def migrate_text(text: str, args: argparse.Namespace) -> tuple[str, list[str]]:
     values = _merge(_chart_values(args.chart_values), doc)
     if get(values, "apiproxy.enabled") is not True and "frankgateway" not in doc:
         return text, []
+    if args.phase == PHASE_OPENBAO:
+        return phase0(text, doc, values, args)
     if args.phase == PHASE_GATEWAY:
         return phase1(text, doc, values, args)
     return phase2(text, doc, values)
@@ -715,7 +773,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--phase",
         type=int,
-        choices=(PHASE_GATEWAY, PHASE_APPS, PHASE_OFF),
+        choices=(PHASE_OPENBAO, PHASE_GATEWAY, PHASE_APPS, PHASE_OFF),
         required=True,
         help="the phase to apply (see above)",
     )

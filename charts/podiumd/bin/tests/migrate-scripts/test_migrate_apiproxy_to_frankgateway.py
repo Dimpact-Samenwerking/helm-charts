@@ -1,4 +1,4 @@
-"""charts/podiumd/scripts/migrate-apiproxy-to-frankgateway.py: apiproxy replaced by the Frank!Gateway outway in three phases."""
+"""charts/podiumd/scripts/migrate-apiproxy-to-frankgateway.py: apiproxy replaced by the Frank!Gateway outway, phase by phase."""
 
 import argparse
 
@@ -9,7 +9,7 @@ import pytest
 
 GATEWAY = "http://frankgateway-outway.podiumd.svc.cluster.local:9080"
 
-ENV = """\
+BASE = """\
 global:
   settings:
     databaseHost: "psql-accp-gem.postgres.database.azure.com"
@@ -57,6 +57,8 @@ openformulieren:
           - identifier: vng-selectielijst
             api_root: https://selectielijst.openzaak.nl/api/v1/
 """
+# OpenBao is up, as after --phase 0 and its deploy.
+ENV = f"{BASE}openbao:\n  enabled: true\n"
 
 CHART = """\
 frankgateway:
@@ -85,6 +87,8 @@ openbao:
       image:
         repository: quay.io/openbao/openbao
   database:
+    name: openbao
+    username: openbao-admin
     schemaJob:
       image:
         repository: library/postgres
@@ -113,8 +117,7 @@ def phase_args(
     )
 
 
-def run_phases(apiproxy: ModuleType, tmp_path: Path, *phases: int) -> str:
-    text = ENV
+def run_phases(apiproxy: ModuleType, tmp_path: Path, *phases: int, text: str = ENV) -> str:
     for phase in phases:
         text, _ = apiproxy.migrate_text(text, phase_args(tmp_path, phase))
     return text
@@ -137,22 +140,22 @@ def test_phase1_appends_the_outway_and_keeps_the_file(apiproxy: ModuleType, tmp_
     assert any(n.startswith("openformulieren vng-selectielijst not routed") for n in notes)
 
 
-def test_phase1_adds_openbao_for_the_gateway(apiproxy: ModuleType, tmp_path: Path):
-    new, notes = apiproxy.migrate_text(ENV, phase_args(tmp_path, 1))
+def test_phase0_adds_openbao_and_an_outway_without_routes(apiproxy: ModuleType, tmp_path: Path):
+    new, notes = apiproxy.migrate_text(BASE, phase_args(tmp_path, 0))
 
+    assert new.startswith(BASE)
+    assert "#" not in new.removeprefix(BASE)
     node_selector = {"kubernetes.azure.com/mode": "user"}
-    assert apiproxy.load_safe(new)["openbao"] == {
+    doc = apiproxy.load_safe(new)
+    assert doc["openbao"] == {
         "enabled": True,
         "configuration": {
-            "enabled": True,
             "oidcUrl": "https://acc-openbao-admin.gemeente.nl",
             "keycloak": {"url": "https://acc-keycloak.gemeente.nl", "realm": "podiumd"},
             "job": {"image": {"repository": "acr.example.io/openbao/openbao"}, "nodeSelector": node_selector},
         },
         "database": {
             "host": "psql-accp-gem.postgres.database.azure.com",
-            "name": "openbao",
-            "username": "openbao",
             "password": "REP_OPENBAO_DB_PASSWORD_REP",
             "schemaJob": {"image": {"repository": "acr.example.io/library/postgres"}, "nodeSelector": node_selector},
         },
@@ -162,38 +165,74 @@ def test_phase1_adds_openbao_for_the_gateway(apiproxy: ModuleType, tmp_path: Pat
             "nodeSelector": node_selector,
         },
     }
+    assert doc["frankgateway"]["instances"] == {
+        "inway": {"enabled": False},
+        "internal": {"enabled": False},
+        "outway": {"enabled": True},
+    }
     assert '    password: "REP_OPENBAO_DB_PASSWORD_REP"\n' in new
-    assert "CHECK acc-openbao-admin.gemeente.nl reaches OpenBao (DNS, gateway route)" in notes
+    assert (
+        "CHECK database openbao with login role openbao-admin on psql-accp-gem.postgres.database.azure.com; "
+        "its password in REP_OPENBAO_DB_PASSWORD_REP"
+    ) in notes
     assert "CHECK image acr.example.io/openbao/openbao:2.7.3 must be mirrored before this deploy" in notes
+    assert notes[-1].startswith("OPENBAO <mount>/frankgateway field ")
+
+
+def test_phase1_replaces_the_outway_of_phase0(apiproxy: ModuleType, tmp_path: Path):
+    phase0 = run_phases(apiproxy, tmp_path, 0, text=BASE)
+
+    new, _ = apiproxy.migrate_text(phase0, phase_args(tmp_path, 1))
+
+    before = phase0[: phase0.index("frankgateway:")]
+    assert new.startswith(before)
+    doc = apiproxy.load_safe(new)
+    assert doc["openbao"] == apiproxy.load_safe(phase0)["openbao"]
+    assert sorted(doc["frankgateway"]["instances"]["outway"]["routes"]) == [
+        "forms-brp",
+        "forms-pdok",
+        "kiss-brp",
+        "zac-brp",
+    ]
+
+
+def test_phase1_needs_openbao(apiproxy: ModuleType, tmp_path: Path):
+    with pytest.raises(apiproxy.MigrationError, match="run --phase 0"):
+        apiproxy.migrate_text(BASE, phase_args(tmp_path, 1))
+
+
+def test_an_outway_changed_after_phase0_is_refused(apiproxy: ModuleType, tmp_path: Path):
+    phase0 = run_phases(apiproxy, tmp_path, 0, text=BASE)
+
+    with pytest.raises(apiproxy.MigrationError, match="differs from what --phase 0 writes"):
+        apiproxy.migrate_text(f"{phase0}  metrics:\n    enabled: true\n", phase_args(tmp_path, 1))
 
 
 def test_an_openbao_url_option_wins(apiproxy: ModuleType, tmp_path: Path):
-    new, _ = apiproxy.migrate_text(ENV, phase_args(tmp_path, 1, openbao_url="https://bao.gemeente.nl"))
+    new, _ = apiproxy.migrate_text(BASE, phase_args(tmp_path, 0, openbao_url="https://bao.gemeente.nl"))
 
     assert apiproxy.load_safe(new)["openbao"]["configuration"]["oidcUrl"] == "https://bao.gemeente.nl"
 
 
 def test_a_keycloak_host_without_keycloak_needs_the_openbao_url(apiproxy: ModuleType, tmp_path: Path):
-    text = ENV.replace("acc-keycloak.gemeente.nl", "login.gemeente.nl")
+    text = BASE.replace("acc-keycloak.gemeente.nl", "login.gemeente.nl")
 
     with pytest.raises(apiproxy.MigrationError, match="pass --openbao-url"):
-        apiproxy.migrate_text(text, phase_args(tmp_path, 1))
+        apiproxy.migrate_text(text, phase_args(tmp_path, 0))
 
 
-def test_an_enabled_openbao_is_kept(apiproxy: ModuleType, tmp_path: Path):
-    text = f"{ENV}openbao:\n  enabled: true\n"
-
-    new, _ = apiproxy.migrate_text(text, phase_args(tmp_path, 1))
+def test_phase0_keeps_an_enabled_openbao(apiproxy: ModuleType, tmp_path: Path):
+    new, _ = apiproxy.migrate_text(ENV, phase_args(tmp_path, 0))
 
     assert apiproxy.load_safe(new)["openbao"] == {"enabled": True}
-    assert "frankgateway" in apiproxy.load_safe(new)
+    assert "routes" not in apiproxy.load_safe(new)["frankgateway"]["instances"]["outway"]
 
 
 def test_an_openbao_block_that_is_off_is_refused(apiproxy: ModuleType, tmp_path: Path):
-    text = f"{ENV}openbao:\n  enabled: false\n"
+    text = f"{BASE}openbao:\n  enabled: false\n"
 
     with pytest.raises(apiproxy.MigrationError, match="openbao is in this file but not enabled"):
-        apiproxy.migrate_text(text, phase_args(tmp_path, 1))
+        apiproxy.migrate_text(text, phase_args(tmp_path, 0))
 
 
 def test_a_route_maps_the_prefix_onto_the_service_root(apiproxy: ModuleType, tmp_path: Path):
@@ -314,9 +353,9 @@ def test_phase3_switches_apiproxy_off(apiproxy: ModuleType, tmp_path: Path):
     assert notes == ["apiproxy.enabled: true -> false"]
 
 
-@pytest.mark.parametrize("phase", [1, 2, 3])
+@pytest.mark.parametrize("phase", [0, 1, 2, 3])
 def test_a_second_run_changes_nothing(apiproxy: ModuleType, tmp_path: Path, phase: int):
-    done = run_phases(apiproxy, tmp_path, *range(1, phase + 1))
+    done = run_phases(apiproxy, tmp_path, *range(phase + 1), text=BASE)
 
     assert apiproxy.migrate_text(done, phase_args(tmp_path, phase)) == (done, [])
 
