@@ -27,7 +27,8 @@
 {{- $name := include "podiumd.frankgateway.instanceName" (dict "key" $key "instance" $fg) }}
 {{- $prefix := include "podiumd.frankgateway.etcdPrefix" (dict "key" $key "instance" $fg) }}
 {{- $creds := include "podiumd.frankgateway.adminCreds" (dict "root" $root "instance" $fg "name" $name) | fromYaml }}
-{{- $upstreamCa := include "podiumd.frankgateway.upstreamCa" $fg }}
+{{- $upstreamCa := include "podiumd.frankgateway.upstreamCa" (dict "root" $root "instance" $fg) }}
+{{- $trustedCAs := include "podiumd.trustedCAs" $root }}
 ---
 apiVersion: v1
 kind: Service
@@ -83,9 +84,9 @@ spec:
         # takes effect on a roll.
         checksum/lua: {{ ($root.Files.Glob "files/frankgateway/*.lua").AsConfig | sha256sum }}
         {{- if $upstreamCa }}
-        # The trust file is written once, at start-up. Covers caBundle and the
-        # Secret reference, not the Secret's content.
-        checksum/upstream-ca: {{ toJson $fg.upstreamTls | sha256sum }}
+        # The trust file is written once, at start-up. Covers global.trustedCAs,
+        # caBundle and the Secret reference, not the Secret's content.
+        checksum/upstream-ca: {{ list $trustedCAs $fg.upstreamTls | toJson | sha256sum }}
         {{- end }}
     spec:
       {{- include "podiumd.frankgateway.podSecurity" (dict "instance" $fg "user" "gateway") | nindent 6 }}
@@ -279,6 +280,13 @@ spec:
         - name: upstream-ca
           projected:
             sources:
+              {{- if $trustedCAs }}
+              - configMap:
+                  name: podiumd-trusted-cas
+                  items:
+                    - key: ca.pem
+                      path: trusted.pem
+              {{- end }}
               {{- if $fg.upstreamTls.caBundle }}
               - configMap:
                   name: {{ $name }}-upstream-ca

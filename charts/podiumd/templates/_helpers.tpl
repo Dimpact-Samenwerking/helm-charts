@@ -266,16 +266,45 @@ Returns YAML; consume with `fromYaml`:
 {{- end -}}
 
 {{/*
-Frank!Gateway — "true" when an instance trusts extra upstream CAs
-(upstreamTls.caBundle or upstreamTls.caBundleSecretRef.name), else empty.
-APISIX takes a single trust file (apisix.ssl.ssl_trusted_certificate), so the
-copy-conf init container then writes the image's system CA bundle plus these
-CAs to conf/upstream-ca-bundle.pem, and the config points at that file.
+The CA certificates of global.trustedCAs as one PEM text, "" without any:
+the chart's files/trusted-cas/<name>.pem of every `bundled` name, then `pem`.
+Public certificates, rendered into ConfigMap podiumd-trusted-cas
+(templates/trusted-cas.yaml) for every component that trusts them.
 
-Usage: {{ include "podiumd.frankgateway.upstreamCa" $fg }}
+Usage: {{ include "podiumd.trustedCAs" $ }}
+*/}}
+{{- define "podiumd.trustedCAs" -}}
+{{- $ca := .Values.global.trustedCAs | default dict -}}
+{{- $parts := list -}}
+{{- range ($ca.bundled | default list) -}}
+{{- $pem := $.Files.Get (printf "files/trusted-cas/%s.pem" .) -}}
+{{- if not $pem -}}
+{{- fail (printf "global.trustedCAs.bundled: no CA %q in the chart (files/trusted-cas/%s.pem)" . .) -}}
+{{- end -}}
+{{- $parts = append $parts (trim $pem) -}}
+{{- end -}}
+{{- with $ca.pem -}}
+{{- if not (contains "-----BEGIN CERTIFICATE-----" .) -}}
+{{- fail "global.trustedCAs.pem holds no PEM certificate (-----BEGIN CERTIFICATE-----)" -}}
+{{- end -}}
+{{- $parts = append $parts (trim .) -}}
+{{- end -}}
+{{- join "\n" $parts -}}
+{{- end -}}
+
+{{/*
+Frank!Gateway — "true" when an instance trusts extra upstream CAs
+(global.trustedCAs, upstreamTls.caBundle or upstreamTls.caBundleSecretRef.name),
+else empty. APISIX takes a single trust file
+(apisix.ssl.ssl_trusted_certificate), so the copy-conf init container then
+writes the image's system CA bundle plus these CAs to
+conf/upstream-ca-bundle.pem, and the config points at that file.
+
+Usage: {{ include "podiumd.frankgateway.upstreamCa" (dict "root" $ "instance" $fg) }}
 */}}
 {{- define "podiumd.frankgateway.upstreamCa" -}}
-{{- if or (dig "upstreamTls" "caBundle" "" .) (dig "upstreamTls" "caBundleSecretRef" "name" "" .) -}}true{{- end -}}
+{{- $fg := .instance -}}
+{{- if or (include "podiumd.trustedCAs" .root) (dig "upstreamTls" "caBundle" "" $fg) (dig "upstreamTls" "caBundleSecretRef" "name" "" $fg) -}}true{{- end -}}
 {{- end -}}
 
 {{/*
@@ -433,7 +462,7 @@ apisix:
   extra_lua_path: "/usr/local/apisix/conf/lua/?.lua"
   {{- /* Without upstream CAs the rendered config stays byte-identical to
          4.10.3, so checksum/config does not restart the gateway pods. */}}
-  {{- $upstreamCa := include "podiumd.frankgateway.upstreamCa" $fg }}
+  {{- $upstreamCa := include "podiumd.frankgateway.upstreamCa" (dict "root" .root "instance" $fg) }}
   {{- if $fg.tls.enabled }}
   # TLS data-plane listener; per-SNI certificates come from SSL objects
   # in etcd (seeded via the Admin API), not from mounted files.
@@ -446,7 +475,8 @@ apisix:
   {{- if not $fg.tls.enabled }}
   ssl:
   {{- end }}
-    # System CA bundle plus upstreamTls.caBundle/caBundleSecretRef, written by
+    # System CA bundle plus global.trustedCAs and upstreamTls.caBundle/
+    # caBundleSecretRef, written by
     # the copy-conf init container; nginx uses it for both
     # proxy_ssl_trusted_certificate and lua_ssl_trusted_certificate.
     ssl_trusted_certificate: /usr/local/apisix/conf/upstream-ca-bundle.pem
@@ -543,8 +573,9 @@ nginx_config:
     proxy_max_temp_file_size 0;
   {{- if (dig "upstreamTls" "verify" true $fg) }}
   {{- /* The trust file is apisix.ssl.ssl_trusted_certificate: the system
-         bundle, or upstream-ca-bundle.pem when upstreamTls.caBundle or
-         caBundleSecretRef is set (podiumd.frankgateway.upstreamCa). */}}
+         bundle, or upstream-ca-bundle.pem when global.trustedCAs,
+         upstreamTls.caBundle or caBundleSecretRef is set
+         (podiumd.frankgateway.upstreamCa). */}}
   # Check https upstream certificates (frankgateway.upstreamTls.verify). The
   # image already sets proxy_ssl_trusted_certificate to the system CA bundle
   # and sends the upstream host as SNI.

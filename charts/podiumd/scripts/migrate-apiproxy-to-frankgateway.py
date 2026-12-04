@@ -36,9 +36,9 @@ as its own commit and deploy:
                --forms-application / --oip-application). ZAC and KISS send
                their own protocollering headers.
              - The client certificate of apiproxy.nginxCertsSecret comes from
-               OpenBao (frankgateway/client-certs/apiproxy). Its ca.crt is
-               trusted for the upstreams through
-               upstreamTls.caBundleSecretRef, when the chart has that setting.
+               OpenBao (frankgateway/client-certs/apiproxy). The CAs of the
+               upstreams are trusted through global.trustedCAs; without it a
+               CHECK note names the https upstreams to check.
              - apiproxy's nodeSelector goes to every gateway and OpenBao
                workload, and its mirror registry to their images.
   --phase 2  Point ZAC, KISS, Open Formulieren and Open Inwoner at their
@@ -517,16 +517,16 @@ def frankgateway_block(values: dict, chart: dict, text: str, args: argparse.Name
     block, image_notes = empty_outway(values, chart, text)
     outway = block["instances"]["outway"]
     found, _ = chosen_services(values, args)
-    if (certs := get(values, "apiproxy.nginxCertsSecret")) and any(s.client_cert for s in found.values()):
+    if get(values, "apiproxy.nginxCertsSecret") and any(s.client_cert for s in found.values()):
         outway["clientCertificates"] = {CLIENT_CERT: {"openbaoPath": f"frankgateway/client-certs/{CLIENT_CERT}"}}
-        if "caBundleSecretRef" in (get(chart, "frankgateway.upstreamTls") or {}):
-            outway["upstreamTls"] = {"caBundleSecretRef": {"name": certs, "key": "ca.crt"}}
-        else:
-            notes.append(
-                f"CHECK nginx trusts ca.crt from Secret {certs}; this chart cannot add it to the gateway "
-                "(upstreamTls.caBundleSecretRef, 4.10.2): an upstream under a private CA fails verification"
-            )
     outway["routes"] = outway_routes
+    https = sorted({s.host for s in found.values() if s.root.startswith("https://")})
+    if https and not (get(values, "global.trustedCAs.bundled") or get(values, "global.trustedCAs.pem")):
+        # Which CA an upstream uses is not in the file: a person checks it.
+        notes.append(
+            f"CHECK the CA of {', '.join(https)}: a private one goes in global.trustedCAs, e.g. bundled: "
+            "[staat-der-nederlanden-private-root-ca-g1] for PKIoverheid Private Services; else its routes answer 502"
+        )
     notes += openbao_entries(values, args) + image_notes + _not_routed(values)
     return block, notes
 

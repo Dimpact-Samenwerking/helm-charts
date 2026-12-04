@@ -284,7 +284,23 @@ With `upstreamTls.verify: true` (the default) the gateway trusts the system CA
 bundle of its image. An upstream whose certificate comes from a private CA
 (PKIoverheid Private Services, Staat der Nederlanden Private Root, a
 supplier's own CA) then fails with a 502 and `upstream SSL certificate verify
-error` in the gateway log. Trust that CA instead of turning `verify` off:
+error` in the gateway log. Trust that CA instead of turning `verify` off,
+preferably in the chart-wide list, which every component can use:
+
+```yaml
+global:
+  trustedCAs:
+    # CAs shipped in the chart, files/trusted-cas/<name>.pem ...
+    bundled:
+      - staat-der-nederlanden-private-root-ca-g1
+    # ... and/or an environment's own PEM.
+    pem: |
+      -----BEGIN CERTIFICATE-----
+      ...
+      -----END CERTIFICATE-----
+```
+
+Or for one gateway instance only:
 
 ```yaml
 frankgateway:
@@ -306,8 +322,8 @@ frankgateway:
   CAs to `conf/upstream-ca-bundle.pem`, and the config points at it, for both
   nginx (`proxy_ssl_trusted_certificate`) and Lua
   (`lua_ssl_trusted_certificate`). Public upstreams keep working.
-- **Change:** a change of `caBundle` or of the Secret reference restarts the
-  gateway pods. A change of the Secret's content does not; restart the
+- **Change:** a change of `global.trustedCAs`, `caBundle` or the Secret
+  reference restarts the gateway pods. A change of the Secret's content does not; restart the
   Deployment after it.
 - **Not from OpenBao:** a CA certificate is public, and the file must exist
   before APISIX starts, so reading it from OpenBao would only make OpenBao a

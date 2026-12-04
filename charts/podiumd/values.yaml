@@ -10,6 +10,15 @@ global:
 
   imageRegistry: ""
 
+  # Public CA certificates trusted on top of each image's system CAs, rendered
+  # into ConfigMap podiumd-trusted-cas. Frank!Gateway trusts them for its
+  # https upstreams.
+  trustedCAs:
+    # -- CAs shipped with the chart, by file name in files/trusted-cas/ without `.pem`. `staat-der-nederlanden-private-root-ca-g1`: PKIoverheid Private Services, e.g. Centric's BRP endpoints (valid until 2028-11-13).
+    bundled: []
+    # -- Extra CA certificates of this environment (PEM, one or more).
+    pem: ""
+
   # Shared image references, reused via YAML anchors
   images:
     nginx: &nginxImage
@@ -4881,10 +4890,11 @@ frankgateway:
   # Without it the API keys an outway route adds go to whatever answers on
   # the upstream address (security review 4.10.0 NW-07). An upstream under a
   # private CA (PKIoverheid Private Services, Staat der Nederlanden Private
-  # Root) needs that CA in caBundle or caBundleSecretRef, not verify: false.
-  # All three can be set per instance.
+  # Root) needs that CA trusted, not verify: false: preferably in
+  # global.trustedCAs, else in caBundle or caBundleSecretRef. All three keys
+  # below can be set per instance.
   upstreamTls:
-    # -- Verify the certificate of every https upstream against the trusted CAs: the image's system CA bundle plus caBundle and caBundleSecretRef.
+    # -- Verify the certificate of every https upstream against the trusted CAs: the image's system CA bundle plus global.trustedCAs, caBundle and caBundleSecretRef.
     verify: true
     # -- Extra CA certificates (PEM, one or more) trusted for https upstreams on top of the image's system CA bundle. Rendered into a ConfigMap; a change restarts the gateway pods.
     caBundle: ""
