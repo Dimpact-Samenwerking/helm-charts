@@ -1,0 +1,17 @@
+{{- /*
+  global.trustedCAs: public CA certificates that components trust on top of
+  their image's system CAs, in one place. Frank!Gateway joins them into its
+  upstream trust file.
+*/ -}}
+{{- with include "podiumd.trustedCAs" . }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: podiumd-trusted-cas
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "podiumd.labels" $ | nindent 4 }}
+data:
+  ca.pem: |
+    {{- . | nindent 4 }}
+{{- end }}

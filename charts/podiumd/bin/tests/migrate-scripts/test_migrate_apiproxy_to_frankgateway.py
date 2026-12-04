@@ -74,9 +74,6 @@ frankgateway:
       image:
         repository: docker.io/curlimages/curl
         tag: "8.0.0"
-  upstreamTls:
-    verify: true
-    caBundleSecretRef: {}
 openbao:
   enabled: false
   configuration:
@@ -141,7 +138,12 @@ def test_phase1_appends_the_outway_and_keeps_the_file(apiproxy: ModuleType, tmp_
     assert sorted(outway["routes"]) == ["forms-brp", "forms-pdok", "kiss-brp", "zac-brp"]
     assert block["instances"]["inway"] == {"enabled": False}
     assert outway["clientCertificates"] == {"apiproxy": {"openbaoPath": "frankgateway/client-certs/apiproxy"}}
-    assert outway["upstreamTls"] == {"caBundleSecretRef": {"name": "api-proxy-certs", "key": "ca.crt"}}
+    assert "upstreamTls" not in outway
+    assert (
+        "CHECK the CA of api.bag.example.nl, api.kvk.example.nl, api.pdok.nl, brp.example.nl: a private one goes in "
+        "global.trustedCAs, e.g. bundled: [staat-der-nederlanden-private-root-ca-g1] for PKIoverheid Private Services; "
+        "else its routes answer 502"
+    ) in notes
     assert block["image"] == {"repository": "acr.example.io/wearefrank/frank-gateway"}
     assert block["seed"]["job"]["nodeSelector"] == {"kubernetes.azure.com/mode": "user"}
     assert "CHECK image acr.example.io/wearefrank/frank-gateway:1.2.1 must be mirrored before this deploy" in notes
@@ -283,6 +285,16 @@ def test_a_chosen_service_the_file_lacks_is_reported(apiproxy: ModuleType, tmp_p
     _, notes = apiproxy.migrate_text(text, phase_args(tmp_path, 1, services=("brp", "kvk")))
 
     assert "CHECK --kvk: this file has no kvk service to route" in notes
+
+
+def test_trusted_cas_in_the_file_silence_the_ca_note(apiproxy: ModuleType, tmp_path: Path):
+    text = ENV.replace(
+        "global:\n", "global:\n  trustedCAs:\n    bundled:\n      - staat-der-nederlanden-private-root-ca-g1\n", 1
+    )
+
+    _, notes = apiproxy.migrate_text(text, phase_args(tmp_path, 1))
+
+    assert all(not n.startswith("CHECK the CA of") for n in notes)
 
 
 def test_a_route_maps_the_prefix_onto_the_service_root(apiproxy: ModuleType, tmp_path: Path):
