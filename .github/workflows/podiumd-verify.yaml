@@ -42,3 +42,37 @@ jobs:
         run: >-
           charts/podiumd/bin/verify-podiumd
           --include=utf8-format,dupe-check,image-references,node-selector,oidc-url-coverage,digest-pinning,lockstep-versions,release-baseline
+
+  doc-checks:
+    runs-on: ubuntu-latest
+    env:
+      # The version README.md is generated with; a newer one may render it differently.
+      HELM_DOCS_VERSION: 1.14.2
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          # doc-consistency compares against the upgrade_docs baseline tag.
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Install pyyaml
+        run: pip install pyyaml
+
+      - name: Install helm
+        uses: azure/setup-helm@v5.0.1
+
+      - name: Install helm-docs
+        run: |
+          curl -fsSL "https://github.com/norwoodj/helm-docs/releases/download/v${HELM_DOCS_VERSION}/helm-docs_${HELM_DOCS_VERSION}_Linux_x86_64.tar.gz" \
+            | sudo tar -xz -C /usr/local/bin helm-docs
+
+      # dependencies (with repo-access before it) vendors the sub-charts doc-consistency reads.
+      - name: verify-podiumd doc checks
+        run: >-
+          charts/podiumd/bin/verify-podiumd
+          --include=helm-doc,repo-access,dependencies,doc-consistency
