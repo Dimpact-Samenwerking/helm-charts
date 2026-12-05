@@ -76,3 +76,34 @@ jobs:
         run: >-
           charts/podiumd/bin/verify-podiumd
           --include=helm-doc,repo-access,dependencies,doc-consistency
+
+  template-checks:
+    runs-on: ubuntu-latest
+    env:
+      KUBECONFORM_VERSION: 0.8.0
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      # shellcheck comes with the ubuntu runner image.
+      - name: Install pyyaml and yamllint
+        run: pip install pyyaml yamllint
+
+      - name: Install helm
+        uses: azure/setup-helm@v5.0.1
+
+      - name: Install kubeconform
+        run: |
+          curl -fsSL "https://github.com/yannh/kubeconform/releases/download/v${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" \
+            | sudo tar -xz -C /usr/local/bin kubeconform
+
+      # The checks lint the rendered chart, so dependencies (with repo-access before it) runs first.
+      - name: verify-podiumd template checks
+        run: >-
+          charts/podiumd/bin/verify-podiumd
+          --include=repo-access,dependencies,yamllint,kubeconform,shellcheck
