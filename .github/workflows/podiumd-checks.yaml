@@ -20,13 +20,17 @@ concurrency:
 
 env:
   # The chart job skips exactly these, so the two jobs together run every
-  # step except the CVE and upgrade steps.
+  # step except the CVE and upgrade steps, and image-digests outside main.
   DOC_STEPS: release-baseline,helm-doc,markdown,upgrade-doc-layout,doc-consistency
   # The CVE steps can take more than an hour; they stay a manual gate before
   # a release (/verify-podiumd without skips).
   CVE_STEPS: cve-scan,cve-diff
   # Report available upgrades and never fail; nothing for a PR to act on.
   UPGRADE_STEPS: chart-upgrades,image-upgrades
+  # Compares every digest pin with its registry, so it fails when upstream
+  # re-publishes a tag, whatever the PR changes. Runs only on a PR into main,
+  # where a release must have current pins.
+  DIGEST_STEPS: image-digests
 
 jobs:
   changes:
@@ -125,7 +129,12 @@ jobs:
         run: python3 -m pip install --quiet --disable-pip-version-check -r charts/podiumd/bin/requirements.txt
 
       - name: verify-podiumd (chart)
-        run: python3 charts/podiumd/bin/verify-podiumd --skip="$DOC_STEPS,$CVE_STEPS,$UPGRADE_STEPS" 2>&1 | tee "$RUNNER_TEMP/check.log"
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          skip="$DOC_STEPS,$CVE_STEPS,$UPGRADE_STEPS"
+          [ "$BASE_REF" = main ] || skip="$skip,$DIGEST_STEPS"
+          python3 charts/podiumd/bin/verify-podiumd --skip="$skip" 2>&1 | tee "$RUNNER_TEMP/check.log"
 
       # lint-values.yaml renders all three Frank!Gateway classes; this overlay
       # renders the opposite corner (one class, no dashboard, no policies).
