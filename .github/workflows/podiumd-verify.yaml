@@ -1,0 +1,44 @@
+name: PodiumD verify
+
+# verify-podiumd steps on every chart change. The network and Docker steps
+# (image digests, image and chart upgrades, CVE scan and diff) stay out:
+# they are slow and fail on registry hiccups; run them with /verify-podiumd.
+
+on:
+  push:
+    paths: &chart-paths
+      - 'charts/podiumd/**'
+      - '.github/workflows/podiumd-verify.yaml'
+  pull_request:
+    paths: *chart-paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  file-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          # release-baseline resolves release tags.
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Install pyyaml
+        run: pip install pyyaml
+
+      - name: verify-podiumd file checks
+        run: >-
+          charts/podiumd/bin/verify-podiumd
+          --include=utf8-format,dupe-check,image-references,node-selector,oidc-url-coverage,digest-pinning,lockstep-versions,release-baseline
