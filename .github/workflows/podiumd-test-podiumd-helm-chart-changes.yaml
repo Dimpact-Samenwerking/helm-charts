@@ -1,10 +1,29 @@
 name: Test values.yaml with podiumd helm chart
 
 on:
+  push:
+    paths: &chart-paths
+      - 'charts/podiumd/**'
+      # Not part of the packaged chart (.helmignore) or covered by their own workflows.
+      - '!charts/podiumd/bin/**'
+      - '!charts/podiumd/docs/**'
+      - '!charts/podiumd/etc/**'
+      - '!charts/podiumd/scripts/**'
+      - '!charts/podiumd/**/*.md'
+      - '.github/workflows/podiumd-test-podiumd-helm-chart-changes.yaml'
+  pull_request:
+    paths: *chart-paths
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  Powershell:
+  lint-and-render:
     runs-on: ubuntu-latest
     env:
       branch_name: ${{ github.head_ref || github.ref_name }}
@@ -58,6 +77,10 @@ jobs:
         # template guards pass without real values (same file used by `helm lint`).
         overrideFiles: |
           charts/podiumd/ci/lint-values.yaml
+
+    - name: helm lint
+      # Dependencies are already vendored by the bake step.
+      run: helm lint charts/podiumd -f charts/podiumd/ci/lint-values.yaml
 
     - name: render Frank!Gateway single-class shape
       # The bake above renders all three traffic classes with every optional
