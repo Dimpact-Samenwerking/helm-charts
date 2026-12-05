@@ -1656,6 +1656,8 @@ openarchiefbeheer:
     #   #   objecten  -> objecten-api
     #   # A mismatch silently breaks that register's link. See
     #   # docs/_UPGRADE_PATHS/4.7.3-to-4.7.4-upgrade.md.
+    #   # List every plugin (openklant, objecten, openproduct): from 2.1 setup-configuration
+    #   # refuses external_registers with one missing. The render checks it.
     #   external_registers_enabled: true
     #   external_registers:
     #     openklant:
@@ -1666,6 +1668,9 @@ openarchiefbeheer:
     #       enabled: true
     #       services_identifiers:
     #       - objecten-api
+    #     openproduct:
+    #       enabled: false
+    #       services_identifiers: []
 
     #   oidc_db_config_enable: true
     #   oidc_use_pkce: false -- not read by the app yet (mozilla-django-oidc-db has no OIDC_USE_PKCE field); keep configuration.pkceEnabled false
@@ -1725,25 +1730,29 @@ openarchiefbeheer:
 
   replicaCount: 1
 
-  # maykinmedia/open-archiefbeheer:2.0.0
+  # maykinmedia/open-archiefbeheer:2.2.0
   image:
     #repository: maykinmedia/open-archiefbeheer
-    tag: "2.0.0@sha256:e5217d748869c62d26393311c3cfdcaacf69d8dde80ca3bc172ff41f3885f0ff"
+    tag: "2.2.0@sha256:890a7f77c0bd1483b96796d5dee9c71bf4c835a0868b026e20a6fc12d54c1468"
 
-  # Loads files/openarchiefbeheer/sitecustomize.py (ConfigMap openarchiefbeheer-patches),
-  # which queues process_review_response only after the transaction commits
-  # (open-archiefbeheer#1103). Remove these three keys with that file once upstream fixes it.
-  # Helm replaces lists: an environment that sets one of these keys must repeat these items.
-  extraEnvVars:
-    - name: PYTHONPATH
-      value: /opt/podiumd-patches
+  # open-archiefbeheer-15: 2.2.0 queues audit-log entries (TIMELINE_HANDLER_USE_QUEUE, hard-coded
+  # True, no env var); the queue drops entries and the destruction report crashes on one not yet
+  # written. templates/openarchiefbeheer-settings.yaml renders a settings module that imports
+  # baseModule and turns the queue off; settings.djangoSettingsModule selects it. Remove these,
+  # the template and its render check once upstream makes the queue configurable or fixes it.
+  # Helm replaces lists: an environment that sets its own extraVolumes or extraVolumeMounts
+  # repeats these items; the render checks it.
+  podiumdSettings:
+    # -- Settings module the podiumd module imports first, e.g. an environment's own module that imports openarchiefbeheer.conf.docker.
+    baseModule: openarchiefbeheer.conf.docker
   extraVolumes:
-    - name: podiumd-patches
+    - name: podiumd-settings
       configMap:
-        name: openarchiefbeheer-patches
+        name: openarchiefbeheer-podiumd-settings
   extraVolumeMounts:
-    - name: podiumd-patches
-      mountPath: /opt/podiumd-patches
+    - name: podiumd-settings
+      mountPath: /app/src/openarchiefbeheer/conf/podiumd.py
+      subPath: podiumd.py
       readOnly: true
 
   resources:
@@ -1754,6 +1763,16 @@ openarchiefbeheer:
 
   settings:
     allowedHosts: ".svc.cluster.local"
+    # Open Archiefbeheer 2.1+ mails reviewers inside the request: without a reachable mail
+    # server a review action answers 500. The render fails while host is localhost or
+    # defaultFrom is empty; set both per environment.
+    email:
+      host: localhost
+      port: 587
+      useTLS: true
+      defaultFrom: ""
+    # The podiumd module of podiumdSettings above (open-archiefbeheer-15).
+    djangoSettingsModule: openarchiefbeheer.conf.podiumd
     # -- Name of the environment (used for displaying purposes)
     environment: ""
     requestsReadTimeout: "5000"
