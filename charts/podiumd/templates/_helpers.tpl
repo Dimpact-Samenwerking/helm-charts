@@ -716,8 +716,9 @@ Order matters:
                         has no object yet is rejected, so these go first
   2. routes           — from values only; zero routes is a valid state
   3. prune            — opt-in: managed-by=iac routes not in this render go
-  4. prometheus rule  — per-route metrics for every route, seeded or GUI-made
-  5. server cert      — the same ssl-sync the renewal CronJob runs
+  4. Accept-Crs rule  — LVBAG's required header, for every route to /lvbag/
+  5. prometheus rule  — per-route metrics for every route, seeded or GUI-made
+  6. server cert      — the same ssl-sync the renewal CronJob runs
 
 Route bodies hold no secret material (they reference OpenBao PATHS), so the
 Admin API's answer is echoed on failure. ssl-sync has its own rules about that.
@@ -781,6 +782,11 @@ for id in $(curl -s --max-time 20 -H "X-API-KEY: ${ADMIN_KEY}" "${ADMIN}/routes"
   case "${code}" in 2*) ;; *) rc=1 ;; esac
 done
 {{- end }}
+# LVBAG answers 412 to a request without Accept-Crs, and Open Zaak 1.31.1
+# checks a zaakobject's pand URL without it (open-zaak-23). A global_rule
+# reaches every estate's own BAG route; a caller's own header is kept.
+printf '%s' '{"plugins":{"serverless-pre-function":{"phase":"rewrite","functions":["return function(conf, ctx) local core = require(\"apisix.core\") if core.string.has_prefix(ctx.var.uri, \"/lvbag/\") and not core.request.header(ctx, \"Accept-Crs\") then core.request.set_header(ctx, \"Accept-Crs\", \"epsg:28992\") end end"]}}}' > /tmp/crs.json
+put "global_rules/lvbag-accept-crs" /tmp/crs.json
 {{- if $fg.metrics.enabled }}
 # Per-route metrics: the prometheus plugin must be active on a route to emit
 # route-level series. A global_rule covers every route (seeded and GUI-created)
