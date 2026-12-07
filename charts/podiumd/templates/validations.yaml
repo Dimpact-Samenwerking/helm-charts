@@ -48,7 +48,7 @@
 {{- fail "pabc.settings.apiKeys must be a list of at least one key, each a non-empty string without \\ or \" (quote keys that YAML reads as a number or boolean), or set pabc.existingSecret. Set the same key in zac.pabcApi.apiKey." -}}
 {{- end -}}
 {{- if and .Values.zac.enabled (not (has (.Values.zac.pabcApi.apiKey | default "" | toString) $keys)) -}}
-{{- fail "zac.pabcApi.apiKey must be one of pabc.settings.apiKeys: PABC refuses every ZAC request with another key." -}}
+{{- fail "zac.pabcApi.apiKey must be one of pabc.settings.apiKeys (quoted, as a string): PABC refuses every ZAC request with another key." -}}
 {{- end -}}
 {{- end -}}
 
