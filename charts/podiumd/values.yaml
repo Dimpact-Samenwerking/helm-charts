@@ -649,7 +649,8 @@ redis-operator:
       # -- Deployment that labels the master that a majority of sentinels reports
       # (files/redis-ha/labeller.sh). It replaces labelMasterCronJob while Sentinel is on.
       labeller:
-        # -- Two pods on different nodes: the labeller must also run when the master's node fails.
+        # -- Two pods, spread over the nodes as a preference: the labeller must also run when the
+        # master's node fails.
         replicaCount: 2
         image: *alpineK8sImage
         # -- Seconds between two checks.

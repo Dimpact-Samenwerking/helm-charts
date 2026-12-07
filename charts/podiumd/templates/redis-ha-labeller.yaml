@@ -45,7 +45,15 @@ metadata:
 rules:
   - apiGroups: [""]
     resources: ["pods"]
-    verbs: ["get", "list", "patch"]
+    verbs: ["list"]
+  {{- /* Only the Redis pods: a label on another pod could put it behind another Service. */}}
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["patch"]
+    resourceNames:
+      {{- range $i, $_ := until (int $redisHa.replicaCount) }}
+      - redis-ha-{{ $i }}
+      {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -85,7 +93,8 @@ spec:
       serviceAccountName: {{ $name }}
       automountServiceAccountToken: true
       {{- /* Both pods label the same master, so they need no leader; on different nodes, one
-           survives the failure of the master's node. */}}
+           survives the failure of the master's node. The spread is only a preference: after a
+           drain both can stay on one node (see the maintenance note in redis-ha.md). */}}
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
@@ -127,10 +136,11 @@ spec:
               value: {{ $l.interval | quote }}
             - name: REPAIR_AFTER
               value: {{ $l.repairAfter | quote }}
-          {{- /* The loop touches /tmp/alive on every round that could list the pods while a
-               sentinel listener is subscribed (after a 2-minute start grace), so the probe
-               fails while the labeller cannot reach the Kubernetes API or the sentinels. A round takes a
-               few seconds even when sentinels or pods do not answer (3 s per Redis call, 5 s per
+          {{- /* The loop touches /tmp/alive on every round that could list the pods, and
+               /tmp/ready on those rounds while a sentinel listener is subscribed (after a
+               2-minute start grace). Liveness leaves out the sentinels: in a full sentinel
+               outage a restart would stop the stale-label cleanup. A round takes a few seconds
+               even when sentinels or pods do not answer (3 s per Redis call, 5 s per
                Kubernetes API call). */}}
           livenessProbe:
             exec:
@@ -139,7 +149,7 @@ spec:
             periodSeconds: 15
           readinessProbe:
             exec:
-              command: ["/bin/sh", "-c", "test $(( $(date +%s) - $(stat -c %Y /tmp/alive) )) -lt 60"]
+              command: ["/bin/sh", "-c", "test $(( $(date +%s) - $(stat -c %Y /tmp/ready) )) -lt 60"]
             periodSeconds: 15
           resources:
             {{- toYaml $l.resources | nindent 12 }}

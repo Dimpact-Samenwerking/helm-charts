@@ -49,7 +49,8 @@
 # name), SENTINELS (number of sentinel pods), INTERVAL and REPAIR_AFTER
 # (seconds), PAUSE_MS (the write pause of a fenced master), KUBECTL, STALE_DIR
 # and FENCE_DIR (only for tests), STATE_FILE (liveness: touched after every round that could
-# list the pods while a sentinel listener is subscribed).
+# list the pods), READY_FILE (readiness: touched as STATE_FILE while a sentinel listener
+# is subscribed).
 set -u
 
 # In the pod the labeller talks to the Kubernetes API with curl: under the
@@ -65,6 +66,7 @@ case "${KUBERNETES_SERVICE_HOST:-}" in
 esac
 API=${API_URL:-$API}
 STATE_FILE=${STATE_FILE:-/tmp/alive}
+READY_FILE=${READY_FILE:-/tmp/ready}
 STALE_DIR=${STALE_DIR:-/tmp/stale}
 FENCE_DIR=${FENCE_DIR:-/tmp/fenced}
 SWITCH_FILE=$FENCE_DIR/.switch
@@ -159,8 +161,14 @@ fence() {
 }
 
 # Move the labels from old master $1 to new master $2 and fence $1 ($3 and $4
-# are the hosts the sentinel reported, $5 says which event).
+# are the hosts the sentinel reported, $5 says which event). A late event from
+# one sentinel can name a master that a later failover already replaced, so
+# only a new master that reports role:master itself is followed.
 switch_to() {
+  if [ "$(info_field "$(redis_cmd "$(pod_address "$4")" 6379 "INFO replication")" role)" != "master" ]; then
+    log "master change: $2 does not report role:master, labels unchanged ($5)"
+    return
+  fi
   echo "$(date +%s) $2" > "$SWITCH_FILE"
   if label "$1" slave && label "$2" master; then
     log "master change: $2 is master behind $CR-master ($5)"
@@ -259,17 +267,20 @@ while true; do
     sleep "$INTERVAL"
     continue
   fi
-  # The liveness probe counts a round that reached the Kubernetes API while at
-  # least one sentinel listener is subscribed (after a start grace for the
-  # sentinels): without the listeners a planned failover loses writes again.
+  # Liveness counts only rounds that reached the Kubernetes API: the listeners
+  # subscribe again by themselves, and a restart in a full sentinel outage would
+  # stop the stale-label cleanup below exactly when it is needed. Readiness also
+  # needs a subscribed listener (after a start grace for the sentinels): without
+  # the listeners a planned failover loses writes again.
+  touch "$STATE_FILE"
   listening=no
   for beat in "$FENCE_DIR"/.listener-*; do
     [ -e "$beat" ] && [ $(( $(date +%s) - $(stat -c %Y "$beat") )) -lt 30 ] && listening=yes
   done
   if [ "$listening" = yes ] || [ $(( $(date +%s) - STARTED )) -lt 120 ]; then
-    touch "$STATE_FILE"
+    touch "$READY_FILE"
   else
-    log "no sentinel listener subscribed; the liveness probe will restart this pod"
+    log "no sentinel listener subscribed; this pod is NotReady until one is"
   fi
   printf '%s\n' "$pods" > "$PODS_FILE.new" && mv "$PODS_FILE.new" "$PODS_FILE"
   master=$(quorum_master)

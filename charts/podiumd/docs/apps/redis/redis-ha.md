@@ -133,11 +133,12 @@ the chart adds:
   the operator's `GenerateConfigInInitContainer` feature gate (on in the chart), so the render
   fails when Sentinel is on and the gate off. The sentinels need the redis-operator 0.27.0 CRDs;
   Helm does not upgrade CRDs, so clusters that got redis-operator before 4.11.0 apply them
-  by hand (upgrade guide 4.10.1 → 4.11.0, step A1). The operator's preStop hook on the Redis pods asks
+  by hand ([upgrade guide 4.10.3 → 4.11.0, step A1](../../_UPGRADE_PATHS/4.10.3-to-4.11.0-upgrade.md#a1-apply-the-redis-operator-0270-crds)).
+  The operator's preStop hook on the Redis pods asks
   the sentinels for a failover before a master stops (drain, rollout), so a planned stop loses
   no writes. The sentinels spread over the nodes and have their own PodDisruptionBudget
   (`redis-ha-sentinel`, `maxUnavailable: 1`).
-- **The labeller** (Deployment `redis-ha-labeller`, two pods on different nodes,
+- **The labeller** (Deployment `redis-ha-labeller`, two pods, preferably on different nodes,
   `templates/redis-ha-labeller.yaml` with `files/redis-ha/labeller.sh`). The operator moves the
   `redis-role` labels, and so `redis-ha-master`, only once every Redis and sentinel pod is Ready
   again: after a node failure that is again minutes. Every 2 seconds the labeller asks the
@@ -152,16 +153,20 @@ the chart adds:
   (`status.masterNode`) is stale during a failover and could label a returning old master.
 - **Fencing of the old master.** Sentinel promotes the replica before it turns the old master
   into a replica, and the old master took writes in between (about 2.5 s on minikube, lost
-  when it rejoined). The labeller listens to every sentinel: just before the promotion
-  (`+failover-state-send-slaveof-noone`) it pauses writes on the old master
-  (`CLIENT PAUSE WRITE`), and at `+switch-master` it moves the labels, closes the old master's
-  app connections, makes it a replica of the new one and lifts the pause. It closes the
+  when it rejoined). The labeller listens to every sentinel: when the failover leader starts
+  choosing a replica (`+failover-state-select-slave`, again at
+  `+failover-state-send-slaveof-noone`) it pauses writes on the old master
+  (`CLIENT PAUSE WRITE`), and lifts the pause when the failover is aborted. At
+  `+promoted-slave` (again at `+switch-master`) it moves the labels, once the new master reports
+  `role:master` itself, closes the old master's app connections, makes it a replica of the new
+  one and lifts the pause. It closes the
   connections first: `REPLICAOF` answers a client blocked in `BRPOP` with `UNBLOCKED`, which
   Celery treats as fatal. It reaches the old master by pod IP: a terminating pod has already
   lost its DNS name in the headless Service. A write in flight
   waits, then fails on the closed connection instead of being lost, and the apps reconnect
   through `redis-ha-master` to the new master. A pod that still reports `role:master` 10 s
-  after the sentinels named another is fenced the same way.
+  after the sentinels named another is fenced the same way, again on every pass until it
+  confirms `REPLICAOF`.
 
 Hosting-standard exception: the sentinel pods have no readiness or liveness probe and a
 writable root filesystem. redis-operator 0.27 offers neither a probe nor a volume for them
@@ -191,12 +196,16 @@ sentinel is replaced the labeller may log `no master agreed by 2 of 3 sentinels`
 majority is back.
 
 After node maintenance, check that the sentinels are on three nodes again
-(`kubectl --context "$CTX" -n "$NS" get pods -l role=sentinel -o wide`). The spread is a preference
+(`kubectl --context "$CTX" -n "$NS" get pods -l role=sentinel -o wide`), and the two labeller
+pods on two nodes (`kubectl --context "$CTX" -n "$NS" get pods
+-l app.kubernetes.io/name=redis-ha-labeller -o wide`): on one node that also holds the master,
+a failure of that node leaves nothing to move `redis-ha-master` until the operator does,
+minutes later. The spread is a preference
 (`whenUnsatisfiable: ScheduleAnyway`), so a sentinel that a drain moved stays on its new node
 after the uncordon, next to another sentinel; a failure of that node then leaves one sentinel,
 and no failover. Delete one of the two (`kubectl --context "$CTX" -n "$NS" delete pod
-redis-ha-s-<n>`; on aks-blue through the pipeline) and the StatefulSet recreates it on the
-node without a sentinel. The spread is not required
+redis-ha-s-<n>`, or one labeller pod; on aks-blue through the pipeline) and it is recreated on
+another node. The spread is not required
 (`DoNotSchedule`), because a cluster with fewer schedulable nodes than sentinels, or with
 tainted node pools that the sentinels cannot use, would then leave a sentinel Pending, and the
 operator updates nothing while a sentinel is not Ready.

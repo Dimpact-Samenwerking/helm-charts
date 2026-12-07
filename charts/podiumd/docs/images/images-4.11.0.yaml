@@ -7,9 +7,10 @@
 #   2. keycloak-operator - python 3.15.2-slim (digest changed).
 #   3. redis-operator - redis-sentinel v8.10.1 (new).
 #   4. openzaak 1.29.3 -> 1.31.1 (chart 1.14.2 -> 1.16.0).
-#   5. openklant 2.15.0 -> 2.19.2 (chart 1.11.0 -> 1.14.2).
-#   6. clamav 1.5.5 (digest changed).
-#   7. omc 2.3.1 -> 2.4.2 (chart 0.17.4 -> 0.18.2).
+#   5. openarchiefbeheer 2.0.0 -> 2.2.0.
+#   6. openklant 2.15.0 -> 2.19.2 (chart 1.11.0 -> 1.14.2).
+#   7. clamav 1.5.5 (digest changed).
+#   8. omc 2.3.1 -> 2.4.3 (chart 0.17.4 -> 0.18.3).
 #
 # See docs/_UPGRADE_PATHS/4.10.3-to-4.11.0-upgrade.md for the operator upgrade notes.
 #
