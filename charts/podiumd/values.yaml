@@ -884,8 +884,9 @@ openzaak:
       # open-zaak-21: a safety net for a process that hangs anyway; remove it with
       # celery.resultBackend above. It kills the whole process, so the other
       # requests in flight in it (threads) get 502 too. nginx buffers request
-      # and response bodies and serves downloads through X-Accel, so uWSGI
-      # handles even a 500 MB ZAC document well within this.
+      # and response bodies; with documentApiBackend filesystem it also serves
+      # downloads through X-Accel, so uWSGI handles even a 500 MB ZAC document
+      # well within this. With azure_blob_storage uWSGI streams the blob itself.
       # -- Seconds after which uWSGI restarts a process with a request still running (open-zaak-21).
       harakiri: "120"
     # -- Backend for the Documenten API. Supported values: filesystem | azure_blob_storage
