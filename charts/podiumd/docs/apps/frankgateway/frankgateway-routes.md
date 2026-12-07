@@ -90,7 +90,10 @@ environment needs; nothing here is applied unless you do.
 The key is fetched **at request time** from OpenBao by
 `openbao-secret-header.lua` and set as an upstream header; the value never
 appears in the route, in etcd or in git — see
-[`frankgateway-BASICS.md`](frankgateway-BASICS.md). The KVK routes use the
+[`frankgateway-BASICS.md`](frankgateway-BASICS.md). The route needs no
+`Accept-Crs`: the seed Job's global rule `lvbag-accept-crs` sets
+`epsg:28992` on every request under `/lvbag/` that has none (open-zaak-23).
+The KVK routes use the
 KvK **test** dataset (`/test/` prefix); drop the `proxy-rewrite` for production.
 
 ```yaml
