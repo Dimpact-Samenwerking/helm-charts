@@ -254,8 +254,8 @@
 
 - name: worthnl/notifynl-omc
   url: docker.io/worthnl/notifynl-omc
-  version: "2.4.1"
-  digest: "sha256:2836b71bae7eeb01999bb1550542a6d1a9d6394ca70ddf3f26b3237805a3b54c"
+  version: "2.4.2"
+  digest: "sha256:6c9570b346590358715d40ea2a67a3ee8105f9bee838ef0f949a89acd6898dbb"
 
 - name: wearefrank/frank-gateway
   url: ghcr.io/wearefrank/frank-gateway
