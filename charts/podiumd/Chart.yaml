@@ -14,8 +14,8 @@ dependencies:
     repository: "@wiremind"
     condition: clamav.enabled
   - name: brp-personen-mock
-    version: 1.2.9
-    repository: "@dimpact"
+    version: 1.2.10
+    repository: "file://../brp-personen-mock"
     condition: brppersonenmock.enabled
     alias: brppersonenmock
   - name: mi-data
