@@ -4260,7 +4260,8 @@ clamav:
       repository: docker.io/sergeymakinen/clamav_exporter
       tag: "v2.1.14@sha256:6e7c6e71076e18121ac718dada6da9155d2ac1b52e2e5b2a59fbdcf3a04ae889"
     # The exporter's scrape sometimes times out although clamd answers at once;
-    # one retry gets the metrics, and 2s keeps two attempts under the 10s scrape timeout.
+    # one retry gets the metrics, and 2s per socket step keeps two attempts well
+    # under the 10s scrape timeout.
     extraArgs:
       - --clamav.retries=1
       - --clamav.timeout=2s
