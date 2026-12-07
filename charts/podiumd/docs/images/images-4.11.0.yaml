@@ -5,14 +5,16 @@
 # Changes:
 #   1. nginx-unprivileged 1.31.10 (digest changed).
 #   2. keycloak-operator - python 3.15.2-slim (digest changed).
-#   3. openzaak 1.29.3 -> 1.31.1 (chart 1.14.2 -> 1.16.0).
-#   4. openklant 2.15.0 -> 2.19.2 (chart 1.11.0 -> 1.14.2).
-#   5. zac 5.9.1 -> 5.13.0 (chart 1.0.355 -> 1.0.409).
-#   6. zac - gotenberg 8.38.1 -> 9.10.2.
-#   7. zac - opa 1.21.3-static -> 1.23.0-static.
-#   8. zac - opentelemetry-collector-contrib 0.161.0 -> 0.166.0.
-#   9. clamav 1.5.5 (digest changed).
-#   10. omc 2.3.1 -> 2.4.2 (chart 0.17.4 -> 0.18.2).
+#   3. redis-operator - redis-sentinel v8.10.1 (new).
+#   4. openzaak 1.29.3 -> 1.31.1 (chart 1.14.2 -> 1.16.0).
+#   5. openarchiefbeheer 2.0.0 -> 2.2.0.
+#   6. openklant 2.15.0 -> 2.19.2 (chart 1.11.0 -> 1.14.2).
+#   7. zac 5.9.1 -> 5.13.0 (chart 1.0.355 -> 1.0.409).
+#   8. zac - gotenberg 8.38.1 -> 9.10.2.
+#   9. zac - opa 1.21.3-static -> 1.23.0-static.
+#   10. zac - opentelemetry-collector-contrib 0.161.0 -> 0.166.0.
+#   11. clamav 1.5.5 (digest changed).
+#   12. omc 2.3.1 -> 2.4.3 (chart 0.17.4 -> 0.18.3).
 #
 # See docs/_UPGRADE_PATHS/4.10.3-to-4.11.0-upgrade.md for the operator upgrade notes.
 #
