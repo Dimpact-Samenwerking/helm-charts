@@ -1334,8 +1334,9 @@ gives "keycloak.example.nl"); empty for an empty value.
 The setup-configuration data of a Maykin-style subchart, parsed the way the
 subchart renders it: through tpl, in the subchart's own scope (its .Values
 with the umbrella's global, .Chart, .Files). Empty when the app,
-global.configuration, the app's configuration or its setup-configuration Job is
-off, or the data is empty. Returns YAML; a map with an "Error" key when the
+global.configuration or the app's configuration is off, no setup-configuration
+Job runs (neither the sub-chart's hook nor podiumd's plain Job from
+podiumd.maykinConfigJobApps), or the data is empty. Returns YAML; a map with an "Error" key when the
 data is not YAML.
 Usage: {{- $data := include "podiumd.configurationData" (dict "root" $ "component" "openzaak") | fromYaml -}}
 */}}
@@ -1345,7 +1346,8 @@ Usage: {{- $data := include "podiumd.configurationData" (dict "root" $ "componen
 {{- if $sc -}}
 {{- $cfg := $sc.Values.configuration | default dict -}}
 {{- $job := $cfg.job | default dict -}}
-{{- if and (($sc.Values.global | default dict).configuration | default dict).enabled $cfg.enabled $cfg.data (include "podiumd.dependencyEnabled" $job) -}}
+{{- $jobRuns := or (include "podiumd.dependencyEnabled" $job) (has .component (splitList " " (include "podiumd.maykinConfigJobApps" .root))) -}}
+{{- if and (($sc.Values.global | default dict).configuration | default dict).enabled $cfg.enabled $cfg.data $jobRuns -}}
 {{- $raw := $cfg.data -}}
 {{- if not (kindIs "string" $raw) -}}{{- $raw = toYaml $raw -}}{{- end -}}
 {{- if contains "{{" $raw -}}{{- $raw = tpl $raw $sc -}}{{- end -}}
