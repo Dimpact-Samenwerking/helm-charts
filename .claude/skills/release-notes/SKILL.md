@@ -103,6 +103,12 @@ mirroren"), never "spiegelen", "triaged" (the known-issue group), never "getriee
      Laag) and how many have a fix or workaround, with the PR or Jira issue
      of that fix. No component names, no mechanism. They get a row of their
      own only once they are fixed and the fix is public.
+   - **CVE review rows** (Source `cve review`: a vulnerability in a shipped
+     image that the CVE review judged above low) count in that same
+     "Security findings" table: the number per severity, and how many have a
+     fixed version to upgrade to. Count only the rows whose image this
+     release ships. Never name the CVE, the image, the package or the reach:
+     which component holds a reachable flaw is not public.
      Never link the private repository from the notes; call it "het interne
      overzicht van bekende problemen".
    - **Date:** put the date of the verification round and of the Fix column
