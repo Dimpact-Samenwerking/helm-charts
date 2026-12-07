@@ -84,7 +84,7 @@ Flags from `resource-overview.md`:
 
 - The `openinwoner-search-index` init container has **no resource settings** — needs settings.
 - **Increase for production**: a single ES node is a SPOF for search; 3 nodes recommended (minimum for a proper quorum).
-- PDB: `minAvailable: 1` for the web deployment. The ECK-managed ES PDB defaults to `minAvailable: 0` — raise to 1 when running 2+ ES nodes.
+- PDB: `minAvailable: 1` for the web deployment. ECK sets the ES PDB from the node count: `minAvailable: 0` for the default single node, one pod at a time while green with more nodes.
 
 ## Integrating Open Inwoner as a new app
 
