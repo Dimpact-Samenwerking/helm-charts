@@ -302,10 +302,6 @@ gateway maps that identity to a consumer name using a list kept in
 onboarding or rotating a consumer needs no deploy. The design, and what was
 measured on a real Application Gateway, is in
 [`frankgateway-aag-client-certificates.md`](frankgateway-aag-client-certificates.md).
-front door terminates TLS, which proves the caller holds the certificate's
-private key, and forwards the certificate's identity in request headers; the
-gateway maps that identity to a consumer name using a list kept in
-**OpenBao**, at request time — the same mechanism the API keys use, so
 
 ```yaml
 frankgateway:
@@ -376,8 +372,6 @@ frankgateway:
   behind a front door that completed the TLS handshake with that certificate
   and overwrites the header on every request, with the inway reachable through
   nothing else
-  behind a front door that completed the TLS handshake with that certificate
-  and overwrites the header on every request, with the inway reachable through nothing else
   (`networkPolicies.ingressNamespace`); the render refuses the function on any
   other class.
 
@@ -392,20 +386,6 @@ variables. The same headers are removed on every other listener.
 
 | Header | Server variable | As the inway receives it (measured on ontw-dim1) |
 |---|---|---|
-| `X-Client-Cert` | `{var_client_certificate}` | the leaf certificate only, also when the client sent a chain; PEM, URL-encoded (`%20`, `%0A`, `%2B`, `%2F`, `%3D`), about 1.9 KB for an RSA 2048 leaf |
-| `X-Client-Cert-Fingerprint` | `{var_client_certificate_fingerprint}` | **SHA-1**, 40 hex characters, lower case, no colons — the value to list in OpenBao |
-| `X-Client-Cert-Subject` | `{var_client_certificate_subject}` | subject DN, comma-separated without spaces, country first (`C=NL,O=…,CN=…`); optional, for subject-based matching |
-| `X-Client-Cert-Issuer` | `{var_client_certificate_issuer}` | issuer DN, same format; informational |
-
-Without a client certificate all four headers are absent, and a header of that
-name sent by the caller is dropped. `X-Client-Cert-Verification` is not sent in
-passthrough mode, so `verificationHeader` stays unset.
-
-In passthrough mode the Application Gateway checks nothing about the
-certificate: one from an unknown CA, an expired one and a server-only one are
-all forwarded. The consumer list in OpenBao is the only gate. The full
-measurement is in
-[`frankgateway-aag-test-round-ontw-dim1.md`](frankgateway-aag-test-round-ontw-dim1.md#header-contract).
 | `X-Client-Cert` | `{var_client_certificate}` | the leaf certificate only, also when the client sent a chain; PEM, URL-encoded (`%20`, `%0A`, `%2B`, `%2F`, `%3D`), about 1.9 KB for an RSA 2048 leaf — read by `validity` |
 | `X-Client-Cert-Fingerprint` | `{var_client_certificate_fingerprint}` | **SHA-1**, 40 hex characters, lower case, no colons — the value to list in OpenBao |
 | `X-Client-Cert-Subject` | `{var_client_certificate_subject}` | subject DN, comma-separated without spaces, country first (`C=NL,O=…,CN=…`); optional, for subject-based matching |
@@ -418,7 +398,9 @@ passthrough mode, so `verificationHeader` stays unset.
 In passthrough mode the Application Gateway checks nothing about the
 certificate: one from an unknown CA, an expired one and a server-only one are
 all forwarded. The consumer list in OpenBao and the validity check on the
-inway are the only gates. Measured on ontw-dim1 (IN-3411).
+inway are the only gates. Measured on ontw-dim1 (IN-3411); the full
+measurement is in
+[`frankgateway-aag-test-round-ontw-dim1.md`](frankgateway-aag-test-round-ontw-dim1.md#header-contract).
 
 Application Gateway cannot pass TLS through (it is a terminating proxy), so the
 existing chain stays as it is: it re-encrypts to NGINX Gateway Fabric, which
