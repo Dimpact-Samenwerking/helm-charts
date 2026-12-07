@@ -8,9 +8,9 @@ PodiumD {{ .Chart.AppVersion }} installed as release {{ .Release.Name }} in name
 
 WARNING: cluster names refused (podiumd-chart-49)
 -------------------------------------------------
-  These apps answer 400 to their Service's cluster name, because their
-  settings.allowedHosts does not cover it. Add ".svc.cluster.local", as the
-  chart default has it, or the listed name to <app>.settings.allowedHosts:
+  These apps answer 400 to one of their Services' cluster names, because
+  their settings.allowedHosts does not cover it. Add ".svc.cluster.local", as
+  the chart default has it, or the listed name to <app>.settings.allowedHosts:
 {{- range $noClusterName }}
     {{ . }}
 {{- end }}
