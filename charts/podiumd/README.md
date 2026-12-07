@@ -1148,7 +1148,7 @@ PodiumD Helm chart
 | opennotificaties.configuration.oidcUrl | string | `""` | Public https URL of this component; the Keycloak client's redirect URIs are built from it. No default: the render fails while the component is enabled and this is empty or an example.nl URL. E.g. `https://opennotificaties.example.nl`. |
 | opennotificaties.configuration.pkceEnabled | bool | `false` | Enable PKCE (S256) on the Keycloak client. Keep false: the app cannot send PKCE yet (mozilla-django-oidc-db has no OIDC_USE_PKCE setting, and oidc_use_pkce in configuration.data is not read), so with this on the login fails. See docs/apps/keycloak/keycloak-security-updates.md, PKCE Enforcement. |
 | opennotificaties.configuration.secrets.keycloak_client_secret | string | `""` |  |
-| opennotificaties.enableServiceLinks | bool | `false` |  |
+| opennotificaties.enableServiceLinks | bool | `false` | Off: with service links Kubernetes injects OPENNOTIFICATIES_PORT=tcp://<service-ip>:80 into the web pod, and the image's /start.sh reads that variable as uWSGI's port, so uWSGI fails to start (podiumd-chart-53). The chart sets this on the web pod only; the worker, beat and Job pods get the variable but nothing there reads it. Turning it back on needs OPENNOTIFICATIES_PORT: "8000" in the environment's own opennotificaties.extraEnvVars. |
 | opennotificaties.flower.enabled | bool | `false` |  |
 | opennotificaties.fullnameOverride | string | `"opennotificaties"` |  |
 | opennotificaties.image.tag | string | `"1.17.0@sha256:5200540e78eb67993760bd9ad98d6c7f174ce61f5122b3e20627a690cbf3dfe0"` |  |
@@ -1309,7 +1309,8 @@ PodiumD Helm chart
 | openzaak.create_required_catalogi_job.resources.requests.cpu | string | `"50m"` |  |
 | openzaak.create_required_catalogi_job.resources.requests.memory | string | `"64Mi"` |  |
 | openzaak.create_required_catalogi_job.secret | string | `"<openzaak_secret>"` |  |
-| openzaak.enableServiceLinks | bool | `false` |  |
+| openzaak.enableServiceLinks | bool | `false` | Off: with service links Kubernetes injects OPENZAAK_PORT=tcp://<service-ip>:80 into the web pod, and the image's /start.sh reads that variable as uWSGI's port, so uWSGI fails to start (podiumd-chart-53). The chart sets this on the web pod only; the worker, beat and Job pods get the variable but nothing there reads it. Turning it back on needs OPENZAAK_PORT: "8000" in the environment's own openzaak.extraEnvVars. |
+| openzaak.extraEnvVars | list | `[{"name":"CELERY_MAX_AGE","value":"315360000"}]` | CELERY_MAX_AGE turns off the event-loop file check of the worker's liveness probe (maykin-common-1), see the CELERY_MAX_AGE entry of this list. |
 | openzaak.flower.enabled | bool | `false` |  |
 | openzaak.fullnameOverride | string | `"openzaak"` |  |
 | openzaak.image.tag | string | `"1.31.1@sha256:63448221142145b0f56eabadaa9ef9578dd4aacc7f95476bd5368f767883ada0"` |  |

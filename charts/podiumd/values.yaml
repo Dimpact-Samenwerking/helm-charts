@@ -984,14 +984,25 @@ openzaak:
       requests:
         cpu: 200m
         memory: 1Gi
+  # -- CELERY_MAX_AGE turns off the event-loop file check of the worker's liveness
+  # probe (maykin-common-1), see the CELERY_MAX_AGE entry of this list.
+  extraEnvVars:
+    # maykin-common-1 (see openinwoner.worker.livenessProbe): the image's
+    # /celery_worker_liveness_probe.sh has no switch for the event-loop file but
+    # takes its --max-age from CELERY_MAX_AGE; ten years turns the file check
+    # off. Its ping through the broker was already there. The render fails
+    # while the worker's liveness probe is on and this entry is missing, as in
+    # an environment that sets its own openzaak.extraEnvVars.
+    - name: CELERY_MAX_AGE
+      value: "315360000"
   nameOverride: openzaak
   fullnameOverride: openzaak
-  # Set here, not left to the chart default: with service links Kubernetes
-  # injects OPENZAAK_PORT=tcp://<service-ip>:80 into the web pod, and the image's
-  # /start.sh reads that variable as uWSGI's port, so uWSGI fails to start
-  # (podiumd-chart-53). The chart sets this on the web pod only; the worker,
-  # beat and Job pods get the variable but nothing there reads it. Turning it
-  # back on needs OPENZAAK_PORT: "8000" in extraEnvVars.
+  # -- Off: with service links Kubernetes injects OPENZAAK_PORT=tcp://<service-ip>:80
+  # into the web pod, and the image's /start.sh reads that variable as uWSGI's
+  # port, so uWSGI fails to start (podiumd-chart-53). The chart sets this on the
+  # web pod only; the worker, beat and Job pods get the variable but nothing
+  # there reads it. Turning it back on needs OPENZAAK_PORT: "8000" in the
+  # environment's own openzaak.extraEnvVars.
   enableServiceLinks: false
   flower:
     enabled: false
@@ -1292,12 +1303,12 @@ opennotificaties:
         memory: 386Mi
   nameOverride: opennotificaties
   fullnameOverride: opennotificaties
-  # Set here, not left to the chart default: with service links Kubernetes
-  # injects OPENNOTIFICATIES_PORT=tcp://<service-ip>:80 into the web pod, and the image's
-  # /start.sh reads that variable as uWSGI's port, so uWSGI fails to start
-  # (podiumd-chart-53). The chart sets this on the web pod only; the worker,
-  # beat and Job pods get the variable but nothing there reads it. Turning it
-  # back on needs OPENNOTIFICATIES_PORT: "8000" in extraEnvVars.
+  # -- Off: with service links Kubernetes injects OPENNOTIFICATIES_PORT=tcp://<service-ip>:80
+  # into the web pod, and the image's /start.sh reads that variable as uWSGI's
+  # port, so uWSGI fails to start (podiumd-chart-53). The chart sets this on the
+  # web pod only; the worker, beat and Job pods get the variable but nothing
+  # there reads it. Turning it back on needs OPENNOTIFICATIES_PORT: "8000" in the
+  # environment's own opennotificaties.extraEnvVars.
   enableServiceLinks: false
   beat:
     resources:
