@@ -2962,8 +2962,8 @@ openbeheer:
     job:
       # false: podiumd runs this Job as a plain Job named openbeheer-config-<revision>,
       # together with the other apps' (templates/maykin-config-jobs.yaml,
-      # podiumd-chart-50). true keeps the sub-chart's own Job with the fixed name
-      # openbeheer-config, which an upgrade cannot change while it still exists.
+      # podiumd-chart-50). true keeps the sub-chart's own Job openbeheer-config
+      # (TTL 0), which the deploy does not wait for.
       enabled: false
       # Enough retries to outlast Keycloak still pulling its image on a fresh
       # install (podiumd-chart-31).
