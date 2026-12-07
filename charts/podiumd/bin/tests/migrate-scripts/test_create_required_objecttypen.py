@@ -208,7 +208,7 @@ def test_objecttypes_with_a_version_are_left_alone_by_default(
     run_job(update_existing_versions)
 
     assert api.posts == []
-    assert len(warnings(capsys)) == len(schemas)
+    assert [line.split(" (", 1)[0] for line in warnings(capsys)] == [f"WARNING: objecttype {PRODUCTAANVRAAG}"]
 
 
 def test_an_unlisted_objecttype_with_another_published_schema_gets_a_warning(
@@ -223,9 +223,55 @@ def test_an_unlisted_objecttype_with_another_published_schema_gets_a_warning(
     assert api.posts == []
     expected = (
         f"WARNING: objecttype {PRODUCTAANVRAAG} (uuid-{PRODUCTAANVRAAG}): its latest published schema differs from"
-        " the chart's; add it to objecten.create_required_objecttypen_job.updateExistingVersions; upgrade guide C2"
+        " the chart's; see the 4.10.3 to 4.11.0 upgrade guide C2 before adding it to"
+        " objecten.create_required_objecttypen_job.updateExistingVersions"
     )
     assert warnings(capsys) == [expected]
+
+
+def test_an_objecttype_whose_chart_schema_did_not_change_is_not_compared(
+    api: ObjecttypesApi, run_job: RunJob, schemas: dict[str, object], capsys: pytest.CaptureFixture[str]
+):
+    """Before 4.10.0 the schemas came from GitHub's main, so older environments differ without a step to take."""
+    other = next(name for name in sorted(schemas) if name != PRODUCTAANVRAAG)
+    for name in sorted(schemas):
+        api.add(name, ("published", {"old": True} if name == other else schemas[name]))
+    api.fail_on = f"/objecttypes/uuid-{other}/versions"
+
+    run_job(None)
+
+    assert api.posts == []
+    assert warnings(capsys) == []
+
+
+def test_a_failed_version_listing_of_an_unlisted_objecttype_only_warns(
+    api: ObjecttypesApi, run_job: RunJob, schemas: dict[str, object], capsys: pytest.CaptureFixture[str]
+):
+    """The comparison only feeds a warning, so it must not fail the Job."""
+    for name in sorted(schemas):
+        api.add(name, ("published", {"old": True}))
+    api.fail_on = f"/objecttypes/uuid-{PRODUCTAANVRAAG}/versions"
+
+    run_job(None)
+
+    expected = (
+        f"WARNING: objecttype {PRODUCTAANVRAAG} (uuid-{PRODUCTAANVRAAG}): schema not compared:"
+        f" listing versions of objecttype {PRODUCTAANVRAAG} failed: HTTP 500"
+    )
+    assert [line.split(": {", 1)[0] for line in warnings(capsys)] == [expected]
+    assert api.posts == []
+
+
+def test_a_failed_version_listing_of_a_listed_objecttype_stops_the_job(
+    api: ObjecttypesApi, run_job: RunJob, schemas: dict[str, object]
+):
+    for name in sorted(schemas):
+        api.add(name, ("published", {"old": True}))
+    api.fail_on = f"/objecttypes/uuid-{PRODUCTAANVRAAG}/versions"
+
+    with pytest.raises(SystemExit, match=rf"listing versions of objecttype {PRODUCTAANVRAAG} failed: HTTP 500"):
+        run_job([PRODUCTAANVRAAG])
+    assert api.posts == []
 
 
 @pytest.mark.parametrize(
