@@ -4698,7 +4698,8 @@ omc:
   fullnameOverride: "omc"
   image:
     # repository: docker.io/worthnl/notifynl-omc
-    tag: "2.4.1"  # NOTE: OMC subchart can't handle digest-pinned images, so the tag should contain ONLY version.
+    tag: "2.4.2"  # the chart pulls repository:tag@digest; update both together
+    digest: "sha256:6c9570b346590358715d40ea2a67a3ee8105f9bee838ef0f949a89acd6898dbb"
   # BELOW are the resource settings from the subchart, notifynl-omc-nodep which we do not override
   # app:
   #   port: 5270
