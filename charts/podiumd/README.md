@@ -94,6 +94,8 @@ PodiumD Helm chart
 | clamav.image.repository | string | `"clamav/clamav"` |  |
 | clamav.image.tag | string | `"1.5.5@sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56"` |  |
 | clamav.metrics.enabled | bool | `false` |  |
+| clamav.metrics.extraArgs[0] | string | `"--clamav.retries=1"` |  |
+| clamav.metrics.extraArgs[1] | string | `"--clamav.timeout=2s"` |  |
 | clamav.metrics.image.repository | string | `"docker.io/sergeymakinen/clamav_exporter"` |  |
 | clamav.metrics.image.tag | string | `"v2.1.16@sha256:a1d3e35319207cc0cb8df554e9bdcd0ee56ad1a1f4a5479302b262c3f1326e15"` |  |
 | clamav.metrics.serviceMonitor.enabled | bool | `false` |  |
