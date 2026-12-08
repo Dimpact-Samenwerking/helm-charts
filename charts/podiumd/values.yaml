@@ -4698,8 +4698,8 @@ omc:
   fullnameOverride: "omc"
   image:
     # repository: docker.io/worthnl/notifynl-omc
-    tag: "2.4.2"  # the chart pulls repository:tag@digest; update both together
-    digest: "sha256:6c9570b346590358715d40ea2a67a3ee8105f9bee838ef0f949a89acd6898dbb"
+    tag: "2.4.3"  # the chart pulls repository:tag@digest; update both together
+    digest: "sha256:c5cf317953db6d3f89af50c9bd0ce8d2c30cd4e55876f657bf9e92da2b6a83ee"
   # BELOW are the resource settings from the subchart, notifynl-omc-nodep which we do not override
   # app:
   #   port: 5270
