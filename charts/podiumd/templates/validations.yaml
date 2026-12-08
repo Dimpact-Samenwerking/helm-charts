@@ -96,6 +96,60 @@
 {{- fail "openinwoner.nginx.config.basicAuth.enabled needs openinwoner.nginx.config.basicAuth.users (htpasswd lines): 4.10.0 no longer ships an example user. See openinwoner in docs/_UPGRADE_PATHS/4.9.5-to-4.10.0-upgrade.md" -}}
 {{- end -}}
 
+{{- /* Open Archiefbeheer 2.1+ mails reviewers inside the request (no error handling), so
+     the chart's localhost default turns every review action into a 500. */ -}}
+{{- if .Values.openarchiefbeheer.enabled -}}
+{{- $oabMail := (.Values.openarchiefbeheer.settings | default dict).email | default dict -}}
+{{- $oabHost := trim (toString ($oabMail.host | default "")) -}}
+{{- if or (not $oabHost) (eq $oabHost "localhost") (not (trim (toString ($oabMail.defaultFrom | default "")))) -}}
+{{- fail (printf "openarchiefbeheer.settings.email.host (found %q) and .defaultFrom must be set to this environment's mail server and sender (the ones the other apps use): Open Archiefbeheer 2.1+ sends review mails inside the request, so without them review actions answer 500. See openarchiefbeheer in docs/_UPGRADE_PATHS/4.10.3-to-4.11.0-values-deltas.md" $oabHost) -}}
+{{- end -}}
+{{- end -}}
+
+{{- /* open-archiefbeheer-15: without the podiumd settings module the audit-log queue stays on.
+     An environment's own extraVolumeMounts replace podiumd's list, and the module must be
+     selected and mounted, or every container fails to start or runs with the queue. */ -}}
+{{- if .Values.openarchiefbeheer.enabled -}}
+{{- $oab := .Values.openarchiefbeheer -}}
+{{- $oabMount := false -}}
+{{- range $m := $oab.extraVolumeMounts | default list -}}
+{{- if and (kindIs "map" $m) (eq (toString $m.mountPath) "/app/src/openarchiefbeheer/conf/podiumd.py") -}}{{- $oabMount = true -}}{{- end -}}
+{{- end -}}
+{{- $oabVolume := false -}}
+{{- range $vol := $oab.extraVolumes | default list -}}
+{{- if and (kindIs "map" $vol) (eq (toString (($vol.configMap | default dict).name)) "openarchiefbeheer-podiumd-settings") -}}{{- $oabVolume = true -}}{{- end -}}
+{{- end -}}
+{{- $oabProblems := list -}}
+{{- if ne (toString $oab.settings.djangoSettingsModule) "openarchiefbeheer.conf.podiumd" -}}
+{{- $oabProblems = append $oabProblems (printf "settings.djangoSettingsModule is %q: remove it (default openarchiefbeheer.conf.podiumd) and put an own module in podiumdSettings.baseModule" (toString $oab.settings.djangoSettingsModule)) -}}
+{{- end -}}
+{{- if not $oabVolume -}}
+{{- $oabProblems = append $oabProblems "extraVolumes lacks podiumd-settings (ConfigMap openarchiefbeheer-podiumd-settings): Helm replaces lists, repeat podiumd's item" -}}
+{{- end -}}
+{{- if not $oabMount -}}
+{{- $oabProblems = append $oabProblems "extraVolumeMounts lacks podiumd-settings (mountPath /app/src/openarchiefbeheer/conf/podiumd.py, subPath podiumd.py): Helm replaces lists, repeat podiumd's item" -}}
+{{- end -}}
+{{- if $oabProblems -}}
+{{- fail (printf "openarchiefbeheer: podiumd's settings module turns off Open Archiefbeheer 2.2.0's audit-log queue, which drops audit entries (open-archiefbeheer-15):\n  %s\nSee openarchiefbeheer in docs/_UPGRADE_PATHS/4.10.3-to-4.11.0-values-deltas.md" (join "\n  " $oabProblems)) -}}
+{{- end -}}
+{{- end -}}
+
+{{- /* Open Archiefbeheer 2.1+ setup-configuration has one external_registers field per
+     plugin, typed but not Optional: a missing plugin fails the openarchiefbeheer-config
+     hook Job, and with it the helm upgrade. */ -}}
+{{- if .Values.openarchiefbeheer.enabled -}}
+{{- $oabData := include "podiumd.configurationData" (dict "root" $ "component" "openarchiefbeheer") | fromYaml -}}
+{{- if and $oabData (not (hasKey $oabData "Error")) (kindIs "map" (index $oabData "external_registers")) -}}
+{{- $oabMissing := list -}}
+{{- range $plugin := list "openklant" "objecten" "openproduct" -}}
+{{- if not (kindIs "map" (index $oabData "external_registers" $plugin)) -}}{{- $oabMissing = append $oabMissing $plugin -}}{{- end -}}
+{{- end -}}
+{{- if $oabMissing -}}
+{{- fail (printf "openarchiefbeheer.configuration.data -> external_registers must list every plugin; missing: %s. Add each as {enabled: false, services_identifiers: []} when not used (Open Archiefbeheer 2.1+ setup-configuration refuses the configuration without it)." (join ", " $oabMissing)) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
 {{- /* The openobject chart's own required check never fires on the shipped
      objecten.example.nl default, so an environment that keeps it runs with
      SITE_DOMAIN=objecten.example.nl. */ -}}
