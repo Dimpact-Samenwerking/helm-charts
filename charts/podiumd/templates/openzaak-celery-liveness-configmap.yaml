@@ -8,10 +8,8 @@ volume, so without the ConfigMap the worker Pod stays in ContainerCreating.
 A template, not openzaak.extraDeploy: an environment that sets its own
 extraDeploy list would replace it. Remove this file once the openzaak chart no
 longer references the ConfigMap.
-Only a boolean openzaak.enabled: false turns it off, as for the dependency.
 */ -}}
-{{- $openzaakEnabled := not (and (kindIs "bool" .Values.openzaak.enabled) (not .Values.openzaak.enabled)) }}
-{{- if and $openzaakEnabled .Values.openzaak.worker.livenessProbe.enabled }}
+{{- if and (include "podiumd.dependencyEnabled" .Values.openzaak) .Values.openzaak.worker.livenessProbe.enabled }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
