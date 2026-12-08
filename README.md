@@ -72,4 +72,4 @@ See [Snapshot Release Documentation](./.github/workflows/release-snapshot.README
 
 ## Further reading
 
-Components in the Podium D helm charts and subcharts should be compliant with the [Podium D hosting standards](https://github.com/Dimpact-Samenwerking/podiumd-hosting-standards).
+Components in the Podium D helm charts and subcharts should be compliant with the [Podium D Hosting Standards](https://github.com/Dimpact-Samenwerking/podiumd-hosting-standards).
