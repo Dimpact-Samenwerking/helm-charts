@@ -101,7 +101,7 @@ dependencies:
   - name: notifynl-omc-nodep
     alias: omc
     repository: "@worth-nl"
-    version: 0.18.2
+    version: 0.18.3
     condition: omc.enabled
   - name: redis-operator
     repository: "@opstree"
