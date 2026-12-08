@@ -6,7 +6,7 @@
      replicas (maxSurge 1, maxUnavailable 0) starts one new pod at a time.
      At pre-install the release's ConfigMap and Secret do not exist yet, so a hook Secret holds
      the sub-chart's rendered ConfigMap and Secret data. The Job copies the web container of the
-     sub-chart's own Deployment (security context, pull policy, node selector), without its volumes:
+     sub-chart's own Deployment (security context, pull policy, node selector, env, volumes).
      EXTRA_VERIFY_CERTS is emptied because the certificate files may come from this release,
      and migrate makes no outgoing calls. */ -}}
 {{- $cfg := .Values.maykinMigrateJobs }}
@@ -34,11 +34,74 @@
 {{- end }}
 {{- $pod := $web.spec.template.spec }}
 {{- $app := index $pod.containers 0 }}
+{{- /* The web container's own env and volumes come along (a settings module or CA bundle from
+     <app>.extraVolumes, <app>.extraEnvVars), made optional: what this release creates does not
+     exist yet at pre-install. PersistentVolumeClaims (media) and CSI volumes (Key Vault, needs
+     this release's SecretProviderClass) are left out; migrate needs neither. */ -}}
 {{- $envFrom := list (dict "secretRef" (dict "name" (printf "%s-migrate" $name))) }}
 {{- range $app.envFrom | default list }}
 {{- if not (or (eq (toString (.configMapRef | default dict).name) $name) (eq (toString (.secretRef | default dict).name) $name)) }}
-{{- $envFrom = append $envFrom . }}
+{{- $ref := deepCopy . }}
+{{- range $kind := list "configMapRef" "secretRef" }}{{- with index $ref $kind }}{{- $_ := set . "optional" true }}{{- end }}{{- end }}
+{{- $envFrom = append $envFrom $ref }}
 {{- end }}
+{{- end }}
+{{- $own := list "OTEL_SDK_DISABLED" "EXTRA_VERIFY_CERTS" "OTEL_SERVICE_NAME" }}
+{{- $env := list }}
+{{- range $app.env | default list }}
+{{- if not (has (toString .name) $own) }}
+{{- $e := deepCopy . }}
+{{- range $kind := list "configMapKeyRef" "secretKeyRef" }}{{- with index ($e.valueFrom | default dict) $kind }}{{- $_ := set . "optional" true }}{{- end }}{{- end }}
+{{- $env = append $env $e }}
+{{- end }}
+{{- end }}
+{{- /* ConfigMaps of this release that a Maykin web pod mounts (name: template). The Job mounts
+     a pre-install copy instead; add an entry when podiumd renders another one. */ -}}
+{{- $ownConfigMaps := dict "openarchiefbeheer-podiumd-settings" "openarchiefbeheer-settings.yaml" }}
+{{- $copies := list }}
+{{- $volumes := list (dict "name" "migrate-tmp" "emptyDir" (dict "sizeLimit" "64Mi")) }}
+{{- $kept := list }}
+{{- range $pod.volumes | default list }}
+{{- if not (or .persistentVolumeClaim .csi) }}
+{{- $vol := deepCopy . }}
+{{- with $vol.configMap }}
+{{- with get $ownConfigMaps (toString .name) }}
+{{- $copy := include (printf "%s/%s" $.Template.BasePath .) $ | fromYaml }}
+{{- $copies = append $copies $copy }}
+{{- end }}
+{{- if hasKey $ownConfigMaps (toString .name) }}{{- $_ := set . "name" (printf "%s-migrate" .name) }}{{- end }}
+{{- end }}
+{{- range $kind := list "configMap" "secret" }}{{- with index $vol $kind }}{{- $_ := set . "optional" true }}{{- end }}{{- end }}
+{{- $volumes = append $volumes $vol }}
+{{- $kept = append $kept .name }}
+{{- end }}
+{{- end }}
+{{- $mounts := list }}
+{{- $tmpMounted := false }}
+{{- range $app.volumeMounts | default list }}
+{{- if has .name $kept }}
+{{- $mounts = append $mounts . }}
+{{- if eq (toString .mountPath) "/tmp" }}{{- $tmpMounted = true }}{{- end }}
+{{- end }}
+{{- end }}
+{{- if not $tmpMounted }}
+{{- $mounts = append $mounts (dict "name" "migrate-tmp" "mountPath" "/tmp") }}
+{{- end }}
+{{- range $copies }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .metadata.name }}-migrate
+  labels:
+    {{- include "podiumd.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $alias }}
+  annotations:
+    "helm.sh/hook": pre-install
+    "helm.sh/hook-weight": "-10"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded,hook-failed
+data:
+  {{- toYaml .data | nindent 2 }}
 {{- end }}
 ---
 apiVersion: v1
@@ -111,14 +174,14 @@ spec:
             - name: EXTRA_VERIFY_CERTS
               value: ""
             {{- include "podiumd.otelServiceNameEnv" (printf "%s-migrate" $name) | nindent 12 }}
+            {{- with $env }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           command: ["/app/src/manage.py", "migrate"]
           volumeMounts:
-            - name: tmp
-              mountPath: /tmp
+            {{- toYaml $mounts | nindent 12 }}
       volumes:
-        - name: tmp
-          emptyDir:
-            sizeLimit: 64Mi
+        {{- toYaml $volumes | nindent 8 }}
 {{- end }}
 {{- end }}
 {{- end }}
