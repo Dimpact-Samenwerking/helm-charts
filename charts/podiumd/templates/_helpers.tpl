@@ -1454,6 +1454,18 @@ objecten openarchiefbeheer openformulieren openinwoner openklant opennotificatie
 {{- end -}}
 
 {{/*
+podiumd-chart-65: a Maykin app's manage.py warns "No OTEL_SERVICE_NAME environment variable set"
+at every start when the variable is unset, also with OTEL_SDK_DISABLED. The web, worker and beat
+start scripts set it; a Job that runs manage.py directly gets it from here, named after the Job.
+
+Usage: {{ include "podiumd.otelServiceNameEnv" "openzaak-config" | nindent 8 }}
+*/}}
+{{- define "podiumd.otelServiceNameEnv" -}}
+- name: OTEL_SERVICE_NAME
+  value: {{ . | quote }}
+{{- end -}}
+
+{{/*
 The setup_configuration Job of one Maykin app, from the sub-chart's own
 templates/job-config.yaml rendered with its own context, as YAML; empty when
 the app or its configuration is off.
@@ -1461,8 +1473,9 @@ the app or its configuration is off.
 With <app>.configuration.job.enabled false (podiumd's default) it is a plain
 Job: no hook annotations, named <name>-<revision> so every deploy runs it again
 (a Job's pod template cannot change), and ttlSecondsAfterFinished so a Job of a
-failed revision, which no later upgrade prunes, does not stay behind. With
-job.enabled true the sub-chart renders its own hook Job, as before this change;
+failed revision, which no later upgrade prunes, does not stay behind. Each
+container gets OTEL_SERVICE_NAME <name> (podiumd.otelServiceNameEnv) unless the
+app's extraEnvVars sets it. With job.enabled true the sub-chart renders its own hook Job, as before this change;
 the YAML returned is then that hook Job (its name is what callers need).
 
 Usage: {{ include "podiumd.maykinConfigJob" (dict "root" $ "alias" "openzaak") }}
@@ -1476,6 +1489,7 @@ Usage: {{ include "podiumd.maykinConfigJob" (dict "root" $ "alias" "openzaak") }
 {{- $job := include (printf "%s/job-config.yaml" $sub.Template.BasePath) $ctx | fromYaml -}}
 {{- if $job.metadata -}}
 {{- if $plain -}}
+{{- $base := $job.metadata.name -}}
 {{- $_ := set $job.metadata "name" (printf "%s-%d" $job.metadata.name .root.Release.Revision) -}}
 {{- $annotations := omit ($job.metadata.annotations | default dict) "helm.sh/hook" "helm.sh/hook-delete-policy" "helm.sh/hook-weight" -}}
 {{- if $annotations -}}
@@ -1484,6 +1498,14 @@ Usage: {{ include "podiumd.maykinConfigJob" (dict "root" $ "alias" "openzaak") }
 {{- $_ := unset $job.metadata "annotations" -}}
 {{- end -}}
 {{- $_ := set $job.spec "ttlSecondsAfterFinished" (.root.Values.maykinConfigJobs.ttlSecondsAfterFinished | int) -}}
+{{- range $c := $job.spec.template.spec.containers -}}
+{{- $env := $c.env | default list -}}
+{{- $own := false -}}
+{{- range $env -}}{{- if eq (toString .name) "OTEL_SERVICE_NAME" -}}{{- $own = true -}}{{- end -}}{{- end -}}
+{{- if not $own -}}
+{{- $_ := set $c "env" (concat $env (include "podiumd.otelServiceNameEnv" $base | fromYamlArray)) -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 {{- toYaml (dict "plain" $plain "job" $job) -}}
 {{- end -}}
