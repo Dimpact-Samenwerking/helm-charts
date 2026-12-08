@@ -14,8 +14,7 @@ excludeAgent: "cloud-agent"
   change without a new digest, and a tag without a digest. Exceptions:
   `keycloak.image`, `keycloak-operator.operator.image` and
   `keycloak-operator.operator.config.keycloakImage` carry the digest in a
-  sibling `sha:` field, `eck-operator.image` in `digest:`, and `omc.image`
-  has the tag only.
+  sibling `sha:` field, `eck-operator.image` and `omc.image` in `digest:`.
 - A new or changed image tag has an entry with the same tag and digest in
   `charts/podiumd/docs/images/images-<version>.yaml` of the release.
 

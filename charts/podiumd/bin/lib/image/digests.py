@@ -220,13 +220,6 @@ def _reference_comment(lines: list[str], tag_line_index: int, tag_indent: int) -
     return _reference_comment_above(lines, tag_line_index)
 
 
-def registry_digest_pin(repository: str, tag: str) -> str | None:
-    """ "<tag>@<digest>" of repository:tag from the registry; None when the tag is missing or unreachable."""
-    host, repo_path = parse_repo(repository)
-    digest, _error = tag_digest_lookup(lambda: registry_tag_exists(host, repo_path, tag))
-    return pin_text(tag, digest) if digest else None
-
-
 def pin_text(version: str, digest: str | None) -> str:
     """A pin as values.yaml writes it: "<version>@<digest>", or the version alone without a digest."""
     return f"{version}@{digest}" if digest else version
