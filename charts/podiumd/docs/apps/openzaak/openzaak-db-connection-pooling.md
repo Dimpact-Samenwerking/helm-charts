@@ -29,14 +29,14 @@ Add the following to `openzaak.settings` in `values.yaml` (or an environment ove
 openzaak:
   settings:
     uwsgi:
-      processes: "2"       # 2 uWSGI worker processes per pod
-      threads: "4"         # 4 threads per process (8 concurrent threads per pod)
+      processes: "3"       # 3 uWSGI worker processes per pod (the podiumd default since 4.11.0)
+      threads: "4"         # 4 threads per process (12 concurrent threads per pod)
       maxRequests: "1000"  # recycle worker process after 1000 requests — primary guard against memory bloat
     database:
       dbPool:
         enabled: true
         dbPoolMinSize: 4          # min connections per process; min=max → fixed pool
-        dbPoolMaxSize: 4          # fixed pool: 2 processes × 4 conns = 8 conns per pod
+        dbPoolMaxSize: 4          # fixed pool: 3 processes × 4 conns = 12 conns per pod
         dbPoolMaxLifetime: 1800   # rotate connections after 30 min (default: 3600)
         dbPoolMaxIdle: 300        # close idle surplus connections after 5 min (default: 600)
         dbPoolTimeout: 30         # max wait for a free connection before error (default: 30)
@@ -53,7 +53,7 @@ openzaak:
 
 | Setting | Value | Reason |
 |---------|-------|--------|
-| `processes` | 2 | 2 processes × 2 replicas = 4 total processes; well-suited to 250m CPU request |
+| `processes` | 3 | 3 processes × 2 replicas = 6 total processes; the podiumd default since 4.11.0, with 1 CPU requested per pod |
 | `threads` | 4 | 4 threads per process; higher than pool size so threads share the pool efficiently |
 | `maxRequests` | 1000 | Recycles the worker process after 1000 requests, releasing any accumulated memory from Django request cycles, large ZTC/ZRC payloads, and GC-unreachable references |
 
@@ -67,8 +67,8 @@ DB_POOL_MIN_SIZE (4) = DB_POOL_MAX_SIZE (4) < UWSGI_THREADS (4)
 
 Each process holds exactly 4 connections. With `min = max`, the pool never grows or shrinks, giving predictable and stable connection counts:
 
-- Per pod: 2 processes × 4 connections = **8 connections**
-- Across 2 replicas: **16 connections total**
+- Per pod: 3 processes × 4 connections = **12 connections**
+- Across 2 replicas: **24 connections total**, plus 12 for the surge pod during a rollout
 
 This is well within the default Azure Database for PostgreSQL connection limits.
 
@@ -89,11 +89,11 @@ Reduced from the default 600s to 300s. Since `min = max`, the pool is fixed and 
 
 | | Current | Proposed |
 |--|---------|----------|
-| Connection model | 1 connection per thread, per pod (up to 16 total) | Pool per process; fixed 4 conns per process (8 per pod, 16 total) |
+| Connection model | 1 connection per thread, per pod (up to 24 total) | Pool per process; fixed 4 conns per process (12 per pod, 24 total) |
 | `DB_CONN_MAX_AGE` | 60s (active) | ignored when pooling is enabled |
 | Connection lifetime | up to 60s per request cycle | 30 min hard rotation via `maxLifetime` |
 | Worker recycling | none | every 1000 requests via `maxRequests` |
-| Max total DB connections | 16 (2 replicas × 2 processes × 4 threads) | 16 (2 replicas × 2 processes × 4 pool conns) |
+| Max total DB connections | 24 (2 replicas × 3 processes × 4 threads) | 24 (2 replicas × 3 processes × 4 pool conns) |
 
 The total connection count is the same, but the pool gives more control over lifetime and rotation.
 
@@ -103,7 +103,7 @@ The total connection count is the same, but the pool gives more control over lif
 
 ### uWSGI settings (safe to apply now)
 
-- [ ] Verify `processes` and `threads` align with the pod's CPU request (250m supports 2 processes comfortably)
+- [ ] Verify `processes` and `threads` align with the pod's CPU request (1 CPU per pod for the default 3 processes)
 - [ ] Apply to acceptance environment and monitor pod memory over time with `maxRequests` recycling
 
 ### DB connection pooling (apply only when no longer experimental)
