@@ -256,7 +256,7 @@ DEFAULT_DIGEST_PINNING_EXCEPTIONS = {
     ("keycloak-operator", "operator", "config", "keycloakImage"): {"sibling_field": "sha", "writable": True},
     ("keycloak", "image"): {"sibling_field": "sha", "writable": True},
     ("eck-operator", "image"): {"sibling_field": "digest", "writable": True},
-    ("omc", "image"): {"sibling_field": None, "writable": False},
+    ("omc", "image"): {"sibling_field": "digest", "writable": True},
 }
 
 
@@ -321,15 +321,8 @@ def test_settings_are_reread_after_the_file_changes(libsettings: ModuleType, tmp
     assert libsettings.repo_access_cache_ttl_minutes(tmp_path) == 120
 
 
-def test_is_tag_only_pin_only_for_an_entry_without_sibling_field_or_writable(libsettings: ModuleType):
-    assert libsettings.is_tag_only_pin({"sibling_field": None, "writable": False})
-    assert not libsettings.is_tag_only_pin({"sibling_field": None, "writable": True})
-    assert not libsettings.is_tag_only_pin({"sibling_field": "sha", "writable": False})
-    assert not libsettings.is_tag_only_pin({"sibling_field": "sha", "writable": True})
-
-
-def test_pin_exception_paths_splits_writable_sibling_and_tag_only_entries(libsettings: ModuleType, tmp_path: Path):
-    """A writable entry without sibling_field is in neither set: it takes the ordinary tag-update route."""
+def test_split_pin_paths_has_only_writable_entries_with_a_sibling_field(libsettings: ModuleType, tmp_path: Path):
+    """A writable entry without sibling_field, or one that is not writable, takes the ordinary tag-update route."""
     write_settings(
         tmp_path,
         {
@@ -337,11 +330,9 @@ def test_pin_exception_paths_splits_writable_sibling_and_tag_only_entries(libset
                 "exceptions": {
                     "keycloak.image": {"sibling_field": "sha", "writable": True},
                     "zac.image": {"writable": True},
-                    "omc.image": {},
+                    "omc.image": {"sibling_field": "digest"},
                 },
             },
         },
     )
-    exceptions = libsettings.pin_exception_paths(tmp_path)
-    assert exceptions.split == {("keycloak", "image"): "sha"}
-    assert exceptions.tag_only == frozenset((("omc", "image"),))
+    assert libsettings.split_pin_paths(tmp_path) == {("keycloak", "image"): "sha"}
