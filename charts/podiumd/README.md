@@ -619,9 +619,9 @@ PodiumD Helm chart
 | maykinMigrateJobs.backoffLimit | int | `10` | Retries while the database is not reachable yet. |
 | maykinMigrateJobs.enabled | bool | `true` | podiumd-chart-66: on a fresh install, migrate a Maykin app's empty database once, in a pre-install hook, when its web Deployment has more than one replica (or autoscaling). Without it every web pod migrates at start and all but one restart on "already exists". |
 | maykinMigrateJobs.resources.limits.cpu | string | `"1"` |  |
-| maykinMigrateJobs.resources.limits.memory | string | `"1536Mi"` |  |
+| maykinMigrateJobs.resources.limits.memory | string | `"768Mi"` |  |
 | maykinMigrateJobs.resources.requests.cpu | string | `"100m"` |  |
-| maykinMigrateJobs.resources.requests.memory | string | `"512Mi"` |  |
+| maykinMigrateJobs.resources.requests.memory | string | `"384Mi"` |  |
 | maykinMigrateJobs.ttlSecondsAfterFinished | int | `3600` | Seconds the finished hook Job stays, for its log. |
 | mi.enabled | bool | `false` |  |
 | mi.image.registry | string | `"mcr.microsoft.com"` |  |

@@ -177,7 +177,17 @@ spec:
             {{- with $env }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
-          command: ["/app/src/manage.py", "migrate"]
+          # As the image's /start.sh: wait for the database (pg_isready, like its wait_for_db.sh),
+          # so an unreachable database at pre-install waits instead of restarting the pod.
+          command:
+            - /bin/sh
+            - -c
+            - |
+              export PGHOST="${DB_HOST:-db}" PGPORT="${DB_PORT:-5432}"
+              if command -v pg_isready >/dev/null; then
+                until pg_isready -q; do echo "Waiting for the database..."; sleep 2; done
+              fi
+              exec /app/src/manage.py migrate
           volumeMounts:
             {{- toYaml $mounts | nindent 12 }}
       volumes:
