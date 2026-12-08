@@ -1,0 +1,125 @@
+{{- /* podiumd-chart-66: a Maykin app's web container runs `manage.py migrate` in its /start.sh, and
+     the sub-charts have no value to run it elsewhere. On a fresh install with more than one web
+     replica, all pods migrate the empty database at once and all but one restart on "already
+     exists". This pre-install hook migrates once before the Deployments exist; the pods' own
+     migrate then finds nothing to do. Upgrades need no hook: the default rolling update of two
+     replicas (maxSurge 1, maxUnavailable 0) starts one new pod at a time.
+     At pre-install the release's ConfigMap and Secret do not exist yet, so a hook Secret holds
+     the sub-chart's rendered ConfigMap and Secret data. The Job copies the web container of the
+     sub-chart's own Deployment (security context, pull policy, node selector), without its volumes:
+     EXTRA_VERIFY_CERTS is emptied because the certificate files may come from this release,
+     and migrate makes no outgoing calls. */ -}}
+{{- $cfg := .Values.maykinMigrateJobs }}
+{{- if $cfg.enabled }}
+{{- range $alias := splitList " " (include "podiumd.maykinConfigJobApps" .) }}
+{{- $sub := index $.Subcharts $alias }}
+{{- if $sub }}
+{{- $v := $sub.Values }}
+{{- if or (gt (int $v.replicaCount) 1) ($v.autoscaling | default dict).enabled }}
+{{- $cm := include (printf "%s/configmap.yaml" $sub.Template.BasePath) $sub | fromYaml }}
+{{- $name := $cm.metadata.name }}
+{{- $data := deepCopy ($cm.data | default dict) }}
+{{- if not $v.existingSecret }}
+{{- $secret := include (printf "%s/secret.yaml" $sub.Template.BasePath) $sub | fromYaml }}
+{{- range $k, $val := $secret.data | default dict }}{{- $_ := set $data $k (b64dec $val) }}{{- end }}
+{{- range $k, $val := $secret.stringData | default dict }}{{- $_ := set $data $k (toString $val) }}{{- end }}
+{{- end }}
+{{- $web := dict }}
+{{- range $doc := regexSplit "(?m)^---\\s*$" (include (printf "%s/deployment.yaml" $sub.Template.BasePath) $sub) -1 }}
+{{- $d := fromYaml $doc }}
+{{- if and (eq (toString $d.kind) "Deployment") (eq (toString ($d.metadata | default dict).name) $name) }}{{- $web = $d }}{{- end }}
+{{- end }}
+{{- if not $web.spec }}
+{{- fail (printf "podiumd-chart-66: no web Deployment %q in the %s sub-chart; set maykinMigrateJobs.enabled: false or update templates/maykin-migrate-jobs.yaml" $name $alias) }}
+{{- end }}
+{{- $pod := $web.spec.template.spec }}
+{{- $app := index $pod.containers 0 }}
+{{- $envFrom := list (dict "secretRef" (dict "name" (printf "%s-migrate" $name))) }}
+{{- range $app.envFrom | default list }}
+{{- if not (or (eq (toString (.configMapRef | default dict).name) $name) (eq (toString (.secretRef | default dict).name) $name)) }}
+{{- $envFrom = append $envFrom . }}
+{{- end }}
+{{- end }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}-migrate
+  labels:
+    {{- include "podiumd.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $alias }}
+  annotations:
+    "helm.sh/hook": pre-install
+    "helm.sh/hook-weight": "-10"
+    # Helm deletes it once every pre-install hook has finished, or failed.
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded,hook-failed
+type: Opaque
+stringData:
+  {{- toYaml $data | nindent 2 }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}-migrate
+  labels:
+    {{- include "podiumd.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $alias }}
+  annotations:
+    "helm.sh/hook": pre-install
+    "helm.sh/hook-weight": "-9"
+    # No hook-succeeded: the log stays until ttlSecondsAfterFinished.
+    "helm.sh/hook-delete-policy": before-hook-creation
+spec:
+  backoffLimit: {{ $cfg.backoffLimit }}
+  activeDeadlineSeconds: {{ $cfg.activeDeadlineSeconds }}
+  ttlSecondsAfterFinished: {{ $cfg.ttlSecondsAfterFinished }}
+  template:
+    metadata:
+      labels:
+        {{- include "podiumd.selectorLabels" $ | nindent 8 }}
+        app.kubernetes.io/component: {{ $alias }}-migrate
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      {{- range $k := list "securityContext" "imagePullSecrets" "tolerations" }}
+      {{- with index $pod $k }}
+      {{ $k }}:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- end }}
+      {{- with $pod.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: migrate
+          image: {{ include "podiumd.image" $v.image | quote }}
+          {{- with $app.imagePullPolicy }}
+          imagePullPolicy: {{ . }}
+          {{- end }}
+          {{- with $app.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          resources:
+            {{- toYaml $cfg.resources | nindent 12 }}
+          envFrom:
+            {{- toYaml $envFrom | nindent 12 }}
+          env:
+            - name: OTEL_SDK_DISABLED
+              value: "True"
+            - name: EXTRA_VERIFY_CERTS
+              value: ""
+            {{- include "podiumd.otelServiceNameEnv" (printf "%s-migrate" $name) | nindent 12 }}
+          command: ["/app/src/manage.py", "migrate"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

@@ -615,6 +615,14 @@ PodiumD Helm chart
 | maykinConfigJobs | object | `{"ttlSecondsAfterFinished":3600,"wait":{"image":{"repository":"docker.io/alpine/k8s","tag":"1.37.2@sha256:7a82aeefea3d554a43a8676b137f2b88bae6c1fe11c13862b191b3a086cc28c0"},"nodeSelector":{},"resources":{"limits":{"cpu":"100m","memory":"64Mi"},"requests":{"cpu":"10m","memory":"32Mi"}},"restartLimit":2}}` | podiumd-chart-50 (interim): podiumd runs the Maykin apps' setup_configuration Jobs as plain Jobs that start together, and this post-install/post-upgrade hook waits for all of them; it fails the deploy when one of them fails. |
 | maykinConfigJobs.ttlSecondsAfterFinished | int | `3600` | Seconds a finished configuration Job stays. A Job of a failed revision is never pruned by Helm, so the TTL removes it. |
 | maykinConfigJobs.wait.restartLimit | int | `2` | Restarts of a configuration Job, after Keycloak, the podiumd realm and the app's own rollout are ready, before the wait hook fails the deploy. |
+| maykinMigrateJobs.activeDeadlineSeconds | int | `1200` | Seconds before the hook Job fails, the first migration of an empty database included. |
+| maykinMigrateJobs.backoffLimit | int | `10` | Retries while the database is not reachable yet. |
+| maykinMigrateJobs.enabled | bool | `true` | podiumd-chart-66: on a fresh install, migrate a Maykin app's empty database once, in a pre-install hook, when its web Deployment has more than one replica (or autoscaling). Without it every web pod migrates at start and all but one restart on "already exists". |
+| maykinMigrateJobs.resources.limits.cpu | string | `"1"` |  |
+| maykinMigrateJobs.resources.limits.memory | string | `"1536Mi"` |  |
+| maykinMigrateJobs.resources.requests.cpu | string | `"100m"` |  |
+| maykinMigrateJobs.resources.requests.memory | string | `"512Mi"` |  |
+| maykinMigrateJobs.ttlSecondsAfterFinished | int | `3600` | Seconds the finished hook Job stays, for its log. |
 | mi.enabled | bool | `false` |  |
 | mi.image.registry | string | `"mcr.microsoft.com"` |  |
 | mi.image.repository | string | `"azure-cli"` |  |
