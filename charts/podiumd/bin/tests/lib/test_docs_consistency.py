@@ -20,6 +20,7 @@ def _source_app_mismatches(libdocsconsistency: ModuleType, app_source: str | Non
         "kind": "dependency",
         "dep": {"name": "mi", "version": "1.0.0"},
         "sidecar_path": None,
+        "image_path": ("mi", "image"),
         "values_key": "mi",
         "top_level_key": "mi",
         "target_chart": "1.0.0",

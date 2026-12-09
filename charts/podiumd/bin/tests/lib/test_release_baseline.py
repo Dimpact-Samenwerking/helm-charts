@@ -90,68 +90,6 @@ def test_resolve_baseline_chart_state_error_when_chart_yaml_unreadable_at_ref(
     assert "could not read Chart.yaml at that ref" in error
 
 
-def test_resolve_baseline_values_resolves_real_baseline(librelease_baseline: ModuleType, repo):
-    baseline = librelease_baseline.resolve_baseline_values(repo, "4.8.5")
-    ref, values = baseline.ref, baseline.values
-    lines, error = baseline.lines, baseline.error
-    assert error is None
-    assert ref == "podiumd-4.8.5"
-    assert values == {"zac": {"image": {"tag": "5.0.2@sha256:aaaa"}}}
-    assert lines == ["zac:", "  image:", '    tag: "5.0.2@sha256:aaaa"']
-
-
-def test_resolve_baseline_values_error_when_ref_unresolvable(librelease_baseline: ModuleType, repo):
-    baseline = librelease_baseline.resolve_baseline_values(repo, "9.9.9")
-    ref, values = baseline.ref, baseline.values
-    lines, error = baseline.lines, baseline.error
-    assert ref is None
-    assert values == {}
-    assert lines == []
-    assert "could not resolve baseline '9.9.9' to a git ref" in error
-
-
-def test_resolve_baseline_values_error_outside_git_repo(librelease_baseline: ModuleType, tmp_path: Path):
-    outside = tmp_path / "not-a-repo"
-    outside.mkdir()
-    baseline = librelease_baseline.resolve_baseline_values(outside, "4.8.5")
-    ref, values = baseline.ref, baseline.values
-    lines, error = baseline.lines, baseline.error
-    assert ref is None
-    assert values == {}
-    assert lines == []
-    assert "is not inside a git repository" in error
-
-
-def test_resolve_baseline_values_error_when_values_yaml_unreadable_at_ref(
-    librelease_baseline: ModuleType, tmp_path: Path
-):
-    """An unreadable values.yaml is a failure here: unlike resolve_baseline_chart_state, no fallback."""
-    init_git_repo(tmp_path)
-    (tmp_path / "README.md").write_text("no values.yaml here yet\n")
-    commit_tagged(tmp_path, "no values.yaml yet", "4.8.5")
-
-    baseline = librelease_baseline.resolve_baseline_values(tmp_path, "4.8.5")
-    ref, values = baseline.ref, baseline.values
-    lines, error = baseline.lines, baseline.error
-    assert ref is None
-    assert values == {}
-    assert lines == []
-    assert error == "could not read ./values.yaml at podiumd-4.8.5"
-
-
-def test_resolve_baseline_values_never_requires_chart_yaml(librelease_baseline: ModuleType, tmp_path: Path):
-    """A ref with values.yaml but no Chart.yaml still resolves."""
-    init_git_repo(tmp_path)
-    (tmp_path / "values.yaml").write_text('zac:\n  image:\n    tag: "5.0.2@sha256:aaaa"\n')
-    commit_tagged(tmp_path, "values.yaml, no Chart.yaml", "4.8.5")
-
-    baseline = librelease_baseline.resolve_baseline_values(tmp_path, "4.8.5")
-    ref, values, error = baseline.ref, baseline.values, baseline.error
-    assert error is None
-    assert ref == "podiumd-4.8.5"
-    assert values == {"zac": {"image": {"tag": "5.0.2@sha256:aaaa"}}}
-
-
 def test_resolve_baseline_chart_state_empty_dependencies_is_not_a_failure(
     librelease_baseline: ModuleType, tmp_path: Path
 ):

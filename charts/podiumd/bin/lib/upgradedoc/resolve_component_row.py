@@ -16,20 +16,21 @@ from lib.chart.chart_yaml import ChartDependency
 from lib.chart.historical_baselines import BaselineLookup
 from lib.chart.historical_baselines import historical_path_app_version
 from lib.chart.historical_baselines import sidecar_baseline_version
-from lib.chart.pull_and_subchart_resolution import global_image_paths
+from lib.chart.pull_and_subchart_resolution import DigestChange
+from lib.chart.pull_and_subchart_resolution import path_digest_change
 from lib.chart.registered_paths import component_chart_versions
 from lib.chart.registered_paths import is_primary_rel_path
 from lib.chart.registered_paths import native_components
 from lib.chart.registered_paths import pin_paths_for
-from lib.chart.repo_and_path_resolution import paths_by_repository
 from lib.chart.values_tree_primitives import ValuesPath
 from lib.chart.values_tree_primitives import dep_for_values_key
-from lib.chart.values_tree_primitives import field_text
 from lib.chart.values_tree_primitives import text_at
 from lib.chart.values_tree_primitives import values_key_of
+from lib.chart.values_tree_primitives import version_of
 from lib.upgradedoc.app_version_and_image_paths import actual_app_version
-from lib.upgradedoc.app_version_and_image_paths import find_image_tag_paths
+from lib.upgradedoc.app_version_and_image_paths import pinned_app_path
 from lib.upgradedoc.chart_image_index import ChartImageIndex
+from lib.upgradedoc.chart_image_index import StateImageIndexes
 from lib.upgradedoc.string_and_parsing_basics import match_component
 from lib.upgradedoc.string_and_parsing_basics import normalize_version
 from lib.yaml_types import YamlMapping
@@ -47,6 +48,8 @@ class ResolvedRow(TypedDict):
     kind: Literal["sidecar", "dependency", "native"]
     dep: ChartDependency | None
     sidecar_path: tuple[str, ...] | None
+    # The pin the target app version is read from; None when it comes from the chart's appVersion.
+    image_path: tuple[str, ...] | None
     values_key: str
     top_level_key: str
     target_chart: str | None
@@ -69,9 +72,14 @@ class ResolutionContext:
     upgrade_docs_baseline: str | None = None
 
     @cached_property
+    def image_indexes(self) -> StateImageIndexes:
+        """The target's and the baseline values' ChartImageIndex, built once per context: their maps are costly."""
+        return StateImageIndexes.build(self.chart_dir, self.target.deps, self.target.values, self.baseline.values)
+
+    @property
     def target_index(self) -> ChartImageIndex:
-        """The target's ChartImageIndex, built once per context: its maps are costly to build."""
-        return ChartImageIndex(self.chart_dir, self.target.deps, self.target.values)
+        """image_indexes.target."""
+        return self.image_indexes.target
 
 
 def strip_chart_clause(heading: str):
@@ -95,13 +103,13 @@ def heading_has_app_version(heading: str):
     )
 
 
-def sidecar_tag(values: YamlMapping, sidecar_path: ValuesPath):
-    """The tag pinned at a sidecar's values-tree path (which ends in the real image key).
+def sidecar_tag(index: ChartImageIndex, sidecar_path: ValuesPath):
+    """The version pinned at a sidecar's values-tree path (which ends in the real image key), in `index`.
 
     Not actual_app_version: its fallback appends ".image.tag", which picks the wrong image
     when the key isn't "image" (keycloak-operator's job pins both "image" and "initImage")."""
-    tag = field_text(values, sidecar_path, "tag")
-    return tag.split("@", 1)[0] if isinstance(tag, str) and tag else None
+    tag = index.paths.get(sidecar_path)
+    return version_of(tag) if tag else None
 
 
 @dataclass
@@ -134,52 +142,50 @@ def _match_row(
     return RowMatch(None, component, None)
 
 
-def _target_result(chart_dir: Path | None, values: YamlMapping, match: RowMatch) -> ResolvedRow:
+def _target_result(resolution: ResolutionContext, match: RowMatch) -> ResolvedRow:
     """resolve_component_row's result with target fields resolved and baseline fields None."""
+    chart_dir, values, index = resolution.chart_dir, resolution.target.values, resolution.target_index
     if match.sidecar_path is not None:
-        return {
-            "kind": "sidecar",
-            "dep": match.dep,
-            "sidecar_path": match.sidecar_path,
-            "values_key": ".".join(match.sidecar_path),
-            "top_level_key": match.sidecar_path[0],
-            "target_chart": None,
-            "target_app": sidecar_tag(values, match.sidecar_path),
-            "baseline_resolved": None,
-            "baseline_chart": None,
-            "baseline_app": None,
-        }
+        row = _empty_row(match, "sidecar", ".".join(match.sidecar_path))
+        row["top_level_key"] = match.sidecar_path[0]
+        row["image_path"] = match.sidecar_path
+        row["target_app"] = sidecar_tag(index, match.sidecar_path)
+        return row
     if match.dep is not None:
         values_key = values_key_of(match.dep)
-        return {
-            "kind": "dependency",
-            "dep": match.dep,
-            "sidecar_path": match.sidecar_path,
-            "values_key": values_key,
-            "top_level_key": values_key,
-            "target_chart": str(match.dep["version"]),
-            "target_app": actual_app_version(values, values_key, match.dep["name"], chart_dir=chart_dir, dep=match.dep),
-            "baseline_resolved": None,
-            "baseline_chart": None,
-            "baseline_app": None,
-        }
+        row = _empty_row(match, "dependency", values_key)
+        row["image_path"] = pinned_app_path(values, values_key, match.dep["name"], chart_dir)
+        row["target_chart"] = str(match.dep["version"])
+        row["target_app"] = actual_app_version(
+            values, values_key, match.dep["name"], chart_dir=chart_dir, dep=match.dep
+        )
+        return row
     # Native component: no chart version; its own top-level key is also its image key.
     native_key = match.native_key
     if native_key is None:
         msg = "an unmatched row has no target result"
         raise ValueError(msg)
+    row = _empty_row(match, "native", native_key)
+    if match.native_image is None:
+        row["image_path"] = pinned_app_path(values, native_key, native_key, chart_dir)
+        row["target_app"] = actual_app_version(values, native_key, native_key, chart_dir)
+    else:
+        row["image_path"] = match.native_image
+        row["target_app"] = sidecar_tag(index, match.native_image)
+    return row
+
+
+def _empty_row(match: RowMatch, kind: Literal["sidecar", "dependency", "native"], values_key: str) -> ResolvedRow:
+    """A ResolvedRow of `kind` for `match` with only its keys set."""
     return {
-        "kind": "native",
+        "kind": kind,
         "dep": match.dep,
         "sidecar_path": match.sidecar_path,
-        "values_key": native_key,
-        "top_level_key": native_key,
+        "image_path": None,
+        "values_key": values_key,
+        "top_level_key": values_key,
         "target_chart": None,
-        "target_app": (
-            actual_app_version(values, native_key, native_key, chart_dir)
-            if match.native_image is None
-            else sidecar_tag(values, match.native_image)
-        ),
+        "target_app": None,
         "baseline_resolved": None,
         "baseline_chart": None,
         "baseline_app": None,
@@ -189,14 +195,9 @@ def _target_result(chart_dir: Path | None, values: YamlMapping, match: RowMatch)
 def _sidecar_baseline_app(resolution: ResolutionContext, sidecar_path: tuple[str, ...]) -> str | None:
     """A sidecar's baseline app version (sidecar_baseline_version)."""
     chart_dir, deps, values = resolution.chart_dir, resolution.target.deps, resolution.target.values
-    baseline_values = resolution.baseline.values
-    baseline_paths = dict(find_image_tag_paths(baseline_values)) if baseline_values else {}
-    baseline_paths.update(global_image_paths(baseline_values) if baseline_values else [])
-    baseline_repo_groups = (
-        paths_by_repository(chart_dir, deps, baseline_values, baseline_paths.keys()) if baseline_values else {}
-    )
+    baseline = resolution.image_indexes.baseline_values
     return sidecar_baseline_version(
-        BaselineLookup(chart_dir, deps, values, baseline_values, baseline_paths, baseline_repo_groups),
+        BaselineLookup(chart_dir, deps, values, resolution.baseline.values, baseline.paths, baseline.repo_groups),
         sidecar_path,
         resolution.upgrade_docs_baseline,
     )
@@ -311,8 +312,7 @@ def _add_native_baseline_result(
 
 def _native_image_baseline(resolution: ResolutionContext, native_image: ValuesPath) -> str | None:
     """A native primary image's baseline tag: its own pin, else its native version pin."""
-    baseline_values = resolution.baseline.values or {}
-    return sidecar_tag(baseline_values, native_image) or native_image_baseline_app(
+    return sidecar_tag(resolution.image_indexes.baseline_values, native_image) or native_image_baseline_app(
         resolution.chart_dir, resolution.baseline.deps or [], resolution.baseline.values, native_image
     )
 
@@ -350,15 +350,8 @@ def resolve_component_row(
     if match.sidecar_path is None and match.dep is None and match.native_key is None:
         return {"kind": "unmatched"}
 
-    result = _target_result(resolution.chart_dir, resolution.target.values, match)
-
+    result = _target_result(resolution, match)
     if resolution.baseline.deps is not None:
-        resolution = ResolutionContext(
-            resolution.chart_dir,
-            resolution.target,
-            BaselineState(resolution.baseline.deps, resolution.baseline.values or {}),
-            resolution.upgrade_docs_baseline,
-        )
         _add_baseline_result(resolution, match, result)
 
     return result
@@ -373,6 +366,12 @@ def is_resolved_row_unchanged(resolved: ResolvedRow) -> bool:
     return normalize_version(resolved["target_app"]) == normalize_version(resolved["baseline_app"]) and (
         normalize_version(resolved["target_chart"]) == normalize_version(resolved["baseline_chart"])
     )
+
+
+def row_digest_change(resolved: ResolvedRow, resolution: ResolutionContext) -> DigestChange | None:
+    """path_digest_change of the row's own image path (ResolvedRow.image_path); None without one."""
+    path = resolved["image_path"]
+    return None if path is None else path_digest_change(resolution.image_indexes.pin_sides, path)
 
 
 class OwnVersionChange(NamedTuple):
