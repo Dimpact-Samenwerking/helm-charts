@@ -6,6 +6,7 @@ from collections.abc import Iterable
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from lib.chart.pull_and_subchart_resolution import DigestChange
 from lib.component_docs.changes_section import VersionChange
 from lib.component_docs.images_manifest_changes_header import changes_item_spans
 from lib.component_docs.images_manifest_changes_header import find_changes_header
@@ -17,6 +18,7 @@ from lib.upgradedoc.resolve_component_row import ResolvedRow
 from lib.upgradedoc.resolve_component_row import UnmatchedRow
 from lib.upgradedoc.resolve_component_row import is_resolved_row_unchanged
 from lib.upgradedoc.resolve_component_row import resolve_component_row
+from lib.upgradedoc.resolve_component_row import row_digest_change
 from lib.upgradedoc.string_and_parsing_basics import match_located_line
 from lib.upgradedoc.string_and_parsing_basics import normalize_version
 from lib.upgradedoc.version_cells import image_manifest_version_text
@@ -68,7 +70,7 @@ def expected_changes_items(
     expected: dict[str, ExpectedChangesItem] = {}
     for name in names:
         item = _expected_item_for_name(
-            name, resolve_component_row(name, canonical_names, resolution), has_row=name in rows
+            name, resolve_component_row(name, canonical_names, resolution), resolution, has_row=name in rows
         )
         if item is not None:
             expected[name] = item
@@ -83,18 +85,21 @@ def _is_fully_resolved(resolved: ResolvedRow) -> bool:
 
 
 def _expected_item_for_name(
-    name: str, resolved: UnmatchedRow | ResolvedRow, *, has_row: bool
+    name: str, resolved: UnmatchedRow | ResolvedRow, resolution: ResolutionContext, *, has_row: bool
 ) -> ExpectedChangesItem | None:
     """The expected item of one name; None when unresolvable or an unchanged row."""
     if resolved["kind"] == "unmatched" or not _is_fully_resolved(resolved):
         return None
-    digest_only = is_resolved_row_unchanged(resolved)
-    if digest_only and has_row:
+    unchanged = is_resolved_row_unchanged(resolved)
+    if unchanged and has_row:
         return None
-    return _expected_changes_item(name, resolved, digest_only=digest_only)
+    digest = row_digest_change(resolved, resolution) if unchanged else None
+    return _expected_changes_item(name, resolved, digest=digest)
 
 
-def _expected_changes_item(name: str, resolved: ResolvedRow, *, digest_only: bool) -> ExpectedChangesItem | None:
+def _expected_changes_item(
+    name: str, resolved: ResolvedRow, *, digest: DigestChange | None
+) -> ExpectedChangesItem | None:
     """The item for one resolved name; None for a dependency without both chart versions."""
     chart_clause = None
     chart_changed = False
@@ -107,9 +112,7 @@ def _expected_changes_item(name: str, resolved: ResolvedRow, *, digest_only: boo
         clause_match = _CHART_CLAUSE_RE.search(changes_header_item_text(name, change))
         chart_clause = clause_match.group(1) if clause_match else None
         chart_changed = normalize_version(resolved["baseline_chart"]) != normalize_version(resolved["target_chart"])
-    version_text = image_manifest_version_text(
-        resolved["baseline_app"], resolved["target_app"], digest_only_change=digest_only
-    )
+    version_text = image_manifest_version_text(resolved["baseline_app"], resolved["target_app"], digest=digest)
     return ExpectedChangesItem(f"{name} {version_text}", chart_clause, chart_changed)
 
 

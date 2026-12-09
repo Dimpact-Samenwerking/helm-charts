@@ -113,10 +113,7 @@ class RebaseState:
     @cached_property
     def image_indexes(self) -> StateImageIndexes:
         """The target index and the target deps with the baseline values, shared by the image writers."""
-        return StateImageIndexes(
-            self.resolution.target_index,
-            ChartImageIndex(self.paths.chart_dir, self.target_deps, self.baseline_values),
-        )
+        return self.resolution.image_indexes
 
     @cached_property
     def missing_entries_context(self) -> MissingEntriesContext:

@@ -64,7 +64,7 @@ def test_add_missing_sidecar_rows_global_image_gets_one_row_not_per_alias(libima
     assert "frankgateway - nginx-unprivileged" not in new_text
 
 
-def test_add_missing_sidecar_rows_digest_only_repin_is_not_a_row(libimagedocs: ModuleType, tmp_path: Path):
+def test_add_missing_sidecar_rows_digest_change_is_not_a_row(libimagedocs: ModuleType, tmp_path: Path):
     """A digest-only re-pin (same version) gets no row/section; -upgrade.md documents versions only."""
     deps = [{"name": "zaakafhandelcomponent", "alias": "zac", "version": "1.0.297"}]
     target_values = {
