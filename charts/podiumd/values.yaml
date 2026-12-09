@@ -14,7 +14,7 @@ global:
   images:
     nginx: &nginxImage
       repository: nginx/nginx-unprivileged
-      tag: "1.31.10@sha256:7927738224266bab96cffa83e8dd1c97c9a31322195671c3654323dd240a8f77"
+      tag: "1.31.10@sha256:f30fa1c708f5fda1e0b0c273494ba5d9112deb63b9986c100eb2eb5f9a44cfdc"
       pullPolicy: IfNotPresent
     curl: &curlImage
       repository: curlimages/curl
@@ -26,7 +26,7 @@ global:
       pullPolicy: IfNotPresent
     postgres: &postgresImage
       repository: library/postgres
-      tag: "16.16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d"
+      tag: "16.16-alpine@sha256:a0aa83bb6b608d6d3471e79745b6be0fd25f09d1ae6a2ad87bb4b0074816ffbf"
       pullPolicy: IfNotPresent
     # kubectl for the redis-ha Jobs, curl, jq and nc for the redis-ha labeller
     # (redis-operator.redis-ha.sentinel.labeller.image), the zookeeper-operator
@@ -171,7 +171,7 @@ keycloak:
     registry: ""
     repository: &keycloakImageRepo quay.io/keycloak/keycloak
     tag: &keycloakImageVersion "26.8.2"
-    sha: &keycloakImageDigest "7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3"
+    sha: &keycloakImageDigest "b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43"
   # -- instances is the new operator-style replica count (falls back to replicaCount)
   instances: "2"
   # How the Keycloak operator applies a change of the Keycloak CR (IN-3176).
@@ -371,7 +371,7 @@ keycloak-operator:
       # `operator.image.sha: ""`. See
       # docs/_UPGRADE_PATHS/4.7.3-to-4.7.4-upgrade.md.
       tag: "26.8.2"
-      sha: "f9b9a2be5db09d988c3706a6685763de1a3ac2b2f61315b21539cb99d0594efb"
+      sha: "7ba23aab4239e2f272e32cae7068f83c755e949339e7fd4fdada3a701f4379c1"
     resources:
       requests:
         cpu: 100m
@@ -4162,10 +4162,10 @@ zac:
       busyBoxImage: *busyboxImage
       # -- set enabled to provision solrcloud as well
       enabled: true
-      # library/solr:9.11.0-slim@sha256:6579850484840257df4502610cde1f3a6677b8cae4d5b62d31e4d893faf5b08f
+      # library/solr:9.11.0-slim@sha256:763ed9713f5a7d344c213e9e32c423823eb40406528c57a329b37240321914b5
       image:
         #repository:
-        tag: 9.11.0-slim@sha256:6579850484840257df4502610cde1f3a6677b8cae4d5b62d31e4d893faf5b08f
+        tag: 9.11.0-slim@sha256:763ed9713f5a7d344c213e9e32c423823eb40406528c57a329b37240321914b5
       # -- define memory settings for solr in the solrcloud
       javaMem: -Xms512m -Xmx768m
       # Solr jobs (affinity, annotations, nodeSelector, tolerations): ZAC chart defaults.
