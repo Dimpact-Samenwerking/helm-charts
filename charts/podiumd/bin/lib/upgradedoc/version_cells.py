@@ -4,7 +4,9 @@ import re
 
 from typing import overload
 
+from lib.chart.pull_and_subchart_resolution import DigestChange
 from lib.upgradedoc.grouped_comments import VERSION_SPEC_RE
+from lib.upgradedoc.grouped_comments import VERSION_STATUS_PATTERN
 from lib.upgradedoc.string_and_parsing_basics import normalize_version
 
 VERSION_PAIR_RE = re.compile(r"(?P<source>[A-Za-z0-9][\w.\-]*)\s*(?P<arrow>→|->)\s*(?P<target>[A-Za-z0-9][\w.\-]*)")
@@ -13,22 +15,23 @@ VERSION_PAIR_RE = re.compile(r"(?P<source>[A-Za-z0-9][\w.\-]*)\s*(?P<arrow>→|-
 HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 
 
-def version_change_suffix(old: str | None, new: str | None, *, digest_only_change: bool = False):
+def version_change_suffix(old: str | None, new: str | None, *, digest: DigestChange | None = None):
     """The status suffix for a version transition, or None when the version really changed.
 
-    "(new)" without `old`; "(digest changed)" or "(unchanged)" when the versions are equal.
+    "(new)" without `old`; "(<digest>)" ("(digest changed)", "(digest pinned)") or
+    "(unchanged)" when the versions are equal.
     The single place this decision is made: every table cell, heading and images-manifest
     comment delegates here (hand-rolled copies got "X -> X" instead of "X (new)")."""
     if not old:
         return "(new)"
     if normalize_version(old) == normalize_version(new):
-        return "(digest changed)" if digest_only_change else "(unchanged)"
+        return f"({digest})" if digest else "(unchanged)"
     return None
 
 
-def image_manifest_version_text(old: str | None, new: str | None, *, digest_only_change: bool = False):
+def image_manifest_version_text(old: str | None, new: str | None, *, digest: DigestChange | None = None):
     """Images-manifest version text: ascii "->" arrow, unlike -upgrade.md's "→"."""
-    suffix = version_change_suffix(old, new, digest_only_change=digest_only_change)
+    suffix = version_change_suffix(old, new, digest=digest)
     return f"{new} {suffix}" if suffix else f"{old} -> {new}"
 
 
@@ -54,7 +57,7 @@ def chart_version_suffix(old_chart: str | None, new_chart: str | None) -> str:
 # pin_version_text's shapes: "`old` → `new`", or "`new` (<pin_status>)" (pin_kept).
 PIN_TEXT_PATTERN = (
     r"`(?P<pin_old>[^`]+)` → `(?P<pin_new>[^`]+)`"
-    r"|`(?P<pin_kept>[^`]+)` \((?P<pin_status>new|unchanged|digest changed)\)"
+    rf"|`(?P<pin_kept>[^`]+)` \((?P<pin_status>{VERSION_STATUS_PATTERN})\)"
 )
 
 
@@ -104,8 +107,8 @@ def component_version_cell(old: str | None, new: str | None) -> str | None:
 def replace_version_spec(line: str, new_spec: str):
     """Replace the first version spec in `line` with `new_spec`; `line` unchanged if none.
 
-    A spec is an arrow pair (VERSION_PAIR_RE) or a "<version> (new)"/"(unchanged)"/
-    "(digest changed)" form. Whole-spec replacement, since the correct text can switch
+    A spec is an arrow pair (VERSION_PAIR_RE) or a "<version> (<status>)" form
+    (VERSION_STATUS_PATTERN). Whole-spec replacement, since the correct text can switch
     shape (a wrong "X -> X" must become "X (new)")."""
     new_line, count = VERSION_SPEC_RE.subn(lambda _spec_match: new_spec, line, count=1)
     return new_line if count else line

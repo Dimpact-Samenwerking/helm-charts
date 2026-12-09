@@ -2798,8 +2798,8 @@ openinwoner:
   eck-elasticsearch:
     enabled: true
     version: "9.2.0"
-    # -- image: overrides the Elasticsearch image. ECK does NOT append :version when spec.image is set — include the full tag.
-    # For ACR: image: acrprodmgmt.azurecr.io/elasticsearch/elasticsearch:9.2.0
+    # -- Elasticsearch image, pinned by digest. ECK does not append :version when spec.image is set, so it holds the full tag; keep the tag equal to version. ACR: change only the registry part.
+    image: "docker.elastic.co/elasticsearch/elasticsearch:9.2.0@sha256:5dde04a980faf9105d6380c39469c645579684f1eab571f224989c22253c13e3"
     http:
       tls:
         selfSignedCertificate:

@@ -5,6 +5,7 @@ import subprocess
 import tarfile
 
 from pathlib import Path
+from types import ModuleType
 from types import SimpleNamespace
 
 import pytest
@@ -94,20 +95,25 @@ def test_find_images_returns_a_numeric_tag_as_text(lpi):
     assert lpi.find_images({"image": {"repository": "r", "tag": 1.5}}) == [("image", "r", "1.5")]
 
 
+def _pins(lpi: ModuleType, tmp_path: Path, lines: list[str]) -> list[dict[str, object]]:
+    """version_digest_pins of `lines` as values.yaml, in a chart without Chart.yaml or settings."""
+    return lpi.version_digest_pins(tmp_path, "\n".join(lines), [])
+
+
 # --- resolution_note ---
 
 
-def test_resolution_note_resolvable_pair_returns_none(lpi):
+def test_resolution_note_resolvable_pair_returns_none(lpi, tmp_path: Path):
     lines = [
         "pabc:",
         "  image:",
         "    repository: ghcr.io/x/pabc-api",
         f'    tag: "1.1.1@sha256:{"a" * 64}"',
     ]
-    assert lpi.resolution_note(lines, "pabc", "pabc-api") is None
+    assert lpi.resolution_note(_pins(lpi, tmp_path, lines), "pabc", "pabc-api") is None
 
 
-def test_resolution_note_shared_global_image_points_to_multiple(lpi):
+def test_resolution_note_shared_global_image_points_to_multiple(lpi, tmp_path: Path):
     """A basename pinned only under global.images points at the key that
     does resolve (MULTIPLE) instead of being a dead end."""
     lines = [
@@ -117,7 +123,7 @@ def test_resolution_note_shared_global_image_points_to_multiple(lpi):
         "      repository: curlimages/curl",
         f'      tag: "8.21.0@sha256:{"a" * 64}"',
     ]
-    assert lpi.resolution_note(lines, "zac", "curl") == "use MULTIPLE curl"
+    assert lpi.resolution_note(_pins(lpi, tmp_path, lines), "zac", "curl") == "use MULTIPLE curl"
 
 
 def test_resolution_note_unresolvable_pair_reports_generic_reason(lpi):
@@ -127,14 +133,18 @@ def test_resolution_note_unresolvable_pair_reports_generic_reason(lpi):
 # --- print_image_lines ---
 
 
-def test_print_image_lines_prints_arguments_then_reference_then_path(lpi, capsys: pytest.CaptureFixture[str]):
+def test_print_image_lines_prints_arguments_then_reference_then_path(
+    lpi, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
     lines = [
         "pabc:",
         "  image:",
         "    repository: ghcr.io/x/pabc-api",
         f'    tag: "1.1.1@sha256:{"a" * 64}"',
     ]
-    lpi.print_image_lines([("pabc", "image", "ghcr.io/x/pabc-api", f"1.1.1@sha256:{'a' * 64}", False)], lines)
+    lpi.print_image_lines(
+        [("pabc", "image", "ghcr.io/x/pabc-api", f"1.1.1@sha256:{'a' * 64}", False)], _pins(lpi, tmp_path, lines)
+    )
     assert capsys.readouterr().out.splitlines() == [
         "  pabc  pabc-api  1.1.1",  # resolvable: no trailing note
         f"      ghcr.io/x/pabc-api:1.1.1@sha256:{'a' * 64}",
@@ -157,7 +167,9 @@ def test_print_image_lines_appends_disabled_hint_for_a_never_rendered_row(lpi, c
     assert "disabled; unresolvable" in first_line
 
 
-def test_print_image_lines_puts_note_on_first_line_not_the_detail_line(lpi, capsys: pytest.CaptureFixture[str]):
+def test_print_image_lines_puts_note_on_first_line_not_the_detail_line(
+    lpi, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
     """The note decides whether <key> <image-basename> is usable, so it belongs on
     the first line, not the repo:tag line."""
     lines = [
@@ -167,7 +179,10 @@ def test_print_image_lines_puts_note_on_first_line_not_the_detail_line(lpi, caps
         "      repository: curlimages/curl",
         f'      tag: "8.21.0@sha256:{"a" * 64}"',
     ]
-    lpi.print_image_lines([("zac", "global.curlImage", "curlimages/curl", f"8.21.0@sha256:{'a' * 64}", False)], lines)
+    lpi.print_image_lines(
+        [("zac", "global.curlImage", "curlimages/curl", f"8.21.0@sha256:{'a' * 64}", False)],
+        _pins(lpi, tmp_path, lines),
+    )
     first_line, detail_line, path_line = capsys.readouterr().out.splitlines()
     assert "use MULTIPLE curl" in first_line
     assert "—" not in detail_line
