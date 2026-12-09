@@ -68,7 +68,7 @@ dependencies:
     condition: openvtb.enabled
   - name: zaakafhandelcomponent
     alias: zac
-    version: 1.0.408 # zac chart of ZAC 5.13
+    version: 1.0.427 # zac chart of ZAC 5.14
     repository: "@zac"
     condition: zac.enabled
     tags:
