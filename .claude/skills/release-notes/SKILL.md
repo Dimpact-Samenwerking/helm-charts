@@ -64,9 +64,9 @@ mirroren"), never "spiegelen", "triaged" (the known-issue group), never "getriee
    it against the release branch head instead (adapt `tag` in `main()`), or
    rely on sources 1–3.
 5. **Known issues** for "Bekende problemen": the private repository
-   [infonl/podiumd-known-issues](https://github.com/infonl/podiumd-known-issues)
+   [Dimpact-Samenwerking/PodiumD-Known-Issues](https://github.com/Dimpact-Samenwerking/PodiumD-Known-Issues)
    (access: the PodiumD team). Read it with
-   `gh api repos/infonl/podiumd-known-issues/contents/README.md -H 'Accept: application/vnd.github.raw'`,
+   `gh api repos/Dimpact-Samenwerking/PodiumD-Known-Issues/contents/README.md -H 'Accept: application/vnd.github.raw'`,
    or clone it.
    - **The index:** `README.md`, one section per state (needs triage, to do,
      in a PR, fixed not released, fixed upstream, waiting on upstream,
