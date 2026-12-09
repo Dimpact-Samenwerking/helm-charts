@@ -12,13 +12,14 @@
 #   7. openzaak 1.29.3 -> 1.31.1 (chart 1.14.2 -> 1.16.0).
 #   8. openarchiefbeheer 2.0.0 -> 2.2.0.
 #   9. openklant 2.15.0 -> 2.19.2 (chart 1.11.0 -> 1.14.2).
-#   10. zac 5.9.1 -> 5.13.0 (chart 1.0.355 -> 1.0.408).
-#   11. zac - gotenberg 8.38.1 -> 9.10.2.
-#   12. zac - opa 1.21.3-static -> 1.22.4-static.
+#   10. zac 5.9.1 -> 5.14.0 (chart 1.0.355 -> 1.0.427).
+#   11. zac - gotenberg 8.38.1 -> 9.13.0.
+#   12. zac - opa 1.21.3-static -> 1.23.1-static.
 #   13. zac - opentelemetry-collector-contrib 0.161.0 -> 0.166.0.
-#   14. zac - solr 9.11.0-slim (digest changed).
-#   15. clamav 1.5.5 (digest changed).
-#   16. omc 2.3.1 -> 2.4.3 (chart 0.17.4 -> 0.18.3).
+#   14. zac - solr-operator v0.9.1 -> v0.10.0.
+#   15. zac - solr 9.11.0-slim (digest changed).
+#   16. clamav 1.5.5 (digest changed).
+#   17. omc 2.3.1 -> 2.4.3 (chart 0.17.4 -> 0.18.3).
 #
 # See docs/_UPGRADE_PATHS/4.10.3-to-4.11.0-upgrade.md for the operator upgrade notes.
 #
@@ -77,26 +78,31 @@
   version: "2.19.2"
   digest: "sha256:f85ef0b31610cbf3ef6c09cbe217f113145e11623aa9ba140abd2e4ffb7bddff"
 
-# zac 5.9.1 -> 5.13.0
+# zac 5.9.1 -> 5.14.0
 - name: infonl/zaakafhandelcomponent
   url: ghcr.io/infonl/zaakafhandelcomponent
-  version: "5.13.0"
-  digest: "sha256:21a5e996acef1b11185c4d41526704736db298b43d978b05120c08676600f685"
-#   sidecar: zac - gotenberg 8.38.1 -> 9.10.2
+  version: "5.14.0"
+  digest: "sha256:d8f14297b7a850e287ccb9fe68b40c9aa2b9e386adc01d9230d714e437a0658f"
+#   sidecar: zac - gotenberg 8.38.1 -> 9.13.0
 - name: gotenberg/gotenberg
   url: docker.io/gotenberg/gotenberg
-  version: "9.10.2"
-  digest: "sha256:daede2c52129da3b9eef655fdad5de0c0a978f1119bb1c459ee88388982b1b70"
-#   sidecar: zac - opa 1.21.3-static -> 1.22.4-static
+  version: "9.13.0"
+  digest: "sha256:5365650fad7b5e49bdff05b4a07486c64131c889008b0799a578c05132cded1f"
+#   sidecar: zac - opa 1.21.3-static -> 1.23.1-static
 - name: openpolicyagent/opa
   url: docker.io/openpolicyagent/opa
-  version: "1.22.4-static"
-  digest: "sha256:12cecac5a174368f7d3f09d3a19d040ebe0c91d576e520335ae7a985a26e39d3"
+  version: "1.23.1-static"
+  digest: "sha256:1a62269dd1d1b02888e92310fa92922a3f075d7cc4738b3d90a50a92424d3c80"
 #   sidecar: zac - opentelemetry-collector-contrib 0.161.0 -> 0.166.0
 - name: otel/opentelemetry-collector-contrib
   url: docker.io/otel/opentelemetry-collector-contrib
   version: "0.166.0"
   digest: "sha256:3e18fe04181de50bdd72e23ad4a4d6214b54351e63d496f1c58127cc4541ad7f"
+#   sidecar: zac - solr-operator v0.9.1 -> v0.10.0
+- name: apache/solr-operator
+  url: docker.io/apache/solr-operator
+  version: "v0.10.0"
+  digest: "sha256:e72fb3eeaf6892cbbf480791555740466037d58ecedacfbe3fd96d5c8ef08f62"
 #   sidecar: zac - solr 9.11.0-slim (digest changed)
 - name: library/solr
   url: docker.io/library/solr
