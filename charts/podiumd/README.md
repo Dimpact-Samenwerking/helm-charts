@@ -663,6 +663,7 @@ PodiumD Helm chart
 | objecten.create_required_objecttypen_job.resources.requests.cpu | string | `"50m"` |  |
 | objecten.create_required_objecttypen_job.resources.requests.memory | string | `"64Mi"` |  |
 | objecten.create_required_objecttypen_job.updateExistingVersions | list | `[]` |  |
+| objecten.extraEnvVars | list | `[{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"}]` | UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it, see openzaak.extraEnvVars. |
 | objecten.flower.enabled | bool | `false` |  |
 | objecten.fullnameOverride | string | `"objecten"` |  |
 | objecten.image.repository | string | `"maykinmedia/open-object"` |  |
@@ -737,6 +738,7 @@ PodiumD Helm chart
 | openarchiefbeheer.configuration.pkceEnabled | bool | `false` | Enable PKCE (S256) on the Keycloak client. |
 | openarchiefbeheer.configuration.secrets.keycloak_client_secret | string | `""` |  |
 | openarchiefbeheer.enabled | bool | `false` |  |
+| openarchiefbeheer.extraEnvVars | list | `[{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"}]` | UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it, see openzaak.extraEnvVars. |
 | openarchiefbeheer.extraVolumeMounts[0].mountPath | string | `"/app/src/openarchiefbeheer/conf/podiumd.py"` |  |
 | openarchiefbeheer.extraVolumeMounts[0].name | string | `"podiumd-settings"` |  |
 | openarchiefbeheer.extraVolumeMounts[0].readOnly | bool | `true` |  |
@@ -892,6 +894,7 @@ PodiumD Helm chart
 | openbeheer.configuration.secrets.objecttypen_openbeheer_token | string | `""` |  |
 | openbeheer.configuration.secrets.openzaak_openbeheer_secret | string | `""` |  |
 | openbeheer.enabled | bool | `false` |  |
+| openbeheer.extraEnvVars | list | `[{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"}]` | UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it, see openzaak.extraEnvVars. |
 | openbeheer.fullnameOverride | string | `"openbeheer"` |  |
 | openbeheer.image.pullPolicy | string | `"IfNotPresent"` |  |
 | openbeheer.image.repository | string | `"maykinmedia/open-beheer"` |  |
@@ -968,6 +971,7 @@ PodiumD Helm chart
 | openformulieren.customerInteractionsConfigJob | object | `{"activeDeadlineSeconds":240,"backoffLimit":6,"enabled":false,"groupIdentifier":"open-klant","groupName":"Open Klant","resources":{"limits":{"cpu":"200m","memory":"256Mi"},"requests":{"cpu":"50m","memory":"128Mi"}},"serviceIdentifier":"openklant-api","ttlSecondsAfterFinished":600}` | Creates/updates the "Customer interactions API group" that the Communication preferences prefill plugin and the Profile (customerProfile) component use to reach Open Klant, via `manage.py shell`. Open Forms has no setup-configuration step for this model (CustomerInteractionsAPIGroupConfig) — upstream only exposes it through the admin UI (docs/configuration/prefill/communication_preferences.rst). The Klanten API service itself (`api_type: kc`) IS declarative: define it under configuration.data -> zgw_consumers.services with identifier `serviceIdentifier`. Off by default: opt-in per gemeente. See templates/openformulieren-configure-customer-interactions.yaml and docs/_UPGRADE_PATHS/4.9.1-to-4.9.2-gemeente-specific.md. |
 | openformulieren.customerInteractionsConfigJob.backoffLimit | int | `6` | A post-install/post-upgrade hook after openformulieren-config (which creates the service); the retries only cover a database still migrating. |
 | openformulieren.customerInteractionsConfigJob.serviceIdentifier | string | `"openklant-api"` | zgw_consumers service identifier (Service.slug) of the Open Klant klantinteracties service; must have api_type `kc`. |
+| openformulieren.extraEnvVars | list | `[{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"}]` | UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it, see openzaak.extraEnvVars. |
 | openformulieren.flower.enabled | bool | `false` |  |
 | openformulieren.fullnameOverride | string | `"openformulieren"` |  |
 | openformulieren.image.tag | string | `"4.0.10@sha256:3b4985bc2e0934ae6976b269b4f673e4bf590bbafc5ada00fb836262cb100bdf"` |  |
@@ -1029,6 +1033,7 @@ PodiumD Helm chart
 | openinwoner.eck-elasticsearch.http | object | `{"tls":{"selfSignedCertificate":{"disabled":true}}}` | image: overrides the Elasticsearch image. ECK does NOT append :version when spec.image is set — include the full tag. For ACR: image: acrprodmgmt.azurecr.io/elasticsearch/elasticsearch:9.2.0 |
 | openinwoner.eck-elasticsearch.version | string | `"9.2.0"` |  |
 | openinwoner.eck-operator.enabled | bool | `false` |  |
+| openinwoner.extraEnvVars | list | `[{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"}]` | UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it, see openzaak.extraEnvVars. |
 | openinwoner.fullnameOverride | string | `"openinwoner"` |  |
 | openinwoner.image.tag | string | `"2.5.1@sha256:588a0535be79165564ff1fe5f36f4912bc0ce62840afbd7d1caeca1e138e2183"` |  |
 | openinwoner.kvk.apiKey | string | `""` | KvK API key. Empty when a proxy adds the key; when set, the chart stores it in the Secret `openinwoner-kvk`. With apiRoot set, the Job writes this value, also when empty. |
@@ -1103,6 +1108,7 @@ PodiumD Helm chart
 | openklant.configuration.oidcUrl | string | `""` | Public https URL of this component; the Keycloak client's redirect URIs are built from it. No default: the render fails while the component is enabled and this is empty or an example.nl URL. E.g. `https://openklant.example.nl`. |
 | openklant.configuration.pkceEnabled | bool | `false` | Enable PKCE (S256) on the Keycloak client. Keep false: the app cannot send PKCE yet (mozilla-django-oidc-db has no OIDC_USE_PKCE setting, and oidc_use_pkce in configuration.data is not read), so with this on the login fails. See docs/apps/keycloak/keycloak-security-updates.md, PKCE Enforcement. |
 | openklant.configuration.secrets.keycloak_client_secret | string | `""` |  |
+| openklant.extraEnvVars | list | `[{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"}]` | UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it, see openzaak.extraEnvVars. |
 | openklant.flower.enabled | bool | `false` |  |
 | openklant.fullnameOverride | string | `"openklant"` |  |
 | openklant.image.repository | string | `"maykinmedia/open-klant"` |  |
@@ -1158,6 +1164,7 @@ PodiumD Helm chart
 | opennotificaties.configuration.pkceEnabled | bool | `false` | Enable PKCE (S256) on the Keycloak client. Keep false: the app cannot send PKCE yet (mozilla-django-oidc-db has no OIDC_USE_PKCE setting, and oidc_use_pkce in configuration.data is not read), so with this on the login fails. See docs/apps/keycloak/keycloak-security-updates.md, PKCE Enforcement. |
 | opennotificaties.configuration.secrets.keycloak_client_secret | string | `""` |  |
 | opennotificaties.enableServiceLinks | bool | `false` | Off: with service links Kubernetes injects OPENNOTIFICATIES_PORT=tcp://<service-ip>:80 into the web pod, and the image's /start.sh reads that variable as uWSGI's port, so uWSGI fails to start (podiumd-chart-53). The chart sets this on the web pod only; the worker, beat and Job pods get the variable but nothing there reads it. Turning it back on needs OPENNOTIFICATIES_PORT: "8000" in the environment's own opennotificaties.extraEnvVars. |
+| opennotificaties.extraEnvVars | list | `[{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"}]` | UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it, see openzaak.extraEnvVars. |
 | opennotificaties.flower.enabled | bool | `false` |  |
 | opennotificaties.fullnameOverride | string | `"opennotificaties"` |  |
 | opennotificaties.image.tag | string | `"1.17.0@sha256:5200540e78eb67993760bd9ad98d6c7f174ce61f5122b3e20627a690cbf3dfe0"` |  |
@@ -1224,6 +1231,8 @@ PodiumD Helm chart
 | openvtb.extraEnvVars[0].value | string | `"8000"` |  |
 | openvtb.extraEnvVars[1].name | string | `"NOTIFICATIONS_SOURCE"` |  |
 | openvtb.extraEnvVars[1].value | string | `"openvtb"` |  |
+| openvtb.extraEnvVars[2].name | string | `"UWSGI_HOOK_MASTER_START"` |  |
+| openvtb.extraEnvVars[2].value | string | `"unix_signal:15 gracefully_kill_them_all"` |  |
 | openvtb.extraVolumeMounts[0].mountPath | string | `"/tmp"` |  |
 | openvtb.extraVolumeMounts[0].name | string | `"tmp"` |  |
 | openvtb.extraVolumeMounts[1].mountPath | string | `"/app/tmp"` |  |
@@ -1319,7 +1328,7 @@ PodiumD Helm chart
 | openzaak.create_required_catalogi_job.resources.requests.memory | string | `"64Mi"` |  |
 | openzaak.create_required_catalogi_job.secret | string | `"<openzaak_secret>"` |  |
 | openzaak.enableServiceLinks | bool | `false` | Off: with service links Kubernetes injects OPENZAAK_PORT=tcp://<service-ip>:80 into the web pod, and the image's /start.sh reads that variable as uWSGI's port, so uWSGI fails to start (podiumd-chart-53). The chart sets this on the web pod only; the worker, beat and Job pods get the variable but nothing there reads it. Turning it back on needs OPENZAAK_PORT: "8000" in the environment's own openzaak.extraEnvVars. |
-| openzaak.extraEnvVars | list | `[{"name":"CELERY_MAX_AGE","value":"315360000"}]` | CELERY_MAX_AGE turns off the event-loop file check of the worker's liveness probe (maykin-common-1), see the CELERY_MAX_AGE entry of this list. |
+| openzaak.extraEnvVars | list | `[{"name":"CELERY_MAX_AGE","value":"315360000"},{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"}]` | CELERY_MAX_AGE turns off the event-loop file check of the worker's liveness probe (maykin-common-1), see the CELERY_MAX_AGE entry of this list. UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); every Maykin app's list has it, and an own list repeats it. |
 | openzaak.flower.enabled | bool | `false` |  |
 | openzaak.fullnameOverride | string | `"openzaak"` |  |
 | openzaak.image.tag | string | `"1.31.1@sha256:63448221142145b0f56eabadaa9ef9578dd4aacc7f95476bd5368f767883ada0"` |  |
@@ -1462,6 +1471,7 @@ PodiumD Helm chart
 | referentielijsten.configuration.pkceEnabled | bool | `false` | Enable PKCE (S256) on the Keycloak client. Keep false: the app cannot send PKCE yet (mozilla-django-oidc-db has no OIDC_USE_PKCE setting, and oidc_use_pkce in configuration.data is not read), so with this on the login fails. See docs/apps/keycloak/keycloak-security-updates.md, PKCE Enforcement. |
 | referentielijsten.configuration.secrets.keycloak_client_secret | string | `""` |  |
 | referentielijsten.enabled | bool | `false` |  |
+| referentielijsten.extraEnvVars | list | `[{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"}]` | UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it, see openzaak.extraEnvVars. |
 | referentielijsten.fullnameOverride | string | `"referentielijsten"` |  |
 | referentielijsten.image.pullPolicy | string | `"IfNotPresent"` |  |
 | referentielijsten.image.repository | string | `"maykinmedia/referentielijsten-api"` |  |

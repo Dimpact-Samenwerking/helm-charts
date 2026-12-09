@@ -36,6 +36,20 @@ WARNING: cluster names refused (podiumd-chart-49)
 {{- end }}
 {{- end }}
 
+{{- $noGracefulStop := include "podiumd.withoutUwsgiGracefulStop" . | fromYamlArray }}
+{{- if $noGracefulStop }}
+
+WARNING: uWSGI stops without finishing requests (podiumd-chart-56)
+------------------------------------------------------------------
+  These apps set their own extraEnvVars without the chart's
+  UWSGI_HOOK_MASTER_START entry, so a rolling restart cuts their requests in
+  progress (502). Add this entry to each list below:
+      - name: UWSGI_HOOK_MASTER_START
+        value: "unix_signal:15 gracefully_kill_them_all"
+{{- range $noGracefulStop }}
+    {{ . }}.extraEnvVars
+{{- end }}
+{{- end }}
 {{- if .Values.frankgateway.enabled }}
 
 Frank!Gateway
