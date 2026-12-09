@@ -53,7 +53,7 @@ Resources for the main Keycloak container are set via `spec.resources` in the Ke
 
 > ⚠️ **Increase for production**: Suggested memory request `2Gi`, limit `3Gi` for environments with many realms or high SSO load. CPU limit intentionally not set (burstable).
 
-**PDB**: Add `minAvailable: 1` (see table above).
+**PDB**: `maxUnavailable: 1` with `keycloak.podDisruptionBudget.enabled: true` (off by default; only with more than one instance). See [PodDisruptionBudget](#poddisruptionbudget-pdb).
 
 ### Keycloak Operator
 
@@ -105,7 +105,7 @@ Default replicas: **2** (web), **1** (worker, beat, nginx)
 
 > ⚠️ **Increase for production**: The web pod holds Django in-memory state; production zaak volumes can be large. Suggested: CPU request `250m`, memory request `512Mi`. Worker can reach peak usage during bulk document processing — consider `200m / 1Gi`.
 
-**PDB**: Add `minAvailable: 1` for the web deployment.
+**PDB**: `maxUnavailable: 1` for the web deployment, rendered by default (`openzaak.pdb`). See [PodDisruptionBudget](#poddisruptionbudget-pdb).
 
 ---
 
@@ -122,7 +122,7 @@ Default replicas: **2** (web), **1** (worker, beat), **1** (RabbitMQ)
 
 > ⚠️ **Increase for production**: RabbitMQ memory of 256Mi is low; under high notification throughput it will hit the memory high-watermark and throttle publishers. Suggested: `300m / 512Mi` request, `500m / 1Gi` limit. Worker may also need `100m / 512Mi` under load.
 
-**PDB**: Add `minAvailable: 1` for the web deployment.
+**PDB**: `maxUnavailable: 1` for the web deployment, rendered by default (`opennotificaties.pdb`). See [PodDisruptionBudget](#poddisruptionbudget-pdb).
 
 ---
 
@@ -139,7 +139,7 @@ Default replicas: **2** (web), **1** (worker)
 | objecten | 100m | 256Mi | — | — |
 | objecten-worker | 50m | 192Mi | — | — |
 
-**PDB**: Add `minAvailable: 1` for the web deployment.
+**PDB**: `maxUnavailable: 1` for the web deployment, rendered by default (`objecten.pdb`). See [PodDisruptionBudget](#poddisruptionbudget-pdb).
 
 ---
 
@@ -166,7 +166,7 @@ Default replicas: **2** (web), **1** (worker, nginx)
 | openklant-worker | 50m | 200Mi | — | — |
 | openklant-nginx | 10m | 16Mi | — | — |
 
-**PDB**: Add `minAvailable: 1` for the web deployment.
+**PDB**: `maxUnavailable: 1` for the web deployment, rendered by default (`openklant.pdb`). See [PodDisruptionBudget](#poddisruptionbudget-pdb).
 
 ---
 
@@ -185,7 +185,7 @@ Default replicas: **2** (web), **1** (worker, beat, nginx)
 
 > ⚠️ **Increase for production**: Form submissions can involve PDF generation and file uploads. Suggested: web `250m / 1Gi`, worker `200m / 1Gi`.
 
-**PDB**: Add `minAvailable: 1` for the web deployment.
+**PDB**: `maxUnavailable: 1` for the web deployment, rendered by default (`openformulieren.pdb`). See [PodDisruptionBudget](#poddisruptionbudget-pdb).
 
 ---
 
@@ -205,7 +205,7 @@ Default replicas: **2** (web), **1** (worker, beat, celery-monitor, nginx)
 
 *openinwoner-search-index init container has no resource settings — needs settings.*
 
-**PDB**: Add `minAvailable: 1` for the web deployment.
+**PDB**: `maxUnavailable: 1` for the web deployment, rendered by default (`openinwoner.pdb`). See [PodDisruptionBudget](#poddisruptionbudget-pdb).
 
 ### Open Inwoner — Elasticsearch (ECK, per environment)
 
@@ -218,7 +218,7 @@ Configured per environment via `openinwoner.eck-elasticsearch.nodeSets`. The nod
 
 > ⚠️ **Increase for production**: A single ES node is a SPOF for search. 3 nodes recommended for production (minimum for a proper quorum). ES JVM heap is automatically set to half of the memory limit, so `4Gi` limit → `2Gi` heap — the standard recommendation for general workloads. Memory request and limit should match to avoid OOM eviction.
 
-**PDB**: ECK manages the PDB automatically. Raise `minAvailable` from `0` to `1` in the ECK `pdb` spec when using 2+ nodes.
+**PDB**: set by ECK from the node count and cluster health: `minAvailable: 0` with one node (the default); with more nodes one pod at a time while green. No setting needed. See [PodDisruptionBudget](#poddisruptionbudget-pdb).
 
 ---
 
@@ -236,7 +236,7 @@ Configured per environment via `openinwoner.eck-elasticsearch.nodeSets`. The nod
 
 > ⚠️ **Increase for production**: the KISS Elasticsearch and Kibana defaults above set CPU requests below their limits, which puts the pods in the Burstable QoS class (eviction candidates under node pressure). Suggested for production: ES `500m / 4Gi` (request = limit for Guaranteed QoS), Kibana `200m / 2Gi`, Enterprise Search `500m / 4Gi`.
 
-**PDB**: ECK manages the PDB automatically (`minAvailable: 1` for the 3-node ES cluster).
+**PDB**: set by ECK from the node count and cluster health: `minAvailable: 2` for the 3-node cluster while green. See [PodDisruptionBudget](#poddisruptionbudget-pdb).
 
 ---
 
@@ -256,7 +256,7 @@ Default replicas: **2** (contact-web frontend), **1** (adapter, syncJobs)
 
 *website and sharepoint syncJob resources default to `{}` (configured per environment as needed).*
 
-**PDB**: Add `minAvailable: 1` for the contact-web deployment.
+**PDB**: none for contact-web until the vendor fixes the kiss chart's PDB selector. See [PodDisruptionBudget](#poddisruptionbudget-pdb).
 
 ---
 
@@ -292,7 +292,7 @@ Default replicas: **3** (SolrCloud), **1** (Zookeeper)
 >
 > ⚠️ **Increase for production**: Default JVM heap of 512–768Mi is suitable for dev. Production with large ZAAK indices should use `Xms1g Xmx2g`. Container memory limit must be ~1.5× the heap to account for off-heap usage. Suggested: `1000m / 3Gi` per SolrCloud node. Zookeeper: `200m / 512Mi`.
 
-**PDB**: Managed by the Solr Operator (`maxUnavailable: 2` for SolrCloud, `maxUnavailable: 1` for Zookeeper).
+**PDB**: managed by the operators: `maxUnavailable: 25%` for SolrCloud (one pod at a time with 3), `maxUnavailable: 1` for ZooKeeper. See [PodDisruptionBudget](#poddisruptionbudget-pdb).
 
 ---
 
