@@ -11,7 +11,7 @@ same period, the work in the repositories around it:
 | --- | --- | --- | --- |
 | podiumd-tests | infonl/podiumd-tests | public | tests added and removed, test runs per chart version |
 | podiumd-minikube | infonl/podiumd-minikube | public | - |
-| known-issues | infonl/podiumd-known-issues | private | reports added, issues per state in the index |
+| known-issues | Dimpact-Samenwerking/PodiumD-Known-Issues | private | reports added, issues per state in the index |
 | qa-infra | ICATT-Menselijk-Digitaal/podiumd-infra | private | - |
 | review-tooling | infonl/podiumd-local-review | private | local-LLM reviews of release PRs (review ledger) |
 | externals | ExternalsPodiumD (Azure DevOps; local clone only) | private | merged PRs from "Merged PR N:" |
@@ -82,7 +82,7 @@ REPOS = [
     # Their commits count as done work; commits only on other branches are reported apart.
     ("podiumd-tests", "infonl/podiumd-tests", True, "podiumd-tests (testset)", None, []),
     ("podiumd-minikube", "infonl/podiumd-minikube", True, "podiumd-minikube (lokale testomgeving)", None, []),
-    ("known-issues", "infonl/podiumd-known-issues", False, "het interne overzicht van bekende problemen", None, []),
+    ("known-issues", "Dimpact-Samenwerking/PodiumD-Known-Issues", False, "het interne overzicht van bekende problemen", None, []),
     # podiumd-infra works on long-lived branches and does not squash-merge: every branch counts.
     ("qa-infra", "ICATT-Menselijk-Digitaal/podiumd-infra", False, "de QA-infrastructuur", None, ["*"]),
     ("review-tooling", "infonl/podiumd-local-review", False, "de reviewtooling (lokale LLM-reviews)", None, []),

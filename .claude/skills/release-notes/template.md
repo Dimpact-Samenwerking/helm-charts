@@ -37,7 +37,7 @@ Wat gemeenten zelf moeten doen staat op de [releasepagina in de wiki](https://di
 ## Bekende problemen
 
 <!-- Alleen als er bekende fouten in de applicaties zijn. Bron: de tabel in README.md van
-     infonl/podiumd-known-issues (privé), zie "Bekende problemen" in SKILL.md. Noem alleen wat
+     Dimpact-Samenwerking/PodiumD-Known-Issues (privé), zie "Bekende problemen" in SKILL.md. Noem alleen wat
      gemeenten of SSC merken; geen reproductiestappen. Security findings alleen als aantal
      per ernst in de tabel hieronder. -->
 
