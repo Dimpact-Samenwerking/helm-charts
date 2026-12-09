@@ -242,7 +242,7 @@
 {{- if $h -}}{{- $allowed = append $allowed $h -}}{{- end -}}
 {{- end -}}
 {{- $bad := list -}}
-{{- range $comp := list "openzaak" "opennotificaties" "objecten" "openarchiefbeheer" "openklant" "openformulieren" "openinwoner" "referentielijsten" "openbeheer" "openvtb" -}}
+{{- range $comp := include "podiumd.setupConfigurationComponents" . | fromYamlArray -}}
 {{- $data := include "podiumd.configurationData" (dict "root" $ "component" $comp) | fromYaml -}}
 {{- $auth := index $data "oidc_db_config_admin_auth" | default dict -}}
 {{- if kindIs "map" $auth -}}
