@@ -3899,7 +3899,8 @@ maykinMigrateJobs:
   # pre-install hook, when its web Deployment has more than one replica (or autoscaling). Without
   # it every web pod migrates at start and all but one restart on "already exists".
   enabled: true
-  # -- Retries while the database is not reachable yet.
+  # -- Retries when `manage.py migrate` fails. The wait for the database does
+  # not count: the Job waits for it with `pg_isready`.
   backoffLimit: 10
   # -- Seconds before the hook Job fails, the first migration of an empty database included.
   activeDeadlineSeconds: 1200

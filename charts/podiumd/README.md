@@ -616,7 +616,7 @@ PodiumD Helm chart
 | maykinConfigJobs.ttlSecondsAfterFinished | int | `3600` | Seconds a finished configuration Job stays. A Job of a failed revision is never pruned by Helm, so the TTL removes it. |
 | maykinConfigJobs.wait.restartLimit | int | `2` | Restarts of a configuration Job, after Keycloak, the podiumd realm and the app's own rollout are ready, before the wait hook fails the deploy. |
 | maykinMigrateJobs.activeDeadlineSeconds | int | `1200` | Seconds before the hook Job fails, the first migration of an empty database included. |
-| maykinMigrateJobs.backoffLimit | int | `10` | Retries while the database is not reachable yet. |
+| maykinMigrateJobs.backoffLimit | int | `10` | Retries when `manage.py migrate` fails. The wait for the database does not count: the Job waits for it with `pg_isready`. |
 | maykinMigrateJobs.enabled | bool | `true` | podiumd-chart-66: on a fresh install, migrate a Maykin app's empty database once, in a pre-install hook, when its web Deployment has more than one replica (or autoscaling). Without it every web pod migrates at start and all but one restart on "already exists". |
 | maykinMigrateJobs.resources.limits.cpu | string | `"1"` |  |
 | maykinMigrateJobs.resources.limits.memory | string | `"768Mi"` |  |
