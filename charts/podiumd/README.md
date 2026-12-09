@@ -1017,7 +1017,8 @@ PodiumD Helm chart
 | openinwoner.configuration.pkceEnabled | bool | `false` | Enable PKCE (S256) on the Keycloak client. Keep false: the app cannot send PKCE yet (mozilla-django-oidc-db has no OIDC_USE_PKCE setting, and oidc_use_pkce in configuration.data is not read), so with this on the login fails. See docs/apps/keycloak/keycloak-security-updates.md, PKCE Enforcement. |
 | openinwoner.configuration.secrets.keycloak_client_secret | string | `""` |  |
 | openinwoner.eck-elasticsearch.enabled | bool | `true` |  |
-| openinwoner.eck-elasticsearch.http | object | `{"tls":{"selfSignedCertificate":{"disabled":true}}}` | image: overrides the Elasticsearch image. ECK does NOT append :version when spec.image is set — include the full tag. For ACR: image: acrprodmgmt.azurecr.io/elasticsearch/elasticsearch:9.2.0 |
+| openinwoner.eck-elasticsearch.http.tls.selfSignedCertificate.disabled | bool | `true` |  |
+| openinwoner.eck-elasticsearch.image | string | `"docker.elastic.co/elasticsearch/elasticsearch:9.2.0@sha256:5dde04a980faf9105d6380c39469c645579684f1eab571f224989c22253c13e3"` | Elasticsearch image, pinned by digest. ECK does not append :version when spec.image is set, so it holds the full tag; keep the tag equal to version. ACR: change only the registry part. |
 | openinwoner.eck-elasticsearch.version | string | `"9.2.0"` |  |
 | openinwoner.eck-operator.enabled | bool | `false` |  |
 | openinwoner.fullnameOverride | string | `"openinwoner"` |  |
