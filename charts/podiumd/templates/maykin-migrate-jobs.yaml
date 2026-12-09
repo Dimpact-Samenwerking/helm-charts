@@ -1,23 +1,27 @@
 {{- /* podiumd-chart-66: a Maykin app's web container runs `manage.py migrate` in its /start.sh, and
      the sub-charts have no value to run it elsewhere. On a fresh install with more than one web
      replica, all pods migrate the empty database at once and all but one restart on "already
-     exists". This pre-install hook migrates once before the Deployments exist; the pods' own
-     migrate then finds nothing to do. Upgrades need no hook: the default rolling update of two
-     replicas (maxSurge 1, maxUnavailable 0) starts one new pod at a time.
-     At pre-install the release's ConfigMap and Secret do not exist yet, so a hook Secret holds
+     exists". This hook migrates once before the Deployment exists; the pods' own migrate then
+     finds nothing to do. It renders only while `lookup` finds no web Deployment of the app: on a
+     fresh install (pre-install) and when an upgrade enables the app (pre-upgrade). An existing
+     Deployment needs no hook: the default rolling update of two replicas (maxSurge 1,
+     maxUnavailable 0) starts one new pod at a time. helm template and --dry-run=client have no
+     cluster, so lookup finds nothing there and they always show the hook.
+     Before the hook the app's ConfigMap and Secret do not exist yet, so a hook Secret holds
      the sub-chart's rendered ConfigMap and Secret data. The Job copies the web container of the
-     sub-chart's own Deployment (security context, pull policy, node selector, env, volumes).
+     sub-chart's own Deployment (security context, pull policy, scheduling, env, volumes).
      EXTRA_VERIFY_CERTS is emptied because the certificate files may come from this release,
      and migrate makes no outgoing calls. */ -}}
 {{- $cfg := .Values.maykinMigrateJobs }}
 {{- if $cfg.enabled }}
-{{- range $alias := splitList " " (include "podiumd.maykinConfigJobApps" .) }}
+{{- range $alias := include "podiumd.setupConfigurationComponents" . | fromYamlArray }}
 {{- $sub := index $.Subcharts $alias }}
 {{- if $sub }}
 {{- $v := $sub.Values }}
 {{- if or (gt (int $v.replicaCount) 1) ($v.autoscaling | default dict).enabled }}
 {{- $cm := include (printf "%s/configmap.yaml" $sub.Template.BasePath) $sub | fromYaml }}
 {{- $name := $cm.metadata.name }}
+{{- if not (lookup "apps/v1" "Deployment" $.Release.Namespace $name) }}
 {{- $data := deepCopy ($cm.data | default dict) }}
 {{- if not $v.existingSecret }}
 {{- $secret := include (printf "%s/secret.yaml" $sub.Template.BasePath) $sub | fromYaml }}
@@ -36,7 +40,7 @@
 {{- $app := index $pod.containers 0 }}
 {{- /* The web container's own env and volumes come along (a settings module or CA bundle from
      <app>.extraVolumes, <app>.extraEnvVars), made optional: what this release creates does not
-     exist yet at pre-install. PersistentVolumeClaims (media) and CSI volumes (Key Vault, needs
+     exist yet when the hook runs. PersistentVolumeClaims (media) and CSI volumes (Key Vault, needs
      this release's SecretProviderClass) are left out; migrate needs neither. */ -}}
 {{- $envFrom := list (dict "secretRef" (dict "name" (printf "%s-migrate" $name))) }}
 {{- range $app.envFrom | default list }}
@@ -56,10 +60,10 @@
 {{- end }}
 {{- end }}
 {{- /* ConfigMaps of this release that a Maykin web pod mounts (name: template). The Job mounts
-     a pre-install copy instead; add an entry when podiumd renders another one. */ -}}
+     a hook copy instead; add an entry when podiumd renders another one. */ -}}
 {{- $ownConfigMaps := dict "openarchiefbeheer-podiumd-settings" "openarchiefbeheer-settings.yaml" }}
 {{- $copies := list }}
-{{- $volumes := list (dict "name" "migrate-tmp" "emptyDir" (dict "sizeLimit" "64Mi")) }}
+{{- $volumes := list }}
 {{- $kept := list }}
 {{- range $pod.volumes | default list }}
 {{- if not (or .persistentVolumeClaim .csi) }}
@@ -85,6 +89,7 @@
 {{- end }}
 {{- end }}
 {{- if not $tmpMounted }}
+{{- $volumes = prepend $volumes (dict "name" "migrate-tmp" "emptyDir" (dict "sizeLimit" "64Mi")) }}
 {{- $mounts = append $mounts (dict "name" "migrate-tmp" "mountPath" "/tmp") }}
 {{- end }}
 {{- range $copies }}
@@ -97,7 +102,7 @@ metadata:
     {{- include "podiumd.labels" $ | nindent 4 }}
     app.kubernetes.io/component: {{ $alias }}
   annotations:
-    "helm.sh/hook": pre-install
+    "helm.sh/hook": pre-install,pre-upgrade
     "helm.sh/hook-weight": "-10"
     "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded,hook-failed
 data:
@@ -112,9 +117,9 @@ metadata:
     {{- include "podiumd.labels" $ | nindent 4 }}
     app.kubernetes.io/component: {{ $alias }}
   annotations:
-    "helm.sh/hook": pre-install
+    "helm.sh/hook": pre-install,pre-upgrade
     "helm.sh/hook-weight": "-10"
-    # Helm deletes it once every pre-install hook has finished, or failed.
+    # Helm deletes it once every hook of this phase has finished, or failed.
     "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded,hook-failed
 type: Opaque
 stringData:
@@ -128,7 +133,7 @@ metadata:
     {{- include "podiumd.labels" $ | nindent 4 }}
     app.kubernetes.io/component: {{ $alias }}
   annotations:
-    "helm.sh/hook": pre-install
+    "helm.sh/hook": pre-install,pre-upgrade
     "helm.sh/hook-weight": "-9"
     # No hook-succeeded: the log stays until ttlSecondsAfterFinished.
     "helm.sh/hook-delete-policy": before-hook-creation
@@ -144,7 +149,7 @@ spec:
     spec:
       restartPolicy: OnFailure
       automountServiceAccountToken: false
-      {{- range $k := list "securityContext" "imagePullSecrets" "tolerations" }}
+      {{- range $k := list "securityContext" "imagePullSecrets" "affinity" "tolerations" }}
       {{- with index $pod $k }}
       {{ $k }}:
         {{- toYaml . | nindent 8 }}
@@ -178,20 +183,21 @@ spec:
             {{- toYaml . | nindent 12 }}
             {{- end }}
           # As the image's /start.sh: wait for the database (pg_isready, like its wait_for_db.sh),
-          # so an unreachable database at pre-install waits instead of restarting the pod.
+          # so an unreachable database during the hook waits instead of restarting the pod.
           command:
             - /bin/sh
             - -c
             - |
               export PGHOST="${DB_HOST:-db}" PGPORT="${DB_PORT:-5432}"
               if command -v pg_isready >/dev/null; then
-                until pg_isready -q; do echo "Waiting for the database..."; sleep 2; done
+                until pg_isready -q; do echo "Waiting for the database at $PGHOST:$PGPORT..."; sleep 2; done
               fi
               exec /app/src/manage.py migrate
           volumeMounts:
             {{- toYaml $mounts | nindent 12 }}
       volumes:
         {{- toYaml $volumes | nindent 8 }}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- end }}
