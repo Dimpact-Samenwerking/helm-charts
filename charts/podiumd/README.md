@@ -645,6 +645,7 @@ PodiumD Helm chart
 | objecten.configuration.data | string | `""` |  |
 | objecten.configuration.demo.enabled | bool | `false` |  |
 | objecten.configuration.enabled | bool | `true` |  |
+| objecten.configuration.extraOidcUrls | list | `[]` | Other public https URLs that route to objecten and need the admin login, e.g. `https://objecttypen.example.nl` while the old objecttypen hostname still routes here. Each gets a redirect URI and web origin on the Keycloak client `objecten`. The host must also be in `objecten.settings.allowedHosts`. |
 | objecten.configuration.initContainer.enabled | bool | `false` |  |
 | objecten.configuration.job.backoffLimit | int | `12` |  |
 | objecten.configuration.job.enabled | bool | `false` |  |
