@@ -986,6 +986,8 @@ openzaak:
         memory: 1Gi
   # -- CELERY_MAX_AGE turns off the event-loop file check of the worker's liveness
   # probe (maykin-common-1), see the CELERY_MAX_AGE entry of this list.
+  # UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM
+  # (podiumd-chart-56); every Maykin app's list has it, and an own list repeats it.
   extraEnvVars:
     # maykin-common-1 (see openinwoner.worker.livenessProbe): the image's
     # /celery_worker_liveness_probe.sh has no switch for the event-loop file but
@@ -995,6 +997,14 @@ openzaak:
     # an environment that sets its own openzaak.extraEnvVars.
     - name: CELERY_MAX_AGE
       value: "315360000"
+    # podiumd-chart-56: start.sh runs uWSGI with --die-on-term, so SIGTERM in a
+    # rolling restart cuts requests in progress (502 at the gateway). This hook
+    # lets the workers finish them first. Every Maykin app's extraEnvVars
+    # repeats it through the anchor, as the Maykin charts have no setting for
+    # it; NOTES warns about an own list without it.
+    - &uwsgiGracefulStop
+      name: UWSGI_HOOK_MASTER_START
+      value: "unix_signal:15 gracefully_kill_them_all"
   nameOverride: openzaak
   fullnameOverride: openzaak
   # -- Off: with service links Kubernetes injects OPENZAAK_PORT=tcp://<service-ip>:80
@@ -1303,6 +1313,9 @@ opennotificaties:
         memory: 386Mi
   nameOverride: opennotificaties
   fullnameOverride: opennotificaties
+  # -- UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it, see openzaak.extraEnvVars.
+  extraEnvVars:
+    - *uwsgiGracefulStop
   # -- Off: with service links Kubernetes injects OPENNOTIFICATIES_PORT=tcp://<service-ip>:80
   # into the web pod, and the image's /start.sh reads that variable as uWSGI's
   # port, so uWSGI fails to start (podiumd-chart-53). The chart sets this on the
@@ -1590,6 +1603,9 @@ objecten:
         memory: 192Mi
   nameOverride: objecten
   fullnameOverride: objecten
+  # -- UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it, see openzaak.extraEnvVars.
+  extraEnvVars:
+    - *uwsgiGracefulStop
   flower:
     # chart default is true; must stay explicit false to match current behavior
     enabled: false
@@ -1626,6 +1642,9 @@ openarchiefbeheer:
   enabled: false
   nameOverride: openarchiefbeheer
   fullnameOverride: openarchiefbeheer
+  # -- UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it, see openzaak.extraEnvVars.
+  extraEnvVars:
+    - *uwsgiGracefulStop
   # Reference to an existing secret with the values needed for django-setup-configuration
   # existingConfigurationSecrets: nil
   # override: values-enable-observability.yaml sets disabled: false and configures the OTLP endpoint
@@ -2054,6 +2073,9 @@ openklant:
         memory: 200Mi
   nameOverride: openklant
   fullnameOverride: openklant
+  # -- UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it, see openzaak.extraEnvVars.
+  extraEnvVars:
+    - *uwsgiGracefulStop
   flower:
     # chart default is true; must stay explicit false to match current behavior
     enabled: false
@@ -2396,6 +2418,9 @@ openformulieren:
         memory: 1536Mi
   nameOverride: openformulieren
   fullnameOverride: openformulieren
+  # -- UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it, see openzaak.extraEnvVars.
+  extraEnvVars:
+    - *uwsgiGracefulStop
   flower:
     enabled: false
   beat:
@@ -2743,6 +2768,9 @@ openinwoner:
         memory: 64Mi
   nameOverride: openinwoner
   fullnameOverride: openinwoner
+  # -- UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it, see openzaak.extraEnvVars.
+  extraEnvVars:
+    - *uwsgiGracefulStop
   nginx:
     securityContext:
       allowPrivilegeEscalation: false
@@ -2831,6 +2859,9 @@ openinwoner:
 
 referentielijsten:
   fullnameOverride: referentielijsten
+  # -- UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it, see openzaak.extraEnvVars.
+  extraEnvVars:
+    - *uwsgiGracefulStop
   enabled: false
   configuration:
     enabled: true
@@ -3059,6 +3090,9 @@ openbeheer:
     tag: "0.9.1@sha256:7c1dfaff1d069afe5d45e421f813078d8112b13c3cf65b5f547e866f6aad4e31"
   nameOverride: openbeheer
   fullnameOverride: openbeheer
+  # -- UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it, see openzaak.extraEnvVars.
+  extraEnvVars:
+    - *uwsgiGracefulStop
   securityContext:
     capabilities:
       drop:
@@ -3232,6 +3266,8 @@ openvtb:
     # and beat (templates/openvtb-celery.yaml).
     - name: NOTIFICATIONS_SOURCE
       value: "openvtb"
+    # podiumd-chart-56: graceful uWSGI stop, see openzaak.extraEnvVars.
+    - *uwsgiGracefulStop
   # The three emptyDir volumes are the only paths Open VTB writes outside its
   # media volume, so the root filesystem can be read-only (securityContext
   # below): /tmp, the worker's probe files in /app/tmp and the beat's
