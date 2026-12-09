@@ -67,6 +67,7 @@ spec:
               name: {{ $kvk.existingSecret | default "openinwoner-kvk" }}
               key: {{ ternary $kvk.existingSecretKey "apiKey" (ne $kvk.existingSecret "") }}
         {{- end }}
+        {{- include "podiumd.otelServiceNameEnv" "openinwoner-configure-kvk" | nindent 8 }}
       envFrom:
         - secretRef:
             name: openinwoner
