@@ -78,6 +78,12 @@
   version: "2.19.2"
   digest: "sha256:f85ef0b31610cbf3ef6c09cbe217f113145e11623aa9ba140abd2e4ffb7bddff"
 
+#   sidecar: openinwoner - elasticsearch 9.2.0 (digest pinned)
+- name: elasticsearch/elasticsearch
+  url: docker.elastic.co/elasticsearch/elasticsearch
+  version: "9.2.0"
+  digest: "sha256:5dde04a980faf9105d6380c39469c645579684f1eab571f224989c22253c13e3"
+
 # zac 5.9.1 -> 5.13.0
 - name: infonl/zaakafhandelcomponent
   url: ghcr.io/infonl/zaakafhandelcomponent
@@ -98,12 +104,6 @@
   url: docker.io/otel/opentelemetry-collector-contrib
   version: "0.166.0"
   digest: "sha256:3e18fe04181de50bdd72e23ad4a4d6214b54351e63d496f1c58127cc4541ad7f"
-#   sidecar: openinwoner - elasticsearch 9.2.0 (digest pinned)
-- name: elasticsearch/elasticsearch
-  url: docker.elastic.co/elasticsearch/elasticsearch
-  version: "9.2.0"
-  digest: "sha256:5dde04a980faf9105d6380c39469c645579684f1eab571f224989c22253c13e3"
-
 #   sidecar: zac - solr 9.11.0-slim (digest changed)
 - name: library/solr
   url: docker.io/library/solr
