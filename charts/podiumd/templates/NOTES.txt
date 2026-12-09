@@ -12,12 +12,12 @@ PodiumD {{ .Chart.AppVersion }} installed as release {{ .Release.Name }} in name
 {{- end }}
 {{- if $hookApps }}
 
-WARNING: configuration Jobs as Helm hooks (podiumd-chart-50)
-------------------------------------------------------------
+WARNING: sub-chart configuration Jobs (podiumd-chart-50)
+--------------------------------------------------------
   These apps set <app>.configuration.job.enabled: true, so their
-  setup_configuration runs as the sub-chart's own hook, one after another,
-  and without OTEL_SERVICE_NAME (podiumd-chart-65). Remove the key to let
-  podiumd run them as parallel Jobs:
+  setup_configuration runs as the sub-chart's own Job instead of podiumd's
+  parallel one, and without OTEL_SERVICE_NAME (podiumd-chart-65). Remove the
+  key to let podiumd run it:
 {{- range $hookApps }}
     {{ . }}.configuration.job.enabled
 {{- end }}
