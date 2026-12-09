@@ -86,6 +86,8 @@ spec:
               ]
           )
           print("ClamAV virus scan configuration applied.")
+      env:
+        {{- include "podiumd.otelServiceNameEnv" "openinwoner-configure-clamav" | nindent 8 }}
       envFrom:
         - secretRef:
             name: openinwoner
