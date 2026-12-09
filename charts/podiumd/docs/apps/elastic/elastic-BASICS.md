@@ -172,7 +172,7 @@ custom resource (the Open Inwoner pattern).
 3. **Configure `nodeSets` per environment**: `count` (1 for dev, 3 for
    production HA), `node.roles`, `node.store.allow_mmap: false` (required on
    AKS without vm.max_map_count tuning), pod resources in `podTemplate`
-   (without `ES_JAVA_OPTS` Elasticsearch sizes its heap to half the memory
+   (without `ES_JAVA_OPTS`, Elasticsearch sizes its heap to half the memory
    limit; if set, keep it at most half), and an explicit `volumeClaimTemplates` (size + storageClass).
    Keep the nodeSet name stable (`default`) — renaming it makes ECK build a
    new StatefulSet and rebalance all data.
