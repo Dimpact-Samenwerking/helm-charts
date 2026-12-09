@@ -150,6 +150,22 @@ environment that disagrees can make `email` admin-only in the realm's user
 profile, or set `oauth_allow_insecure_email_lookup: false` and repair
 recreated accounts by hand.
 
+## Frank!Gateway alert panels through the dashboard sidecar
+
+The Grafana provider `frankgateway-alerts` is gone (podiumd-chart-61). It was
+always defined, while its ConfigMap is off by default, so Grafana logged three
+errors every 30 s (`Cannot read directory`, about 8,600 lines a day). The
+dashboard sidecar now loads the alert panels: the ConfigMap carries the label
+`grafana_dashboard: "1"` and the annotation `grafana_folder: PodiumD_Metrics`,
+and `grafana.sidecar.dashboards` sets `folderAnnotation: grafana_folder` and
+`provider.foldersFromFilesStructure: true`. The panels stay in folder
+PodiumD_Metrics.
+
+No action required. The switch is unchanged:
+`grafana.dashboardsConfigMaps.frankgateway-alerts` turns the panels on. A
+dashboard ConfigMap of the environment's own with the `grafana_dashboard` label
+and no `grafana_folder` annotation stays in the General folder.
+
 ## Deferred (tracked as backlog items, not folded in here)
 
 - **`loki` 6.55.0 → 7.3.0**: the chart's default MinIO images silently

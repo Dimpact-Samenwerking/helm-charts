@@ -161,15 +161,6 @@ helm repo add opentelemetry https://open-telemetry.github.io/opentelemetry-helm-
 | grafana.dashboardProviders."dashboardproviders.yaml".providers[5].orgId | int | `1` |  |
 | grafana.dashboardProviders."dashboardproviders.yaml".providers[5].type | string | `"file"` |  |
 | grafana.dashboardProviders."dashboardproviders.yaml".providers[5].updateIntervalSeconds | int | `30` |  |
-| grafana.dashboardProviders."dashboardproviders.yaml".providers[6].allowUiUpdates | bool | `true` |  |
-| grafana.dashboardProviders."dashboardproviders.yaml".providers[6].disableDeletion | bool | `false` |  |
-| grafana.dashboardProviders."dashboardproviders.yaml".providers[6].editable | bool | `true` |  |
-| grafana.dashboardProviders."dashboardproviders.yaml".providers[6].folder | string | `"PodiumD_Metrics"` |  |
-| grafana.dashboardProviders."dashboardproviders.yaml".providers[6].name | string | `"frankgateway-alerts"` |  |
-| grafana.dashboardProviders."dashboardproviders.yaml".providers[6].options.path | string | `"/var/lib/grafana/dashboards/frankgateway-alerts"` |  |
-| grafana.dashboardProviders."dashboardproviders.yaml".providers[6].orgId | int | `1` |  |
-| grafana.dashboardProviders."dashboardproviders.yaml".providers[6].type | string | `"file"` |  |
-| grafana.dashboardProviders."dashboardproviders.yaml".providers[6].updateIntervalSeconds | int | `30` |  |
 | grafana.dashboardsConfigMaps | object | `{"default":"logging-main-dashboard","frankgateway":"frankgateway-dashboard","logs":"logging-logs","meta":"meta","metrics":"monitoring-metrics-dashboards","metrics-node":"monitoring-metrics-dashboards-node"}` | Dashboard opgenomen in ConfigMap |
 | grafana.datasources."datasources.yaml".apiVersion | int | `1` |  |
 | grafana.datasources."datasources.yaml".datasources[0].access | string | `"proxy"` |  |
@@ -211,8 +202,10 @@ helm repo add opentelemetry https://open-telemetry.github.io/opentelemetry-helm-
 | grafana.resources.requests.cpu | string | `"50m"` |  |
 | grafana.resources.requests.memory | string | `"128Mi"` |  |
 | grafana.sidecar.dashboards.enabled | bool | `true` |  |
+| grafana.sidecar.dashboards.folderAnnotation | string | `"grafana_folder"` | A dashboard ConfigMap with this annotation lands in the folder it names; one without it in the General folder. |
 | grafana.sidecar.dashboards.label | string | `"grafana_dashboard"` |  |
 | grafana.sidecar.dashboards.labelValue | string | `"1"` |  |
+| grafana.sidecar.dashboards.provider.foldersFromFilesStructure | bool | `true` |  |
 | grafana.sidecar.datasources.enabled | bool | `true` |  |
 | grafana.sidecar.resources | object | `{"limits":{"cpu":"100m","memory":"256Mi"},"requests":{"cpu":"10m","memory":"96Mi"}}` | grafana-sc-dashboard and grafana-sc-datasources: about 70Mi each measured on QA |
 | grafana.testFramework.image | object | `{"tag":"1.12.0"}` | bats image settings docker.io/bats/bats:1.12.0 |
