@@ -76,6 +76,8 @@ spec:
               f"Customer interactions API group {group.identifier!r} "
               f"{'created' if created else 'updated'} (service {service.slug!r})."
           )
+      env:
+        {{- include "podiumd.otelServiceNameEnv" "openformulieren-configure-customer-interactions" | nindent 8 }}
       envFrom:
         - secretRef:
             name: openformulieren
