@@ -9,7 +9,6 @@ PodiumD Helm chart
 | Repository | Name | Version |
 |------------|------|---------|
 | @adfinis | keycloak-operator | 1.13.1 |
-| @dimpact | brppersonenmock(brp-personen-mock) | 1.2.9 |
 | @maykinmedia | openarchiefbeheer | 2.1.0 |
 | @maykinmedia | openbeheer | 0.1.3 |
 | @maykinmedia | openformulieren(openforms) | 2.0.0 |
@@ -25,6 +24,7 @@ PodiumD Helm chart
 | @worth-nl | omc(notifynl-omc-nodep) | 0.18.3 |
 | @zac | zac(zaakafhandelcomponent) | 1.0.355 |
 | @zgw-office-addin | zgw-office-addin | 0.0.93 |
+| file://../brp-personen-mock | brppersonenmock(brp-personen-mock) | 1.2.10 |
 | file://../mi-data | mi(mi-data) | 1.1.0 |
 | https://helm.elastic.co | eck-operator | 3.5.0 |
 | https://openbao.github.io/openbao-helm | openbao | 0.30.8 |
