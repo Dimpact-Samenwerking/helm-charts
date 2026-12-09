@@ -11,6 +11,9 @@ spec:
       {{- include "brppersonenmock.selectorLabels" . | nindent 6 }}
   template:
     metadata:
+      annotations:
+        # The pod reads the ConfigMap only at start (envFrom): roll it when the ConfigMap changes.
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
       labels:
         {{- include "brppersonenmock.labels" . | nindent 8 }}
     spec:

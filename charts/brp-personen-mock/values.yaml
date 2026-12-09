@@ -23,3 +23,9 @@ resources:
     cpu: 10m
     memory: 150Mi
 nameOverride: "brp-personen-mock"
+# -- Request headers the mock writes as "***MASKED***" in its request log
+# (SensitiveProperties): it logs every received header, so a caller's API key
+# and bearer token would otherwise be in clear text on stdout.
+maskedHeaders:
+  - X-API-KEY
+  - Authorization
