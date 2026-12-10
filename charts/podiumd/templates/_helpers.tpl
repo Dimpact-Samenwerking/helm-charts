@@ -1429,6 +1429,30 @@ Usage: {{- $missing := include "podiumd.allowedHostsWithoutClusterName" . | from
 {{- end -}}
 
 {{/*
+podiumd-chart-56: the enabled Maykin apps whose extraEnvVars lacks
+UWSGI_HOOK_MASTER_START. The chart sets it in every app's extraEnvVars, and an
+environment's own list replaces that list, so uWSGI again cuts requests in
+progress on SIGTERM. A string is a template the subchart renders with tpl.
+Usage: {{- $apps := include "podiumd.withoutUwsgiGracefulStop" . | fromYamlArray }}
+*/}}
+{{- define "podiumd.withoutUwsgiGracefulStop" -}}
+{{- $out := list -}}
+{{- range $comp := include "podiumd.setupConfigurationComponents" . | fromYamlArray -}}
+{{- if include "podiumd.dependencyEnabled" (index $.Values $comp | default dict) -}}
+{{- $envs := (index $.Subcharts $comp).Values.extraEnvVars | default list -}}
+{{- $found := false -}}
+{{- if kindIs "string" $envs -}}
+{{- $found = contains "UWSGI_HOOK_MASTER_START" $envs -}}
+{{- else -}}
+{{- range $envs -}}{{- if eq (toString .name) "UWSGI_HOOK_MASTER_START" -}}{{- $found = true -}}{{- end -}}{{- end -}}
+{{- end -}}
+{{- if not $found -}}{{- $out = append $out $comp -}}{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- toYaml $out -}}
+{{- end -}}
+
+{{/*
 The fullname a subchart gives its resources with the standard Helm
 <chart>.fullname helper: fullnameOverride, else <release>-<nameOverride or
 chart name>, or just <release> when that already contains the name. For
