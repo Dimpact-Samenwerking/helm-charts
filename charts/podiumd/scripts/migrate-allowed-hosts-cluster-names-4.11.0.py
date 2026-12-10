@@ -83,9 +83,17 @@ def chart_defaults() -> dict:
     return _defaults
 
 
+def _app_block(doc: dict, app: str) -> dict:
+    """The file's `app` mapping, {} when absent."""
+    block = doc.get(app) or {}
+    if not isinstance(block, dict):
+        raise MigrationError(f"{app} is not a mapping")
+    return block
+
+
 def _setting(doc: dict, app: str, key: str):
     """The app's top-level `key`: the file's value when it sets one, else the chart default."""
-    own = doc.get(app) or {}
+    own = _app_block(doc, app)
     if key in own:
         return own[key]
     return (chart_defaults().get(app) or {}).get(key)
@@ -151,7 +159,7 @@ def migrate_text(text: str, args: argparse.Namespace | None = None) -> tuple[str
     want = copy.deepcopy(doc)
     notes: list[str] = []
     for app in APPS:
-        settings = (doc.get(app) or {}).get("settings") or {}
+        settings = _app_block(doc, app).get("settings") or {}
         if not isinstance(settings, dict) or "allowedHosts" not in settings or not _enabled(doc, app):
             continue
         value = settings["allowedHosts"]

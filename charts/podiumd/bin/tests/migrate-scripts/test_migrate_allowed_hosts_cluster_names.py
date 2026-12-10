@@ -79,3 +79,8 @@ def test_a_placeholder_gets_a_check_note(hosts: ModuleType):
     new, notes = hosts.migrate_text(text, args())
     assert new == text
     assert notes[0].startswith("CHECK openzaak.settings.allowedHosts is a placeholder")
+
+
+def test_an_app_that_is_not_a_mapping_is_a_migration_error(hosts: ModuleType):
+    with pytest.raises(hosts.MigrationError, match="openzaak is not a mapping"):
+        hosts.migrate_text("openzaak: on\n", args())
