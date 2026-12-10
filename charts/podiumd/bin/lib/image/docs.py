@@ -18,6 +18,7 @@ from lib.chart.historical_baselines import baseline_lookup
 from lib.chart.historical_baselines import sidecar_baseline_version
 from lib.chart.pull_and_subchart_resolution import resolved_digest_pin
 from lib.chart.registered_paths import component_chart_versions
+from lib.chart.repo_and_path_resolution import RepoGroups
 from lib.chart.repo_and_path_resolution import full_repository_for_path
 from lib.chart.repo_and_path_resolution import paths_by_repository
 from lib.chart.repo_and_path_resolution import repo_group_representative
@@ -66,7 +67,7 @@ class _SidecarScanState:
     canonical_names: dict[str, ValuesPath]
     current_paths: dict[ValuesPath, str]
     baseline_paths: dict[ValuesPath, str]
-    baseline_repo_groups: dict[str, list[ValuesPath]]
+    baseline_repo_groups: RepoGroups
     matched_paths: set[ValuesPath]
 
 
@@ -535,15 +536,15 @@ def _resolve_baseline_entry(
 
 
 def _resolve_baseline_entries(
-    ctx: _BaselineManifestContext, current_paths: dict[ValuesPath, str], repo_groups: dict[str, list[ValuesPath]]
+    ctx: _BaselineManifestContext, current_paths: dict[ValuesPath, str], repo_groups: RepoGroups
 ) -> tuple[list[BaselineEntry], list[str]]:
-    """(resolved entries sorted by sort_key, skipped repos) for every group in repo_groups."""
+    """(resolved entries sorted by sort_key, skipped repository group keys) for every group in repo_groups."""
     resolved: list[BaselineEntry] = []
     skipped: list[str] = []
-    for repo, group_paths in repo_groups.items():
-        entry = _resolve_baseline_entry(ctx, current_paths, repo, group_paths)
+    for group, group_paths in repo_groups.items():
+        entry = _resolve_baseline_entry(ctx, current_paths, group.repository, group_paths)
         if entry is None:
-            skipped.append(repo)
+            skipped.append(str(group))
         else:
             resolved.append(entry)
     resolved.sort(key=lambda entry: entry[0])
@@ -582,14 +583,14 @@ def regenerate_images_baseline(
     Includes every chart_image_paths path plus live images defined only in a
     vendored subchart's defaults (a null tag resolving to its appVersion),
     gated by `rendered_paths` so condition/tag-disabled charts are left out.
-    One entry per repository, in path_order_key order like
+    One entry per repository group (paths_by_repository), in path_order_key order like
     images-<target>.yaml; never incremental.
 
     `name` is the stripped repository, `url` the host-qualified one;
     the digest comes from the pin or, failing that, a registry lookup.
     Repository resolution stays offline (allow_pull=False).
 
-    Returns (written, skipped, changed): entry count, repos whose url or
+    Returns (written, skipped, changed): entry count, repository group keys whose url or
     digest couldn't be resolved, and whether the content differs (the file
     is written only then).
     """

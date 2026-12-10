@@ -13,10 +13,13 @@ from typing import TypedDict
 from urllib.error import HTTPError
 from urllib.error import URLError
 
+from lib.chart.chart_yaml import ChartDependency
 from lib.chart.chart_yaml import chart_dir_dependencies
 from lib.chart.pull_and_subchart_resolution import resolved_digest_pin
 from lib.chart.registered_paths import split_version_fields
 from lib.chart.repo_and_path_resolution import RepositoryResolver
+from lib.chart.repo_and_path_resolution import repo_group_key_of
+from lib.chart.repo_and_path_resolution import split_repository_keys
 from lib.chart.values_tree_primitives import ValuesPath
 from lib.chart.yaml_alias_groups import scalar_lines_in_text
 from lib.cli import noun_for
@@ -148,23 +151,25 @@ def find_sibling_registry(lines: list[str], tag_line_index: int, tag_indent: int
     return _sibling_field(lines, tag_line_index, tag_indent, ACTIVE_REGISTRY_RE)
 
 
-def find_inconsistent_version_pins(pins: list[ImagePin]) -> dict[str, RepeatedPin]:
+def find_inconsistent_version_pins(pins: list[ImagePin], split_keys: frozenset[str]) -> dict[str, RepeatedPin]:
     """Repositories pinned as a literal (non-alias) "tag:" in more than one place; always a problem.
 
     "duplicate": all pins agree, but one should alias the other's anchor or
     they will drift on the next bump. "drift": versions or digests differ
     (a deliberate variant would also have to fail here).
 
-    Grouped by the exact repository string, not basename (docker.io/x/tool
-    and ghcr.io/y/tool differ). Paths sharing one line are one literal pin
-    (aliases of an anchor). Returns {repository: {"kind": ..., "pins":
+    Grouped as paths_by_repository groups them (repo_group_key_of, `split_keys`:
+    split_repository_keys), keyed by the group's str ("<repository>" or
+    "<repository> in <component>"). Paths sharing one line are one literal pin
+    (aliases of an anchor). Returns {group: {"kind": ..., "pins":
     [((version, digest), [line, ...]), ...]}}; single pins omitted.
     """
     by_repo: dict[str, dict[int, VersionDigest]] = {}
     for pin in pins:
         # line 0 (inside a sequence) can't tell pins apart; never collapse those.
         if pin["repository"] and pin["digest"] and pin["line"]:
-            repo_pins = by_repo.setdefault(pin["repository"], {})
+            group = repo_group_key_of(pin["repository"], pin["path"], split_keys)
+            repo_pins = by_repo.setdefault(str(group), {})
             repo_pins[pin["line"]] = (pin["version"], pin["digest"])
     return {repo: _repeated_pin(entries) for repo, entries in by_repo.items() if len(entries) > 1}
 
@@ -360,22 +365,27 @@ def _pin_line(
 
 
 def scan_image_pins(chart_dir: Path, *, allow_pull: bool = False) -> list[ImagePin]:
-    """Every pinned image of chart_dir's values.yaml, in line order.
+    """image_pins of chart_dir's values.yaml; Chart.yaml supplies the dependencies."""
+    text = (chart_dir / "values.yaml").read_text(encoding="utf-8")
+    return image_pins(chart_dir, text, chart_dir_dependencies(chart_dir), allow_pull=allow_pull)
+
+
+def image_pins(chart_dir: Path, text: str, deps: list[ChartDependency], *, allow_pull: bool = False) -> list[ImagePin]:
+    """Every pinned image of values.yaml `text`, in line order; chart_dir gives the settings and vendored charts.
 
     The paths are chart_image_paths (image tag blocks, registered version
-    fields such as eck-stack's, global.images); the digest is the tag's own
-    "@sha256:" or its registered sibling field (resolved_digest_pin, e.g.
-    keycloak's "sha:"); the repository comes from RepositoryResolver.
+    fields such as eck-stack's, registered image reference strings,
+    global.images); the digest is the tag's own "@sha256:" or its registered
+    sibling field (resolved_digest_pin, e.g. keycloak's "sha:"); the
+    repository comes from RepositoryResolver.
     """
-    text = (chart_dir / "values.yaml").read_text(encoding="utf-8")
     values = parse_yaml_mapping(text, "values.yaml")
-    deps = chart_dir_dependencies(chart_dir)
     resolver = RepositoryResolver(chart_dir, deps, values, allow_pull=allow_pull)
     sibling_fields = digest_pinning_exceptions(chart_dir)
     lines = scalar_lines_in_text(text)
 
     pins: list[ImagePin] = []
-    for path, tag in chart_image_paths(values, deps).items():
+    for path, tag in chart_image_paths(values, deps, chart_dir).items():
         version, _, digest = (resolved_digest_pin(values, path, tag, sibling_fields) or tag).partition("@sha256:")
         pins.append(
             {
@@ -833,7 +843,7 @@ def check_image_digests(chart_dir: Path):
     _print_unverifiable_pins(acc.unverifiable)
     _print_warning_and_stale_notes(acc)
 
-    inconsistent = find_inconsistent_version_pins(pins)
+    inconsistent = find_inconsistent_version_pins(pins, split_repository_keys(chart_dir))
     duplicates = {repository: finding for repository, finding in inconsistent.items() if finding["kind"] == "duplicate"}
     drifted = {repository: finding for repository, finding in inconsistent.items() if finding["kind"] == "drift"}
     _print_duplicate_pins(duplicates)

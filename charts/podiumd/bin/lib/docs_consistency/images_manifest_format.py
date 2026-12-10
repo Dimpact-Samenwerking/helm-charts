@@ -13,24 +13,31 @@ import yaml
 
 from lib.chart.chart_yaml import ChartDependency
 from lib.chart.registered_paths import native_components
+from lib.chart.repo_and_path_resolution import RepoGroupKey
 from lib.chart.repo_and_path_resolution import RepoGroups
+from lib.chart.repo_and_path_resolution import group_repositories
 from lib.chart.repo_and_path_resolution import repository_group_key
 from lib.chart.values_tree_primitives import ValuesPath
 from lib.chart.values_tree_primitives import dep_for_values_key
 from lib.chart.values_tree_primitives import values_key_of
 from lib.component_docs.images_manifest_changes_header import uncovered_manifest_entries
+from lib.fix_doc_consistency import manifest_entries_core
 from lib.image.repository_check import find_images_without_repository
 from lib.images_manifest import ManifestEntry
 from lib.images_manifest import ParsedManifest
 from lib.images_manifest import entry_line_indices
 from lib.images_manifest import images_manifest_problem
 from lib.images_manifest import is_images_manifest
+from lib.images_manifest import with_own_comments
+from lib.settings import DigestPinningException
 from lib.upgradedoc.app_version_and_image_paths import actual_app_version
-from lib.upgradedoc.app_version_and_image_paths import chart_image_paths
-from lib.upgradedoc.chart_image_index import ChartImageIndex
+from lib.upgradedoc.app_version_and_image_paths import entry_group_path
+from lib.upgradedoc.app_version_and_image_paths import is_unprefixed_split_entry
+from lib.upgradedoc.chart_image_index import StateImageIndexes
 from lib.upgradedoc.chart_image_index import entry_resolution_of
 from lib.upgradedoc.consistency_checks import find_wrong_dependency_claims
 from lib.upgradedoc.consistency_checks import resolve_component_identity
+from lib.upgradedoc.grouped_comments import find_grouped_comment_line
 from lib.upgradedoc.grouped_comments import find_grouped_preceding_comment
 from lib.upgradedoc.grouped_comments import parse_changes_block
 from lib.upgradedoc.grouped_comments import path_display_name
@@ -61,6 +68,7 @@ class ManifestCheckContext:
     values: YamlMapping
     baseline_values: YamlMapping | None
     chart_dir: Path | None = None
+    baseline_deps: list[ChartDependency] | None = None
 
 
 @dataclass
@@ -70,6 +78,7 @@ class ResolvedManifest:
     entries: list[ManifestEntry]
     resolution: EntryResolution
     repo_groups: RepoGroups
+    sibling_fields: dict[ValuesPath, DigestPinningException]
 
 
 @dataclass
@@ -94,17 +103,18 @@ def entries_without_mention(text: str, entries: list[ManifestEntry], resolution:
     return sorted({name for _idx, name in uncovered_manifest_entries(lines, resolution)})
 
 
-def _manifest_resolution_context(context: ManifestCheckContext) -> tuple[RepoGroups, EntryResolution]:
-    """(repo_groups, EntryResolution) derived from `context`, computed once up front.
+def _manifest_resolution_context(context: ManifestCheckContext) -> tuple[StateImageIndexes, EntryResolution]:
+    """(StateImageIndexes, the target's EntryResolution) derived from `context`, computed once up front.
 
     Needed early: canonical "<key> - <image-basename>" Changes items resolve via their known
     values-tree path, which text-only matching can't do. Empty chart_dir-gated parts
     when context.chart_dir is None.
     """
-    index = ChartImageIndex(context.chart_dir, context.deps, context.values)
+    indexes = StateImageIndexes.build(context.chart_dir, context.deps, context.values, context.baseline_values)
+    index = indexes.target
     if context.chart_dir is None:
-        return {}, build_entry_resolution(context.deps, index.values, {}, {}, index.paths)
-    return index.repo_groups, entry_resolution_of(index)
+        return indexes, build_entry_resolution(context.deps, index.values, {}, {}, index.paths)
+    return indexes, entry_resolution_of(index)
 
 
 def _item_version_mismatches(
@@ -131,8 +141,10 @@ def _entries_by_path(resolved: ResolvedManifest) -> dict[ValuesPath, ManifestEnt
     resolution = resolved.resolution
     by_path: dict[ValuesPath, ManifestEntry] = {}
     for entry in resolved.entries:
-        path = resolution.entry_path(entry["name"])
-        for group_path in resolved.repo_groups.get(entry["name"], [] if path is None else [path]):
+        group = resolution.entry_group(entry)
+        path = entry_group_path(entry, group, resolution.current_paths, resolution.repo_map)
+        fallback = [] if path is None else [path]
+        for group_path in fallback if group is None else resolved.repo_groups.get(group, fallback):
             by_path.setdefault(group_path, entry)
     return by_path
 
@@ -209,7 +221,7 @@ def _comment_version_mismatches(
         issues.append(f'{name}: entry "{entry["name"]}" comment says target "{target}", entry version is "{version}"')
 
     if baseline_paths:
-        path = resolution.entry_path(entry["name"])
+        path = resolution.entry_path(entry)
         baseline_tag = baseline_paths.get(path) if path else None
         baseline_version = baseline_tag.split("@")[0] if baseline_tag else None
         source = extract_source_version(comment)
@@ -226,9 +238,9 @@ def _entry_comment_issues(
     lines: list[str],
     resolved: ResolvedManifest,
     entry_starts: list[int],
-    baseline_paths: dict[ValuesPath, str],
+    comments: "_CommentExpectation",
 ):
-    """One issue per entry whose preceding comment is missing or disagrees on versions.
+    """One issue per entry whose preceding comment is missing or disagrees on versions or status word.
 
     A single issue instead when parsed entries and "- name:" lines differ in count, since
     they can't then be paired.
@@ -254,8 +266,53 @@ def _entry_comment_issues(
         if not comment:
             issues.append(f'{name}: entry "{entry["name"]}" has no preceding comment')
             continue
-        issues.extend(_comment_version_mismatches(name, entry, comment, resolved.resolution, baseline_paths))
+        mismatches = _comment_version_mismatches(name, entry, comment, resolved.resolution, comments.baseline_paths)
+        if not mismatches:
+            comment_idx = find_grouped_comment_line(lines, resolved.entries, entry_starts, index, is_same_group)
+            mismatches = _comment_status_mismatch(name, entry, comment_idx, lines, comments.written_lines)
+        issues.extend(mismatches)
     return issues
+
+
+@dataclass(frozen=True)
+class _CommentExpectation:
+    """The baseline paths, and the manifest's lines as fix_images_manifest_entries writes them (None
+    without a baseline): what an entry comment is checked against."""
+
+    baseline_paths: dict[ValuesPath, str]
+    written_lines: list[str] | None
+
+
+def _written_comment_lines(text: str, resolved: ResolvedManifest, context: ManifestCheckContext) -> list[str] | None:
+    """`text`'s lines after fix_images_manifest_entries, the writer of the entry comments; None without a baseline."""
+    if not context.baseline_values or context.chart_dir is None:
+        return None
+    written, _changed, _unresolved = manifest_entries_core.fix_images_manifest_entries(
+        text,
+        manifest_entries_core.ManifestEntriesContext(
+            context.chart_dir,
+            context.deps,
+            context.values,
+            context.baseline_values,
+            resolved.resolution.repo_map,
+            baseline_release=manifest_entries_core.BaselineRelease(
+                context.upgrade_docs_baseline, context.baseline_deps
+            ),
+        ),
+    )
+    return written.splitlines()
+
+
+def _comment_status_mismatch(
+    name: str, entry: ManifestEntry, comment_idx: int | None, lines: list[str], written_lines: list[str] | None
+) -> list[str]:
+    """An issue when the writer would rewrite this entry's comment line, e.g. its status word."""
+    if comment_idx is None or written_lines is None or len(written_lines) != len(lines):
+        return []
+    current, written = lines[comment_idx].strip(), written_lines[comment_idx].strip()
+    if current == written:
+        return []
+    return [f'{name}: entry "{entry["name"]}" comment "{current}" should be "{written}"']
 
 
 def _sidecar_header_issues(name: str, parsed: ParsedManifest, resolution: EntryResolution):
@@ -303,7 +360,7 @@ def expected_entry_name(entry: ManifestEntry) -> str | None:
     return repository_group_key(url) if isinstance(url, str) else None
 
 
-def _renamable_entry_names(entries: list[ManifestEntry], repo_map: Mapping[str, ValuesPath]) -> set[str]:
+def _renamable_entry_names(entries: list[ManifestEntry], repo_map: Mapping[RepoGroupKey, ValuesPath]) -> set[str]:
     """Names that differ from expected_entry_name but are known repositories.
 
     Renaming would make them resolve, so _entry_name_issues already reports them.
@@ -313,7 +370,7 @@ def _renamable_entry_names(entries: list[ManifestEntry], repo_map: Mapping[str, 
         for entry in entries
         if (expected := expected_entry_name(entry)) is not None
         and str(entry["name"]) != expected
-        and expected in repo_map
+        and expected in group_repositories(repo_map)
     }
 
 
@@ -334,7 +391,7 @@ def _list_diff_issues(name: str, inputs: ListDiffInputs, context: ManifestCheckC
     if context.chart_dir is None:
         return []
     unresolvable_paths = set(find_images_without_repository(context.chart_dir))
-    missing_paths, stale_entry_names, unmatched_entry_names = find_images_manifest_list_diff(
+    missing_paths, stale_entries, unmatched_entries = find_images_manifest_list_diff(
         ManifestDiffInputs(
             inputs.manifest.entries,
             inputs.manifest.resolution.current_paths,
@@ -348,6 +405,7 @@ def _list_diff_issues(name: str, inputs: ListDiffInputs, context: ManifestCheckC
                 upgrade_docs_baseline=context.upgrade_docs_baseline,
                 values=context.values,
                 baseline_values=context.baseline_values,
+                sibling_fields=inputs.manifest.sibling_fields,
             ),
         )
     )
@@ -358,15 +416,19 @@ def _list_diff_issues(name: str, inputs: ListDiffInputs, context: ManifestCheckC
         for path in missing_paths
     ]
     issues.extend(
-        f'{name}: entry "{entry_name}" is listed but its image did not change vs {context.upgrade_docs_baseline}'
-        for entry_name in stale_entry_names
+        f'{name}: entry "{entry["name"]}" is listed but its image did not change vs {context.upgrade_docs_baseline}'
+        for entry in stale_entries
     )
-    renamable = _renamable_entry_names(inputs.manifest.entries, inputs.manifest.resolution.repo_map)
-    issues.extend(
-        f'{name}: entry "{entry_name}" is wrong or stale — not found in Chart.yaml or values.yaml'
-        for entry_name in unmatched_entry_names
-        if entry_name not in renamable
-    )
+    repo_map = inputs.manifest.resolution.repo_map
+    renamable = _renamable_entry_names(inputs.manifest.entries, repo_map)
+    for entry in unmatched_entries:
+        if is_unprefixed_split_entry(entry, repo_map):
+            issues.append(
+                f'{name}: entry "{entry["name"]}" (one group per component, split_repositories) needs a comment '
+                f'starting with its component, e.g. "<component> - <image> <version>"'
+            )
+        elif entry["name"] not in renamable:
+            issues.append(f'{name}: entry "{entry["name"]}" is wrong or stale — not found in Chart.yaml or values.yaml')
     return issues
 
 
@@ -388,18 +450,21 @@ def check_images_manifest_format(images_path: Path, context: ManifestCheckContex
     problem = images_manifest_problem(entries)
     if problem is not None or not is_images_manifest(entries):
         return [f"{images_path.name} {problem}"]
+    entries = with_own_comments(entries, text)
 
     # fix-doc-consistency writes the "Baseline:" and "... vs ..." header lines.
     issues = _entry_name_issues(images_path.name, entries)
 
-    repo_groups, resolution = _manifest_resolution_context(context)
-    resolved = ResolvedManifest(entries, resolution, repo_groups)
+    indexes, resolution = _manifest_resolution_context(context)
+    repo_groups = {} if context.chart_dir is None else indexes.target.repo_groups
+    resolved = ResolvedManifest(entries, resolution, repo_groups, indexes.target.sibling_fields)
     issues.extend(_changes_block_item_issues(images_path.name, text, resolved, context))
 
     lines = text.splitlines()
     line_indices = entry_line_indices(lines)
-    baseline_paths = chart_image_paths(context.baseline_values, context.deps)
-    issues.extend(_entry_comment_issues(images_path.name, lines, resolved, line_indices, baseline_paths))
+    baseline_paths = indexes.baseline_values.paths
+    comments = _CommentExpectation(baseline_paths, _written_comment_lines(text, resolved, context))
+    issues.extend(_entry_comment_issues(images_path.name, lines, resolved, line_indices, comments))
 
     if context.chart_dir is not None:
         parsed = ParsedManifest(entries, line_indices, lines)

@@ -27,7 +27,6 @@ from lib.checks.cve import bucket_of
 from lib.checks.cve import bucket_title
 from lib.checks.cve import classify_rendered_images
 from lib.checks.cve import refs_by_bucket
-from lib.checks.cve import split_image_ref
 from lib.checks.cve import target_label
 from lib.image.digests import ImageTargetPin
 from lib.image.digests import unique_image_targets
@@ -38,6 +37,7 @@ from lib.image.upgrade_cache import load_cache
 from lib.image.upgrade_cache import save_cache
 from lib.registry import find_newer_same_variant_tags
 from lib.registry import parse_repo
+from lib.registry import split_image_ref
 from lib.settings import image_upgrade_cache_ttl_days
 
 

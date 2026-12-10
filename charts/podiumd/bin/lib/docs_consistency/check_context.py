@@ -7,6 +7,7 @@ from pathlib import Path
 
 from lib.chart.chart_state import BaselineState
 from lib.chart.chart_state import ComponentState
+from lib.chart.repo_and_path_resolution import RepoGroupKey
 from lib.chart.values_tree_primitives import ValuesPath
 from lib.settings import DigestPinningException
 from lib.upgradedoc.chart_image_index import ChartImageIndex
@@ -117,5 +118,5 @@ class ManifestEntryScan:
     """images_path/repo_map/sibling_fields for check_images_manifest_entry."""
 
     images_path: Path
-    repo_map: dict[str, ValuesPath]
+    repo_map: dict[RepoGroupKey, ValuesPath]
     sibling_fields: dict[ValuesPath, DigestPinningException]
