@@ -1522,6 +1522,8 @@ objecten:
     # django.contrib.sites; use `settings.siteDomain` below instead (now required).
     # -- Public https URL of this component; the Keycloak client's redirect URIs are built from it. No default: the render fails while the component is enabled and this is empty or an example.nl URL. E.g. `https://objecten.example.nl`.
     oidcUrl: ""
+    # -- Other public https URLs that route to objecten and need the admin login, e.g. `https://objecttypen.example.nl` while the old objecttypen hostname still routes here. Each gets a redirect URI and web origin on the Keycloak client `objecten`. The host must also be in `objecten.settings.allowedHosts`.
+    extraOidcUrls: []
     # -- Enable PKCE (S256) on the Keycloak client. Keep false: the app cannot send PKCE yet (mozilla-django-oidc-db has no OIDC_USE_PKCE setting, and oidc_use_pkce in configuration.data is not read), so with this on the login fails. See docs/apps/keycloak/keycloak-security-updates.md, PKCE Enforcement.
     pkceEnabled: false
   settings:
