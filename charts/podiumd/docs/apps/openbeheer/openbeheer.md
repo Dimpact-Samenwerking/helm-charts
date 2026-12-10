@@ -202,8 +202,9 @@ Verified on johnb00 on 2026-10-13 (open-beheer 0.9.1, Open Object 4.1.0). The ch
 
 The runtime wiring (OIDC provider, `zgw_consumers` services, API configuration) is **not** set
 through the Django admin by hand. It is declared once in `openbeheer.configuration.data` (a YAML
-document) and applied by a Kubernetes Job on install/upgrade
-(`openbeheer.configuration.job.enabled: true`, `ttlSecondsAfterFinished: 600`, `backoffLimit: 6`).
+document) and applied by a Kubernetes Job on install/upgrade: podiumd renders it as the plain Job
+`openbeheer-config-<revision>` with the other Maykin apps' configuration Jobs
+(`openbeheer.configuration.job.enabled: false`, `backoffLimit: 12`).
 The job records a checksum so unchanged config is not re-applied; set
 `openbeheer.configuration.overwrite: true` to force a re-apply.
 
