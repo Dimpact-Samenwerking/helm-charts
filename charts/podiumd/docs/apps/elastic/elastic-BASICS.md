@@ -143,9 +143,9 @@ requests, putting them in the Burstable QoS class (eviction candidates under
 node pressure). Suggested production settings: ES `500m / 4Gi`
 (request = limit for Guaranteed QoS), Kibana `200m / 1Gi`. For Open Inwoner ES, production recommendation is 3 nodes at
 `500m / 4Gi` request, `2000m / 4Gi` limit — a single node is a SPOF for
-search. PDBs are managed by ECK: `kiss-es-default` has `minAvailable: 1`;
-`openinwoner-elasticsearch-es-default` defaults to `minAvailable: 0` and
-should be raised to 1 when running 2+ nodes.
+search. PDBs are managed by ECK, which follows the node count and cluster
+health: one pod at a time while green, so `minAvailable: 2` for KISS's 3
+nodes, and `minAvailable: 0` for a single node (Open Inwoner's default).
 
 ## Integrating Elastic (ECK) as a new app
 
