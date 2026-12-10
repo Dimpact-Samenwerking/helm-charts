@@ -615,6 +615,14 @@ PodiumD Helm chart
 | maykinConfigJobs | object | `{"ttlSecondsAfterFinished":3600,"wait":{"image":{"repository":"docker.io/alpine/k8s","tag":"1.37.2@sha256:7a82aeefea3d554a43a8676b137f2b88bae6c1fe11c13862b191b3a086cc28c0"},"nodeSelector":{},"resources":{"limits":{"cpu":"100m","memory":"64Mi"},"requests":{"cpu":"10m","memory":"32Mi"}},"restartLimit":2}}` | podiumd-chart-50 (interim): podiumd runs the Maykin apps' setup_configuration Jobs as plain Jobs that start together, and this post-install/post-upgrade hook waits for all of them; it fails the deploy when one of them fails. |
 | maykinConfigJobs.ttlSecondsAfterFinished | int | `3600` | Seconds a finished configuration Job stays. A Job of a failed revision is never pruned by Helm, so the TTL removes it. |
 | maykinConfigJobs.wait.restartLimit | int | `2` | Restarts of a configuration Job, after Keycloak, the podiumd realm and the app's own rollout are ready, before the wait hook fails the deploy. |
+| maykinMigrateJobs.activeDeadlineSeconds | int | `1200` | Seconds before the hook Job fails, the first migration of an empty database included. Helm waits for a hook only up to its own `--timeout` (default 5m), and then fails the whole install or upgrade; give `--timeout` at least the slowest app's first migration (Open Inwoner about 2 minutes on minikube). |
+| maykinMigrateJobs.backoffLimit | int | `10` | Retries when `manage.py migrate` fails. The wait for the database does not count: the Job waits for it with `pg_isready`. |
+| maykinMigrateJobs.enabled | bool | `true` | podiumd-chart-66: migrate a Maykin app's empty database once, in a hook, before its web Deployment exists: on a fresh install (pre-install), and when an upgrade enables the app (pre-upgrade). Only for an app with more than one web replica (or autoscaling). Without it every web pod migrates at start and all but one restart on "already exists". |
+| maykinMigrateJobs.resources.limits.cpu | string | `"1"` |  |
+| maykinMigrateJobs.resources.limits.memory | string | `"768Mi"` |  |
+| maykinMigrateJobs.resources.requests.cpu | string | `"100m"` |  |
+| maykinMigrateJobs.resources.requests.memory | string | `"384Mi"` |  |
+| maykinMigrateJobs.ttlSecondsAfterFinished | int | `3600` | Seconds the finished hook Job stays, for its log. |
 | mi.enabled | bool | `false` |  |
 | mi.image.registry | string | `"mcr.microsoft.com"` |  |
 | mi.image.repository | string | `"azure-cli"` |  |
