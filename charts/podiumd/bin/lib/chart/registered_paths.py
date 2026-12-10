@@ -10,14 +10,18 @@ from lib.chart.paths import CHART_DIR
 from lib.chart.values_tree_primitives import ValuesPath
 from lib.chart.values_tree_primitives import dep_for_values_key
 from lib.chart.values_tree_primitives import is_same_name
+from lib.chart.values_tree_primitives import text_at
 from lib.chart.values_tree_primitives import values_key_of
+from lib.registry import split_image_ref
 from lib.settings import resolution_default_image_paths
 from lib.settings import resolution_embedded_images
 from lib.settings import resolution_image_paths
+from lib.settings import resolution_image_references
 from lib.settings import resolution_lockstep_components
 from lib.settings import resolution_native_components
 from lib.settings import resolution_version_paths
 from lib.settings import resolution_version_repo_paths
+from lib.yaml_types import YamlMapping
 
 
 def component_image_paths(chart_dir: Path | None = None):
@@ -47,6 +51,43 @@ def component_version_paths(chart_dir: Path | None = None):
 def version_paths_for(component: str, chart_dir: Path | None = None):
     """`component`'s registered bare-version path(s), or []; no generic fallback makes sense for a scalar."""
     return component_version_paths(chart_dir).get(component, [])
+
+
+def image_references(chart_dir: Path | None = None) -> dict[ValuesPath, ValuesPath]:
+    """{path of a whole image reference string: path of the version the chart runs without it}.
+
+    chart_dir defaults to CHART_DIR."""
+    return {
+        tuple(image.split(".")): tuple(version.split("."))
+        for image, version in resolution_image_references(chart_dir or CHART_DIR).items()
+    }
+
+
+class ImageReference(NamedTuple):
+    """The parts of a registered image reference string (registered_image_reference)."""
+
+    repository: str
+    tag: str
+    digest: str | None
+
+    @property
+    def pinned_tag(self) -> str:
+        """ "<tag>[@sha256:<digest>]", as an image block's "tag:" holds it."""
+        return f"{self.tag}@sha256:{self.digest}" if self.digest else self.tag
+
+
+def registered_image_reference(
+    values: YamlMapping | None, path: ValuesPath, chart_dir: Path | None = None
+) -> ImageReference | None:
+    """The "<repository>:<tag>[@sha256:<digest>]" string at `path`, split; None unless image_references
+    registers `path` and the string there has a tag. chart_dir defaults to CHART_DIR."""
+    if path not in image_references(chart_dir):
+        return None
+    reference = text_at(values, ".".join(path))
+    if not reference:
+        return None
+    repository, tag, digest = split_image_ref(reference)
+    return None if tag is None else ImageReference(repository, tag, digest)
 
 
 def split_version_fields(chart_dir: Path | None = None) -> dict[str, str]:

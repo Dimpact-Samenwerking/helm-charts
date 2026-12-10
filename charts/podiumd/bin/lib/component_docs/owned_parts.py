@@ -14,6 +14,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from lib.component_docs.doc_lines import remove_lines
+from lib.upgradedoc.grouped_comments import VERSION_STATUS_PATTERN
 from lib.upgradedoc.sorting_and_ordering import HeadingBlock
 
 BLANK = "blank"
@@ -21,7 +22,7 @@ BLANK = "blank"
 # A generated heading: "<name> <version transition>[ (chart ...)]", as version_transition /
 # component_version_cell and the chart suffixes write it.
 _GENERATED_HEADING_RE = re.compile(
-    r"^(?P<name>.+?) (?:\S+ → \S+|\S+ \((?:new|unchanged|digest changed|removed)\))(?: \(chart [^)]*\))?$"
+    rf"^(?P<name>.+?) (?:\S+ → \S+|\S+ \((?:{VERSION_STATUS_PATTERN}|removed)\))(?: \(chart [^)]*\))?$"
 )
 
 

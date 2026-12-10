@@ -13,13 +13,13 @@ import pytest
 
 from lib import registry
 from lib.checks import root_containers
-from lib.checks.cve import split_image_ref
 from lib.checks.root_containers import RunAs
 from lib.checks.root_containers import check_root_containers
 from lib.checks.root_containers import effective_run_as
 from lib.checks.root_containers import is_root_image_user
 from lib.checks.root_containers import root_verdict
 from lib.registry import image_config_user
+from lib.registry import split_image_ref
 from lib.render_scope import RenderedDocs
 from lib.render_scope import rendered_containers
 from lib.render_scope import split_rendered_by_source

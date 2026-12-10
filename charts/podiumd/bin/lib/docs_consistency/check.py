@@ -183,6 +183,7 @@ def _has_no_format_issues(ctx: DocsCheckContext, images_path: Path, findings: Fi
         ctx.current.values,
         ctx.baseline.values if ctx.baseline_ref else {},
         chart_dir=ctx.chart_dir,
+        baseline_deps=ctx.baseline.deps if ctx.baseline_ref else None,
     )
     format_issues = check_images_manifest_format(images_path, manifest_check_context)
     if not format_issues:

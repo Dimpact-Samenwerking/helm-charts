@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from lib.cli import noun_for
 from lib.images_manifest import BARE_CHANGES_HEADER_RE
 from lib.images_manifest import CHANGES_ITEM_RE
-from lib.images_manifest import ENTRY_NAME_RE
+from lib.images_manifest import parse_manifest_lines
 from lib.line_spans import consecutive_spans
 from lib.upgradedoc.images_manifest_ordering import EntryResolution
 from lib.upgradedoc.images_manifest_ordering import match_item_display_name
@@ -214,12 +214,12 @@ def uncovered_manifest_entries(lines: list[str], resolution: EntryResolution) ->
     entry resolving to no image path, or whose display name is only the raw
     dotted path, is skipped: not prose worth adding.
     """
+    parsed = parse_manifest_lines("".join(lines))
+    if parsed is None:
+        return []
     entries: list[tuple[int, str, bool]] = []
-    for idx, line in enumerate(lines):
-        name_match = ENTRY_NAME_RE.match(line)
-        if name_match is None:
-            continue
-        resolved = resolution.entry_display_name(name_match.group(1))
+    for entry, idx in zip(parsed.entries, parsed.entry_line_indices, strict=True):
+        resolved = resolution.entry_display_name(entry)
         if resolved is not None:
             path, display_name = resolved
             entries.append((idx, display_name, display_name == ".".join(path)))

@@ -9,8 +9,12 @@ from typing import NamedTuple
 
 from lib.chart.chart_yaml import ChartDependency
 from lib.chart.historical_baselines import baseline_lookup
+from lib.chart.pull_and_subchart_resolution import DigestChange
+from lib.chart.pull_and_subchart_resolution import path_digest_change
 from lib.chart.pull_and_subchart_resolution import resolved_digest_pin
 from lib.chart.registered_paths import is_primary_image_path
+from lib.chart.repo_and_path_resolution import RepoGroupKey
+from lib.chart.repo_and_path_resolution import RepoGroups
 from lib.chart.repo_and_path_resolution import full_repository_for_path
 from lib.chart.values_tree_primitives import ValuesPath
 from lib.chart.values_tree_primitives import version_of
@@ -26,11 +30,11 @@ from lib.component_docs.images_manifest_changes_header import uncovered_manifest
 from lib.fix_doc_consistency.manifest_entries_core import BaselineRelease
 from lib.fix_doc_consistency.manifest_entries_core import entry_baseline_version
 from lib.image.repository_check import find_images_without_repository
-from lib.images_manifest import ENTRY_NAME_RE
-from lib.images_manifest import entry_line_indices
+from lib.images_manifest import ManifestEntry
+from lib.images_manifest import parse_manifest_lines
 from lib.images_manifest import try_parse_images_manifest
 from lib.settings import DigestPinningException
-from lib.settings import digest_pinning_exceptions
+from lib.upgradedoc.app_version_and_image_paths import is_unprefixed_split_entry
 from lib.upgradedoc.chart_image_index import ChartImageIndex
 from lib.upgradedoc.chart_image_index import StateImageIndexes
 from lib.upgradedoc.chart_image_index import entry_resolution_of
@@ -44,7 +48,6 @@ from lib.upgradedoc.images_manifest_ordering import images_manifest_block_start
 from lib.upgradedoc.sorting_and_ordering import values_key_order
 from lib.upgradedoc.string_and_parsing_basics import extract_source_version
 from lib.upgradedoc.string_and_parsing_basics import extract_target_version
-from lib.upgradedoc.string_and_parsing_basics import normalize_version
 from lib.upgradedoc.version_cells import image_manifest_version_text
 from lib.yaml_types import YamlMapping
 
@@ -88,16 +91,16 @@ class BaselineResolution:
     """Baseline image paths and their repository groups."""
 
     baseline_paths: dict[ValuesPath, str]
-    baseline_repo_groups: dict[str, list[ValuesPath]]
+    baseline_repo_groups: RepoGroups
 
 
 @dataclass
 class RepoResolution:
     """Target repository groups, representative map and reverse map."""
 
-    repo_groups: dict[str, list[ValuesPath]]
-    repo_map: dict[str, ValuesPath]
-    path_to_repo: dict[ValuesPath, str]
+    repo_groups: RepoGroups
+    repo_map: dict[RepoGroupKey, ValuesPath]
+    path_to_repo: dict[ValuesPath, RepoGroupKey]
 
 
 @dataclass
@@ -136,7 +139,7 @@ def _changes_header_text(lines: list[str]):
 
 def _manifest_list_diff(
     text: str, context: MissingEntriesContext, resolution: MissingEntriesResolution
-) -> tuple[list[ValuesPath], list[str], list[str]]:
+) -> tuple[list[ValuesPath], list[ManifestEntry], list[ManifestEntry]]:
     """find_images_manifest_list_diff's result for `text`: the same diff
     verify-podiumd reports."""
     entries = try_parse_images_manifest(text) or []
@@ -154,6 +157,7 @@ def _manifest_list_diff(
                 upgrade_docs_baseline=context.baseline_release.name,
                 values=context.target_values,
                 baseline_values=context.baseline_values,
+                sibling_fields=resolution.sibling_fields,
             ),
         )
     )
@@ -162,15 +166,14 @@ def _manifest_list_diff(
 def _entries_resolution(context: MissingEntriesContext) -> MissingEntriesResolution:
     """Shared per-run resolution for adding and removing entries."""
     target, baseline = context.image_indexes.target, context.image_indexes.baseline_values
-    path_to_repo = {path: repo for repo, group_paths in target.repo_groups.items() for path in group_paths}
     return MissingEntriesResolution(
         target.paths,
         BaselineResolution(baseline.paths, baseline.repo_groups),
-        RepoResolution(target.repo_groups, target.repo_map, path_to_repo),
+        RepoResolution(target.repo_groups, target.repo_map, target.group_of_path),
         set(find_images_without_repository(context.chart_dir)),
         target.canonical_names,
         values_key_order(context.target_values),
-        digest_pinning_exceptions(context.chart_dir),
+        target.sibling_fields,
     )
 
 
@@ -179,7 +182,8 @@ def _entry_fields_for_missing_path(
 ) -> tuple[str, AddedEntryFields | None]:
     """(name, fields) for `path`; fields is None when no repository or
     digest-pinned tag resolves (name is still returned for reporting)."""
-    repo = resolution.repo.path_to_repo.get(path)
+    group = resolution.repo.path_to_repo.get(path)
+    repo = None if group is None else group.repository
     # repo is host-stripped (right for "name:"); "url:" needs the real host.
     full_repo_url = (
         full_repository_for_path(
@@ -196,26 +200,14 @@ def _entry_fields_for_missing_path(
 
 
 def _old_version_and_digest(
-    path: tuple[str, ...],
-    new_version: str,
-    pinned_tag: str,
-    context: MissingEntriesContext,
-    resolution: MissingEntriesResolution,
-) -> tuple[str | None, bool]:
-    """(old_version, digest_only_change) for a new entry's comment: from the
-    baseline path (flagging a same-version re-pin so it doesn't render
+    path: tuple[str, ...], context: MissingEntriesContext, resolution: MissingEntriesResolution
+) -> tuple[str | None, DigestChange | None]:
+    """(old_version, digest change) for a new entry's comment: from the
+    baseline path (path_digest_change for a same-version re-pin, so it doesn't render
     "<v> -> <v>"), else entry_baseline_version."""
     baseline_tag = resolution.baseline.baseline_paths.get(path)
     if baseline_tag:
-        old_version = version_of(baseline_tag)
-        digest_only_change = False
-        if normalize_version(old_version) == normalize_version(new_version):
-            baseline_pinned_tag = resolved_digest_pin(
-                context.baseline_values, path, baseline_tag, resolution.sibling_fields
-            )
-            if baseline_pinned_tag:
-                digest_only_change = pinned_tag.split("@", 1)[1] != baseline_pinned_tag.split("@", 1)[1]
-        return old_version, digest_only_change
+        return version_of(baseline_tag), path_digest_change(context.image_indexes.pin_sides, path)
 
     old_version = entry_baseline_version(
         baseline_lookup(
@@ -224,7 +216,7 @@ def _old_version_and_digest(
         path,
         context.baseline_release,
     )
-    return old_version, False
+    return old_version, None
 
 
 def _manifest_lines_for_insert(text: str):
@@ -259,8 +251,8 @@ def _insert_added_entry(
     """Insert the new entry block, plus a header item unless the header
     already names it (e.g. a lockstep sibling). Returns the text."""
     new_version, digest = fields.pinned_tag.split("@", 1)
-    old_version, digest_only_change = _old_version_and_digest(path, new_version, fields.pinned_tag, context, resolution)
-    version_text = image_manifest_version_text(old_version, new_version, digest_only_change=digest_only_change)
+    old_version, change = _old_version_and_digest(path, context, resolution)
+    version_text = image_manifest_version_text(old_version, new_version, digest=change)
     version_text = f"{fields.name} {version_text}"
 
     lines = _manifest_lines_for_insert(text)
@@ -341,7 +333,7 @@ def add_missing_manifest_entries(text: str, context: MissingEntriesContext) -> M
     indices need no bookkeeping. Global image paths take part directly and
     represent their repository group, so a shared image gets one entry."""
     resolution = context.resolution
-    missing_paths, _stale_entry_names, _unmatched_entry_names = _manifest_list_diff(text, context, resolution)
+    missing_paths, _stale_entries, _unmatched_entries = _manifest_list_diff(text, context, resolution)
 
     added_names: list[str] = []
     skipped_names: list[str] = []
@@ -359,18 +351,18 @@ def add_missing_manifest_entries(text: str, context: MissingEntriesContext) -> M
 
 def _remove_entry(
     lines: list[str],
-    entry_name: str,
+    entry: ManifestEntry,
     display_name: str | None,
     context: MissingEntriesContext,
 ):
-    """Delete the entry and its comment, and the "# Changes:" item naming
-    display_name unless another entry has the same display name (lockstep component)."""
+    """Delete the entry (the first one equal to it, own comment included) and its comment, and the
+    "# Changes:" item naming display_name unless another entry has the same display name
+    (lockstep component)."""
+    parsed = parse_manifest_lines("".join(lines))
+    if parsed is None:
+        return
     entry_line = next(
-        (
-            index
-            for index in entry_line_indices(lines)
-            if (name_match := ENTRY_NAME_RE.match(lines[index])) and name_match.group(1) == entry_name
-        ),
+        (index for other, index in zip(parsed.entries, parsed.entry_line_indices, strict=True) if other == entry),
         None,
     )
     if entry_line is None:
@@ -380,8 +372,8 @@ def _remove_entry(
         return
     remaining_display_names = {
         resolved[1]
-        for entry in try_parse_images_manifest("".join(lines)) or []
-        if (resolved := context.entry_resolution.entry_display_name(entry["name"]))
+        for other in try_parse_images_manifest("".join(lines)) or []
+        if (resolved := context.entry_resolution.entry_display_name(other))
     }
     if display_name in remaining_display_names:
         return
@@ -398,17 +390,33 @@ def remove_stale_entries(text: str, context: MissingEntriesContext) -> tuple[str
     an unresolvable repository are kept for a human. Returns
     (new_text, removed_names)."""
     resolution = context.resolution
-    _missing_paths, stale_entry_names, _unmatched_entry_names = _manifest_list_diff(text, context, resolution)
+    _missing_paths, stale_entries, _unmatched_entries = _manifest_list_diff(text, context, resolution)
     entries = context.entry_resolution
     lines = text.splitlines(keepends=True)
     removable_names: list[str] = []
-    for entry_name in stale_entry_names:
-        resolved = entries.entry_display_name(entry_name)
+    for entry in stale_entries:
+        resolved = entries.entry_display_name(entry)
         if resolved is not None and resolved[0] in resolution.unresolvable_paths:
             continue
-        removable_names.append(entry_name)
-        _remove_entry(lines, entry_name, None if resolved is None else resolved[1], context)
+        removable_names.append(entry["name"])
+        _remove_entry(lines, entry, None if resolved is None else resolved[1], context)
     return "".join(lines), removable_names
+
+
+def replace_unprefixed_entries(text: str, context: MissingEntriesContext) -> tuple[str, list[str]]:
+    """Delete every entry is_unprefixed_split_entry reports, with its comment; add_missing_manifest_entries
+    then adds it again with its component as the comment prefix. Returns (new_text, removed names)."""
+    parsed = parse_manifest_lines(text)
+    if parsed is None:
+        return text, []
+    repo_map = context.image_indexes.target.repo_map
+    lines = list(parsed.lines)
+    removed_names: list[str] = []
+    for entry in parsed.entries:
+        if is_unprefixed_split_entry(entry, repo_map):
+            _remove_entry(lines, entry, None, context)
+            removed_names.append(entry["name"])
+    return "".join(lines), removed_names
 
 
 def remove_removed_entries(
@@ -423,13 +431,13 @@ def remove_removed_entries(
     (new_text, removed entry names).
     """
     resolution = context.resolution
-    _missing_paths, _stale_entry_names, unmatched_entry_names = _manifest_list_diff(text, context, resolution)
+    _missing_paths, _stale_entries, unmatched_entries = _manifest_list_diff(text, context, resolution)
     lines = text.splitlines(keepends=True)
     baseline_entries = entry_resolution_of(baseline)
     removed_names: list[str] = []
-    for entry_name in unmatched_entry_names:
-        resolved = baseline_entries.entry_display_name(entry_name)
+    for entry in unmatched_entries:
+        resolved = baseline_entries.entry_display_name(entry)
         if resolved is not None and resolved[0] in removed_paths:
-            _remove_entry(lines, entry_name, resolved[1], context)
-            removed_names.append(entry_name)
+            _remove_entry(lines, entry, resolved[1], context)
+            removed_names.append(entry["name"])
     return "".join(lines), removed_names

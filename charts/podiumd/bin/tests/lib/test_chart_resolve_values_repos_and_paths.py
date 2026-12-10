@@ -12,6 +12,8 @@ from types import ModuleType
 import pytest
 import yaml
 
+from lib.chart.repo_and_path_resolution import RepoGroupKey
+
 
 def make_tgz(charts_dir, name, version, values, templates=None, chart_yaml=None, raw_files=None):
     """Write a minimal vendored <name>-<version>.tgz.
@@ -260,7 +262,7 @@ def test_repository_path_map_own_override(tmp_path: Path, libchartrepoandpathres
         tmp_path, [dep], own_values, [("zac", "image")], allow_pull=False
     )
 
-    assert mapping == {"infonl/zaakafhandelcomponent": ("zac", "image")}
+    assert mapping == {RepoGroupKey("infonl/zaakafhandelcomponent"): ("zac", "image")}
 
 
 def test_repository_path_map_subchart_default(tmp_path: Path, libchartrepoandpathresolution: ModuleType):
@@ -272,7 +274,7 @@ def test_repository_path_map_subchart_default(tmp_path: Path, libchartrepoandpat
         tmp_path, [dep], own_values, [("openzaak", "image")], allow_pull=False
     )
 
-    assert mapping == {"openzaak/open-zaak": ("openzaak", "image")}
+    assert mapping == {RepoGroupKey("openzaak/open-zaak"): ("openzaak", "image")}
 
 
 def test_repository_path_map_nested_sidecar_via_subchart_default(
@@ -302,9 +304,9 @@ def test_repository_path_map_nested_sidecar_via_subchart_default(
     mapping = libchartrepoandpathresolution.repository_path_map(tmp_path, [dep], own_values, paths, allow_pull=False)
 
     assert mapping == {
-        "infonl/zaakafhandelcomponent": ("zac", "image"),
-        "openpolicyagent/opa": ("zac", "opa", "image"),
-        "gotenberg/gotenberg": ("zac", "office_converter", "image"),
+        RepoGroupKey("infonl/zaakafhandelcomponent"): ("zac", "image"),
+        RepoGroupKey("openpolicyagent/opa"): ("zac", "opa", "image"),
+        RepoGroupKey("gotenberg/gotenberg"): ("zac", "office_converter", "image"),
     }
 
 
@@ -359,7 +361,7 @@ def test_repository_path_map_skips_path_with_no_known_dependency_and_no_own_repo
 
     mapping = libchartrepoandpathresolution.repository_path_map(tmp_path, [dep], own_values, paths, allow_pull=False)
 
-    assert mapping == {"infonl/zaakafhandelcomponent": ("zac", "image")}
+    assert mapping == {RepoGroupKey("infonl/zaakafhandelcomponent"): ("zac", "image")}
 
 
 def test_repository_path_map_includes_own_repository_with_no_known_dependency(
@@ -377,7 +379,7 @@ def test_repository_path_map_includes_own_repository_with_no_known_dependency(
 
     mapping = libchartrepoandpathresolution.repository_path_map(tmp_path, [], own_values, paths, allow_pull=False)
 
-    assert mapping == {"nginxinc/nginx-unprivileged": ("apiproxy", "image")}
+    assert mapping == {RepoGroupKey("nginxinc/nginx-unprivileged"): ("apiproxy", "image")}
 
 
 def test_repository_path_map_skips_unresolvable_and_multiple_deps(
@@ -396,7 +398,7 @@ def test_repository_path_map_skips_unresolvable_and_multiple_deps(
         tmp_path, [zac, openzaak], own_values, paths, allow_pull=False
     )
 
-    assert mapping == {"infonl/zaakafhandelcomponent": ("zac", "image")}
+    assert mapping == {RepoGroupKey("infonl/zaakafhandelcomponent"): ("zac", "image")}
 
 
 # --- global_image_paths ---
@@ -537,7 +539,7 @@ def test_repository_path_map_prefers_dependency_own_primary_over_orphan(
 
     mapping = libchartrepoandpathresolution.repository_path_map(tmp_path, [dep], own_values, paths, allow_pull=False)
 
-    assert mapping == {"openzaak/open-zaak": ("openzaak", "image")}
+    assert mapping == {RepoGroupKey("openzaak/open-zaak"): ("openzaak", "image")}
 
 
 def test_repository_path_map_keycloak_server_resolves_to_native_anchor_site(
@@ -558,7 +560,7 @@ def test_repository_path_map_keycloak_server_resolves_to_native_anchor_site(
 
     mapping = libchartrepoandpathresolution.repository_path_map(tmp_path, [dep], own_values, paths, allow_pull=False)
 
-    assert mapping == {"keycloak/keycloak": ("keycloak", "image")}
+    assert mapping == {RepoGroupKey("keycloak/keycloak"): ("keycloak", "image")}
 
 
 # --- paths_by_repository ---
@@ -579,7 +581,10 @@ def test_paths_by_repository_groups_shared_repository(tmp_path: Path, libchartre
     )
 
     assert groups == {
-        "nginxinc/nginx-unprivileged": [("openzaak", "nginx", "image"), ("openformulieren", "nginx", "image")]
+        RepoGroupKey("nginxinc/nginx-unprivileged"): [
+            ("openzaak", "nginx", "image"),
+            ("openformulieren", "nginx", "image"),
+        ]
     }
 
 
@@ -619,7 +624,7 @@ def test_paths_by_repository_resolves_via_component_version_repository_sibling(
 
     groups = libchartrepoandpathresolution.paths_by_repository(tmp_path, [dep], values, paths, allow_pull=False)
 
-    assert groups == {"opstree/redis-operator": [("redis-operator", "redisOperator", "imageTag")]}
+    assert groups == {RepoGroupKey("opstree/redis-operator"): [("redis-operator", "redisOperator", "imageTag")]}
 
 
 def test_paths_by_repository_nested_subchart_not_vendored_falls_through(
@@ -633,3 +638,36 @@ def test_paths_by_repository_nested_subchart_not_vendored_falls_through(
     groups = libchartrepoandpathresolution.paths_by_repository(tmp_path, [dep], values, paths, allow_pull=False)
 
     assert groups == {}
+
+
+def test_paths_by_repository_splits_a_split_repositories_entry(
+    tmp_path: Path, libchartrepoandpathresolution: ModuleType
+):
+    """A split_repositories repository gets one group per top-level key."""
+    (tmp_path / "etc").mkdir()
+    (tmp_path / "etc" / "settings.yaml").write_text(
+        "component_resolution:\n"
+        '  image_references: {"openinwoner.eck-elasticsearch.image": "openinwoner.eck-elasticsearch.version"}\n'
+        '  split_repositories: ["docker.elastic.co/elasticsearch/elasticsearch"]\n',
+        encoding="utf-8",
+    )
+    kiss = {"name": "eck-stack", "alias": "kiss-eck", "version": "0.20.0"}
+    openinwoner = {"name": "openinwoner", "version": "2.7.0"}
+    values = {
+        "kiss-eck": {"eck-elasticsearch": {"image": {"repository": "docker.elastic.co/elasticsearch/elasticsearch"}}},
+        "openinwoner": {"eck-elasticsearch": {"image": "docker.elastic.co/elasticsearch/elasticsearch:9.2.0"}},
+    }
+    paths = [("kiss-eck", "eck-elasticsearch", "image"), ("openinwoner", "eck-elasticsearch", "image")]
+
+    groups = libchartrepoandpathresolution.paths_by_repository(
+        tmp_path, [kiss, openinwoner], values, paths, allow_pull=False
+    )
+
+    assert groups == {
+        RepoGroupKey("elasticsearch/elasticsearch", "kiss-eck"): [("kiss-eck", "eck-elasticsearch", "image")],
+        RepoGroupKey("elasticsearch/elasticsearch", "openinwoner"): [("openinwoner", "eck-elasticsearch", "image")],
+    }
+    assert [str(group) for group in groups] == [
+        "elasticsearch/elasticsearch in kiss-eck",
+        "elasticsearch/elasticsearch in openinwoner",
+    ]

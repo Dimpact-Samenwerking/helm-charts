@@ -12,9 +12,10 @@
 #   7. openzaak 1.29.3 -> 1.31.1 (chart 1.14.2 -> 1.16.0).
 #   8. openarchiefbeheer 2.0.0 -> 2.2.0.
 #   9. openklant 2.15.0 -> 2.19.2 (chart 1.11.0 -> 1.14.2).
-#   10. zac - solr 9.11.0-slim (digest changed).
-#   11. clamav 1.5.5 (digest changed).
-#   12. omc 2.3.1 -> 2.4.3 (chart 0.17.4 -> 0.18.3).
+#   10. openinwoner - elasticsearch 9.2.0 (digest pinned).
+#   11. zac - solr 9.11.0-slim (digest changed).
+#   12. clamav 1.5.5 (digest changed).
+#   13. omc 2.3.1 -> 2.4.3 (chart 0.17.4 -> 0.18.3).
 #
 # See docs/_UPGRADE_PATHS/4.10.3-to-4.11.0-upgrade.md for the operator upgrade notes.
 #
@@ -72,6 +73,12 @@
   url: docker.io/maykinmedia/open-klant
   version: "2.19.2"
   digest: "sha256:f85ef0b31610cbf3ef6c09cbe217f113145e11623aa9ba140abd2e4ffb7bddff"
+
+#   sidecar: openinwoner - elasticsearch 9.2.0 (digest pinned)
+- name: elasticsearch/elasticsearch
+  url: docker.elastic.co/elasticsearch/elasticsearch
+  version: "9.2.0"
+  digest: "sha256:5dde04a980faf9105d6380c39469c645579684f1eab571f224989c22253c13e3"
 
 #   sidecar: zac - solr 9.11.0-slim (digest changed)
 - name: library/solr
