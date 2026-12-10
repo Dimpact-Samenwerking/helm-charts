@@ -787,6 +787,12 @@ done
 # reaches every estate's own BAG route; a caller's own header is kept.
 printf '%s' '{"plugins":{"serverless-pre-function":{"phase":"rewrite","functions":["return function(conf, ctx) local core = require(\"apisix.core\") if core.string.has_prefix(ctx.var.uri, \"/lvbag/\") and not core.request.header(ctx, \"Accept-Crs\") then core.request.set_header(ctx, \"Accept-Crs\", \"epsg:28992\") end end"]}}}' > /tmp/crs.json
 put "global_rules/lvbag-accept-crs" /tmp/crs.json
+# X-Consumer-Username is the gateway's claim, set only after authentication
+# (openbao-consumer-auth, or APISIX's own auth plugins); a caller's own header
+# would reach the upstream and the access log's consumer field (podiumd-chart-67).
+# Global rules run before the route's plugins, so those still set it afterwards.
+printf '%s' '{"plugins":{"serverless-pre-function":{"phase":"rewrite","functions":["return function(conf, ctx) local core = require(\"apisix.core\") if core.request.header(ctx, \"X-Consumer-Username\") then core.request.set_header(ctx, \"X-Consumer-Username\", nil) end end"]}}}' > /tmp/consumer.json
+put "global_rules/clear-consumer-username" /tmp/consumer.json
 {{- if $fg.metrics.enabled }}
 # Per-route metrics: the prometheus plugin must be active on a route to emit
 # route-level series. A global_rule covers every route (seeded and GUI-created)

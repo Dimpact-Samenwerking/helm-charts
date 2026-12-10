@@ -5331,7 +5331,8 @@ frankgateway:
   # Access-log format. jsonFormat writes one json-escaped JSON object per
   # request, with the consumer the inway admitted (podiumd-chart-67): only
   # then can a logged call be traced to the partner that made it (FSC
-  # transaction log). false writes APISIX's combined format, which has no
+  # transaction log). The seed Job's global rule clear-consumer-username drops
+  # a caller's own X-Consumer-Username, so the field is never a claimed one. false writes APISIX's combined format, which has no
   # consumer; keep it only for a log pipeline that parses that format.
   accessLog:
     jsonFormat: true
