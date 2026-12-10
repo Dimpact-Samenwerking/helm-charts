@@ -104,8 +104,7 @@ def _repository_gone(target: ChartImageIndex, baseline: ChartImageIndex) -> Call
     An image that merely moved to another path (e.g. now pinned through a
     global image) keeps its repository, so it is not removed.
     """
-    baseline_repo_of = {path: repo for repo, paths in baseline.repo_groups.items() for path in paths}
-    return lambda path: baseline_repo_of.get(path) not in target.repo_groups
+    return lambda path: baseline.group_of_path.get(path) not in target.repo_groups
 
 
 def _order_keys(target: ChartImageIndex, baseline: ChartImageIndex, removed: set[str]) -> dict[str, tuple[int, ...]]:

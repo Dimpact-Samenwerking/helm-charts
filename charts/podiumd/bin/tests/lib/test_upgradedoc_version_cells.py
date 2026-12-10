@@ -68,9 +68,9 @@ def test_version_change_suffix_equal_versions_is_unchanged(libupgradedocversionc
     assert libupgradedocversioncells.version_change_suffix("1.5.4", "1.5.4") == "(unchanged)"
 
 
-def test_version_change_suffix_equal_versions_digest_only_change(libupgradedocversioncells: ModuleType):
+def test_version_change_suffix_equal_versions_digest_changed(libupgradedocversioncells: ModuleType):
     assert (
-        libupgradedocversioncells.version_change_suffix("1.5.4", "1.5.4", digest_only_change=True) == "(digest changed)"
+        libupgradedocversioncells.version_change_suffix("1.5.4", "1.5.4", digest="digest changed") == "(digest changed)"
     )
 
 
@@ -90,7 +90,7 @@ def test_image_manifest_version_text_transition_uses_ascii_arrow(libupgradedocve
 
 def test_image_manifest_version_text_digest_changed(libupgradedocversioncells: ModuleType):
     assert (
-        libupgradedocversioncells.image_manifest_version_text("1.5.4", "1.5.4", digest_only_change=True)
+        libupgradedocversioncells.image_manifest_version_text("1.5.4", "1.5.4", digest="digest changed")
         == "1.5.4 (digest changed)"
     )
 
@@ -259,3 +259,10 @@ def test_chart_version_suffix_new_without_old_chart(libupgradedocversioncells: M
 
 def test_chart_version_suffix_native_component_is_empty(libupgradedocversioncells: ModuleType):
     assert libupgradedocversioncells.chart_version_suffix("-", "-") == ""
+
+
+def test_image_manifest_version_text_digest_pinned(libupgradedocversioncells: ModuleType):
+    assert (
+        libupgradedocversioncells.image_manifest_version_text("9.2.0", "9.2.0", digest="digest pinned")
+        == "9.2.0 (digest pinned)"
+    )

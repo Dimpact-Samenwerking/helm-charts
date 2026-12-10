@@ -5,7 +5,9 @@ from pathlib import Path
 from typing import Literal
 
 from lib.chart.chart_yaml import ChartDependency
+from lib.chart.repo_and_path_resolution import RepoGroupKey
 from lib.chart.repo_and_path_resolution import full_repository_for_path
+from lib.chart.repo_and_path_resolution import group_repositories
 from lib.chart.repo_and_path_resolution import repository_group_key
 from lib.chart.values_tree_primitives import ValuesPath
 from lib.chart.values_tree_primitives import replace_scalar_value
@@ -27,7 +29,7 @@ class UrlFixContext:
     chart_dir: Path
     deps: list[ChartDependency]
     target_values: YamlMapping
-    repo_map: dict[str, ValuesPath] | None = None
+    repo_map: dict[RepoGroupKey, ValuesPath] | None = None
 
 
 # A rewritten entry "url:" as (name, old_url, new_url), and what happened to one entry's "url:".
@@ -44,7 +46,7 @@ def _entry_url_status(
     ("unchanged", None) for one entry's "url:". Mutates `lines` when the
     url changes."""
     name = entry["name"]
-    path = resolve_entry_image_path(entry["name"], current_paths.keys(), context.repo_map)
+    path = resolve_entry_image_path(entry, current_paths, context.repo_map)
     full_repo = (
         None if path is None else full_repository_for_path(context.chart_dir, context.deps, context.target_values, path)
     )
@@ -70,7 +72,7 @@ def fix_images_manifest_entry_urls(
     chart_dir: Path,
     deps: list[ChartDependency],
     target_values: YamlMapping,
-    repo_map: dict[str, ValuesPath] | None = None,
+    repo_map: dict[RepoGroupKey, ValuesPath] | None = None,
 ) -> tuple[str, list[UrlUpdate], list[str]]:
     """Rewrite each entry's "url:" to the fully host-qualified repository of
     its values path (full_repository_for_path), as new entries get. Always
@@ -104,7 +106,7 @@ def fix_images_manifest_entry_urls(
 type EntryRename = tuple[str, str]
 
 
-def fix_manifest_entry_names(text: str, repo_map: dict[str, ValuesPath]) -> tuple[str, list[EntryRename]]:
+def fix_manifest_entry_names(text: str, repo_map: dict[RepoGroupKey, ValuesPath]) -> tuple[str, list[EntryRename]]:
     """Rewrite each entry's "name:" to its url's group key (url minus
     registry host, e.g. "library/python"): the ACR mirror name the check
     expects. Skips entries without a url, whose new name is no known
@@ -121,7 +123,7 @@ def fix_manifest_entry_names(text: str, repo_map: dict[str, ValuesPath]) -> tupl
         if rename is None:
             continue
         old_name, new_name = rename
-        if old_name == new_name or new_name not in repo_map or new_name in names:
+        if old_name == new_name or new_name not in group_repositories(repo_map) or new_name in names:
             continue
         lines[line_idx] = replace_scalar_value(lines[line_idx], new_name)
         names.add(new_name)

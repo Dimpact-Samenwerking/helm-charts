@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 import pytest
 import yaml
 
+from lib.chart.repo_and_path_resolution import RepoGroupKey
 from lib.fix_doc_consistency.manifest_entry_urls_and_names import fix_images_manifest_entry_urls
 from lib.fix_doc_consistency.manifest_entry_urls_and_names import fix_manifest_entry_names
 from lib.fix_doc_consistency.new_and_removed_entries import MissingEntriesContext
@@ -89,7 +90,7 @@ def test_fix_images_manifest_entry_urls_restores_stripped_host(tmp_path: Path):
         }
     }
 
-    repo_map = {"otel/opentelemetry-collector-contrib": ("zac", "opentelemetry-collector", "image")}
+    repo_map = {RepoGroupKey("otel/opentelemetry-collector-contrib"): ("zac", "opentelemetry-collector", "image")}
     new_text, changed, unresolved = fix_images_manifest_entry_urls(text, tmp_path, deps, target_values, repo_map)
 
     assert unresolved == []
@@ -117,7 +118,7 @@ def test_fix_images_manifest_entry_urls_leaves_correct_url_untouched(images_mani
         "zac": {"image": {"repository": "ghcr.io/infonl/zaakafhandelcomponent", "tag": "5.1.0@sha256:aaaa"}}
     }
 
-    repo_map = {"infonl/zaakafhandelcomponent": ("zac", "image")}
+    repo_map = {RepoGroupKey("infonl/zaakafhandelcomponent"): ("zac", "image")}
     new_text, changed, unresolved = fix_images_manifest_entry_urls(
         text, images_manifest_chart_dir, deps, target_values, repo_map
     )
@@ -140,7 +141,7 @@ def test_fix_images_manifest_entry_urls_reports_url_line_with_trailing_text(imag
         "zac": {"image": {"repository": "ghcr.io/infonl/zaakafhandelcomponent", "tag": "5.1.0@sha256:aaaa"}}
     }
 
-    repo_map = {"infonl/zaakafhandelcomponent": ("zac", "image")}
+    repo_map = {RepoGroupKey("infonl/zaakafhandelcomponent"): ("zac", "image")}
     new_text, changed, unresolved = fix_images_manifest_entry_urls(
         text, images_manifest_chart_dir, deps, target_values, repo_map
     )
@@ -835,7 +836,7 @@ def test_remove_stale_images_manifest_entries_keeps_entry_without_resolvable_rep
 def test_fix_images_manifest_entry_names_uses_url_minus_registry_host():
     """An entry named without Docker Hub's implicit "library/" is renamed to its url minus the host."""
     text = '- name: python\n  url: docker.io/library/python\n  version: "3.14.7-slim"\n'
-    repo_map = {"library/python": ("keycloak-operator", "initImage")}
+    repo_map = {RepoGroupKey("library/python"): ("keycloak-operator", "initImage")}
 
     new_text, renamed = fix_manifest_entry_names(text, repo_map)
 
@@ -846,7 +847,7 @@ def test_fix_images_manifest_entry_names_uses_url_minus_registry_host():
 def test_fix_images_manifest_entry_names_leaves_known_and_unknown_names():
     """A known-repository name stays, as does one whose url resolves to nothing known (left for the check)."""
     text = "- name: azure-cli\n  url: mcr.microsoft.com/azure-cli\n- name: mystery\n  url: docker.io/acme/mystery\n"
-    repo_map = {"azure-cli": ("mi", "image")}
+    repo_map = {RepoGroupKey("azure-cli"): ("mi", "image")}
 
     new_text, renamed = fix_manifest_entry_names(text, repo_map)
 
@@ -857,7 +858,10 @@ def test_fix_images_manifest_entry_names_leaves_known_and_unknown_names():
 def test_fix_images_manifest_entry_names_renames_a_known_name_that_is_not_its_url():
     """A known name that isn't its url's key is renamed: after the url correction, the url is what is pulled."""
     text = '- name: "library/postgres"\n  url: docker.io/library/python\n'
-    repo_map = {"library/postgres": ("zac", "db", "image"), "library/python": ("keycloak-operator", "initImage")}
+    repo_map = {
+        RepoGroupKey("library/postgres"): ("zac", "db", "image"),
+        RepoGroupKey("library/python"): ("keycloak-operator", "initImage"),
+    }
 
     new_text, renamed = fix_manifest_entry_names(text, repo_map)
 
@@ -867,7 +871,7 @@ def test_fix_images_manifest_entry_names_renames_a_known_name_that_is_not_its_ur
 
 def test_fix_images_manifest_entry_names_skips_a_name_another_entry_has():
     text = "- name: python\n  url: docker.io/library/python\n- name: library/python\n  url: docker.io/library/python\n"
-    repo_map = {"library/python": ("keycloak-operator", "initImage")}
+    repo_map = {RepoGroupKey("library/python"): ("keycloak-operator", "initImage")}
 
     new_text, renamed = fix_manifest_entry_names(text, repo_map)
 

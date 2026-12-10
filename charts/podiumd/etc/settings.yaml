@@ -153,6 +153,17 @@ component_resolution:
   version_paths:
     "eck-stack": ["eck-elasticsearch.version", "eck-kibana.version", "eck-enterprise-search.version"]
     "redis-operator": ["redisOperator.imageTag", "redisOperator.initContainerImageTag"]
+  # values path of a whole "<repository>:<tag>@sha256:<digest>" image string,
+  # for an upstream chart that takes no "image:" block -> the values path of
+  # the version the chart uses when the string is not set.
+  # - openinwoner: the Elastic eck-elasticsearch subchart's spec.image and
+  #   spec.version.
+  image_references:
+    "openinwoner.eck-elasticsearch.image": "openinwoner.eck-elasticsearch.version"
+  # Repositories each component pins at its own version: one repository group
+  # (doc row, images-manifest entry, version-drift check) per top-level key.
+  # - elasticsearch: KISS (kiss-eck) and Open Inwoner run separate clusters.
+  split_repositories: ["docker.elastic.co/elasticsearch/elasticsearch"]
 
 release_table:
   # Confluence rows export-confluence-release-table leaves out, by whole name

@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import TypedDict
 
 from lib.chart.chart_yaml import ChartDependency
+from lib.chart.chart_yaml import chart_dir_dependencies
+from lib.chart.registered_paths import registered_image_reference
 from lib.chart.values_tree_primitives import dotted_key_path
 from lib.chart.values_tree_primitives import find_dependency
 from lib.chart.values_tree_primitives import is_same_name
@@ -19,16 +21,23 @@ from lib.chart.values_tree_primitives import values_key_of
 from lib.image.digests import DigestPin
 from lib.image.digests import ImagePin
 from lib.image.digests import VersionPin
+from lib.image.digests import image_pins
 from lib.image.digests import pin_text
 from lib.image.digests import scan_digest_pins
 from lib.image.digests import scan_version_pins
 from lib.image.digests import sync_reference_comments
 from lib.registry import TagCheck
 from lib.registry import check_repositories_at
+from lib.settings import digest_pinning_exceptions
+from lib.yaml_types import parse_yaml_mapping
 
 
 class PinUpdate(TypedDict):
-    """One values.yaml pin update_image_version rewrote."""
+    """One values.yaml pin update_image_version rewrote.
+
+    `reference` is the repository part of a registered image reference string
+    (registered_image_reference), kept as written; None for a "tag:" pin.
+    """
 
     line: int
     repository: str
@@ -36,15 +45,7 @@ class PinUpdate(TypedDict):
     old_digest: str
     new_version: str
     new_digest: str
-
-
-class ScopedPin(TypedDict):
-    """A DigestPin find_matches_in_scope matched, so its repository is known."""
-
-    line: int
-    version: str
-    digest: str
-    repository: str
+    reference: str | None
 
 
 def image_basename(repository: str) -> str:
@@ -149,9 +150,7 @@ def _scope_key(key: str) -> str:
     return GLOBAL_IMAGES_SCOPE if is_same_name(key, MULTIPLE_KEY) else key
 
 
-def _require_one_repository[ScopedT: (ScopedPin, ImagePin)](
-    matches: list[ScopedT], key: str, basename: str
-) -> list[ScopedT]:
+def _require_one_repository(matches: list[ImagePin], key: str, basename: str) -> list[ImagePin]:
     """`matches`, or SystemExit if it is empty or holds more than one distinct repository."""
     if not matches:
         msg = f"error: no image pin with image basename '{basename}' found under '{key}'"
@@ -167,51 +166,44 @@ def _require_one_repository[ScopedT: (ScopedPin, ImagePin)](
     return matches
 
 
-def find_matches_in_scope(lines: list[str], scope_key: str, basename: str) -> list[ScopedPin]:
-    """find_matches restricted to pins under top-level `scope_key`."""
-    matches: list[ScopedPin] = []
-    for pin in scan_digest_pins(lines):
-        repository = pin["repository"]
-        top_key = dotted_key_path(lines, pin["line"] - 1).split(".", maxsplit=1)[0]
-        if repository is None or not _is_in_scope(top_key, repository, scope_key, basename):
-            continue
-        matches.append(
-            {"line": pin["line"], "version": pin["version"], "digest": pin["digest"], "repository": repository}
-        )
-    return matches
+def version_digest_pins(chart_dir: Path, text: str, deps: list[ChartDependency]) -> list[ImagePin]:
+    """image_pins of values.yaml `text` whose version field holds the digest ("<version>@sha256:<digest>").
+
+    The pins <key> <image-basename> names and write_pin_updates rewrites; a
+    digest in a registered sibling field (keycloak's "sha:") is fix-image-digests' to write.
+    """
+    sibling_digests = {
+        path for path, exception in digest_pinning_exceptions(chart_dir).items() if exception.get("sibling_field")
+    }
+    return [pin for pin in image_pins(chart_dir, text, deps) if pin["digest"] and pin["path"] not in sibling_digests]
 
 
-def resolve_scoped_matches(lines: list[str], key: str, basename: str) -> list[ScopedPin]:
-    """The pins <key> <image-basename> identify; <key> is a top-level key or "MULTIPLE" (global.images).
+def resolve_scoped_matches(pins: list[ImagePin], key: str, basename: str) -> list[ImagePin]:
+    """The `pins` <key> <image-basename> identify; <key> is a top-level key or "MULTIPLE" (global.images).
 
     Raises SystemExit if nothing matches or more than one distinct
     repository does.
     """
-    return _require_one_repository(find_matches_in_scope(lines, _scope_key(key), basename), key, basename)
-
-
-def resolve_scoped_image_pins(pins: list[ImagePin], key: str, basename: str) -> list[ImagePin]:
-    """resolve_scoped_matches over scan_image_pins pins, so sibling digests (keycloak's "sha:") match too."""
     scope_key = _scope_key(key)
     matches = [pin for pin in pins if _is_in_scope(pin["path"][0], pin["repository"], scope_key, basename)]
     return _require_one_repository(matches, key, basename)
 
 
-def check_basename_version(lines: list[str], key: str, basename: str, new_version: str) -> list[TagCheck]:
-    """Read-only registry check of new_version for <key> <image-basename>'s single repository.
+def check_basename_version(pins: list[ImagePin], key: str, basename: str, new_version: str) -> list[TagCheck]:
+    """Read-only registry check of new_version for <key> <image-basename>'s single repository in `pins`.
 
     Raises SystemExit if <key> <image-basename> doesn't resolve uniquely.
     """
-    matches = resolve_scoped_matches(lines, key, basename)
-    return list(check_repositories_at((match["repository"] for match in matches), new_version).values())
+    matches = resolve_scoped_matches(pins, key, basename)
+    return list(check_repositories_at((str(match["repository"]) for match in matches), new_version).values())
 
 
-def _resolve_pending_digests(pending: list[ScopedPin], new_version: str, known: Iterable[TagCheck]) -> dict[str, str]:
+def _resolve_pending_digests(pending: list[ImagePin], new_version: str, known: Iterable[TagCheck]) -> dict[str, str]:
     """{repository: digest} at new_version for each distinct repository in `pending` (check_repositories_at).
 
     Raises SystemExit if new_version is missing upstream, before anything is written.
     """
-    repositories = (match["repository"] for match in pending)
+    repositories = (str(match["repository"]) for match in pending)
     digests: dict[str, str] = {}
     for repository, check in check_repositories_at(repositories, new_version, known).items():
         digest = check["digest"]
@@ -232,22 +224,30 @@ def plan_image_version_update(
     Raises SystemExit if <key> <image-basename> doesn't resolve uniquely or
     new_version doesn't exist upstream.
     """
-    matches = resolve_scoped_matches(values_path.read_text(encoding="utf-8").splitlines(), key, basename)
-    pending = [match for match in matches if match["version"] != new_version]
+    chart_dir = values_path.parent
+    text = values_path.read_text(encoding="utf-8")
+    pins = version_digest_pins(chart_dir, text, chart_dir_dependencies(chart_dir))
+    pending = [match for match in resolve_scoped_matches(pins, key, basename) if match["version"] != new_version]
     if not pending:
         return []
     digests = _resolve_pending_digests(pending, new_version, known)
-    return [
-        {
-            "line": match["line"],
-            "repository": match["repository"],
-            "old_version": match["version"],
-            "old_digest": f"sha256:{match['digest']}",
-            "new_version": new_version,
-            "new_digest": digests[match["repository"]],
-        }
-        for match in pending
-    ]
+    values = parse_yaml_mapping(text, "values.yaml")
+    updates: list[PinUpdate] = []
+    for match in pending:
+        repository = str(match["repository"])
+        reference = registered_image_reference(values, match["path"], chart_dir)
+        updates.append(
+            {
+                "line": match["line"],
+                "repository": repository,
+                "old_version": match["version"],
+                "old_digest": f"sha256:{match['digest']}",
+                "new_version": new_version,
+                "new_digest": digests[repository],
+                "reference": None if reference is None else reference.repository,
+            }
+        )
+    return updates
 
 
 def print_pin_updates(updates: list[PinUpdate]) -> None:
@@ -265,9 +265,10 @@ def write_pin_updates(values_path: Path, updates: list[PinUpdate]) -> None:
     lines = values_path.read_text(encoding="utf-8").splitlines(keepends=True)
     for update in updates:
         line_index = update["line"] - 1
-        lines[line_index] = replace_scalar_value(
-            lines[line_index], pin_text(update["new_version"], update["new_digest"])
-        )
+        value = pin_text(update["new_version"], update["new_digest"])
+        if update["reference"] is not None:
+            value = f"{update['reference']}:{value}"
+        lines[line_index] = replace_scalar_value(lines[line_index], value)
     # The "# host/repo:tag[@sha256:...]" reference comment above a bumped pin names the same pin.
     text, _ = sync_reference_comments("".join(lines), {update["line"] for update in updates})
     values_path.write_text(text, encoding="utf-8")

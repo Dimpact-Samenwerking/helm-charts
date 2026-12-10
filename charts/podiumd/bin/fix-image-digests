@@ -58,7 +58,7 @@ from lib.image.digests import StaleReferenceComment
 from lib.image.digests import digest_pin_targets
 from lib.image.digests import pin_drift
 from lib.image.digests import sync_reference_comments
-from lib.image.version import resolve_scoped_image_pins
+from lib.image.version import resolve_scoped_matches
 from lib.procutil import run_script
 from lib.registry import parse_repo
 from lib.registry import registry_tag_exists
@@ -128,7 +128,7 @@ def find_stale_digests(
     pins, targets = _resolve_digest_pin_targets(values_path.parent)
     unresolved = [pin for pin in pins if not pin["repository"]]
     if scope is not None:
-        repository = resolve_scoped_image_pins(pins, *scope)[0]["repository"]
+        repository = resolve_scoped_matches(pins, *scope)[0]["repository"]
         targets = {target: entry for target, entry in targets.items() if target[0] == repository}
         unresolved = []  # unrelated to the scoped image
 

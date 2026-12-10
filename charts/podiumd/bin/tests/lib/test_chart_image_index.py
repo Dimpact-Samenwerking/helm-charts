@@ -4,6 +4,7 @@ from pathlib import Path
 
 from lib.chart.chart_yaml import ChartDependency
 from lib.chart.registered_paths import is_primary_rel_path
+from lib.chart.repo_and_path_resolution import RepoGroupKey
 from lib.upgradedoc.chart_image_index import ChartImageIndex
 from lib.yaml_types import YamlMapping
 
@@ -36,7 +37,7 @@ def test_a_bare_version_field_is_a_primary_path_not_a_sidecar():
 def test_repo_map_has_one_representative_per_repository(tmp_path: Path):
     index = ChartImageIndex(tmp_path, DEPS, VALUES)
 
-    assert index.repo_map["opstree/redis-exporter"] == ("redis-operator", "redisExporter", "image")
+    assert index.repo_map[RepoGroupKey("opstree/redis-exporter")] == ("redis-operator", "redisExporter", "image")
     assert set(index.repo_map) == set(index.repo_groups)
 
 

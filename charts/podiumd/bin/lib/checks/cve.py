@@ -51,6 +51,7 @@ from lib.json_cache import save_json_cache
 from lib.procutil import run
 from lib.registry import parse_repo
 from lib.registry import registry_tag_exists
+from lib.registry import split_image_ref
 from lib.render_scope import OWN_TEMPLATES_PREFIX
 from lib.render_scope import chart_name_from_source
 from lib.render_scope import friendly_vendor_charts
@@ -353,18 +354,6 @@ TOP_LEVEL_KEY_RE = re.compile(r"^([a-zA-Z0-9_-]+):")
 # A digest-pinned image as (host-qualified repository, version or None, digest).
 ImageKey = tuple[str, str | None, str]
 # A scan target as ((repository, version), (digest or None, values.yaml line)).
-
-
-def split_image_ref(ref: str) -> tuple[str, str | None, str | None]:
-    """ "<repository>[:<tag>][@sha256:<digest>]" -> (repository, tag, digest), None for a missing part.
-
-    A "host:port" colon is not a tag (a tag has no "/").
-    """
-    repo_and_tag, _, digest = ref.partition("@sha256:")
-    repository, sep, tag = repo_and_tag.rpartition(":")
-    if not sep or "/" in tag:
-        return repo_and_tag, None, digest or None
-    return repository, tag, digest or None
 
 
 def parse_image_ref(ref: str) -> ImageKey:

@@ -26,6 +26,8 @@ regression, even when the tests pass.
    | removed components and images | `removed_items` |
    | which components already have a row | `rowed_component_keys` |
    | which manifest entries a `# Changes:` item covers | `covered_display_names` |
+   | which repository group a manifest entry lists (name and version) | `entry_group` / `resolve_entry_image_path` |
+   | how a pin's digest differs from the baseline's | `digest_change` |
    | table row cells | `table_cells` / `set_row_cells` |
 
    Established fallback chains are reused, not rebuilt:

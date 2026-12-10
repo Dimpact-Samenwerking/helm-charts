@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from lib.chart.repo_and_path_resolution import RepoGroupKey
 from lib.chart.values_tree_primitives import ValuesPath
 from lib.cli import print_section
 from lib.cli import print_section_items
@@ -17,6 +18,7 @@ from lib.fix_doc_consistency.manifest_entry_urls_and_names import fix_manifest_e
 from lib.fix_doc_consistency.new_and_removed_entries import add_missing_manifest_entries
 from lib.fix_doc_consistency.new_and_removed_entries import remove_removed_entries
 from lib.fix_doc_consistency.new_and_removed_entries import remove_stale_entries
+from lib.fix_doc_consistency.new_and_removed_entries import replace_unprefixed_entries
 from lib.fix_doc_consistency.rebase_state import RebaseState
 from lib.image.manifest_entry_pins import sync_entry_pins
 from lib.settings import digest_pinning_exceptions
@@ -26,7 +28,7 @@ from lib.upgradedoc.images_manifest_ordering import sort_images_manifest_entries
 from lib.upgradedoc.sorting_and_ordering import MovedItem
 
 
-def _correct_images_manifest_names(images_path: Path, repo_map: dict[str, ValuesPath]):
+def _correct_images_manifest_names(images_path: Path, repo_map: dict[RepoGroupKey, ValuesPath]):
     """Renames an entry whose "name:" isn't its url minus the registry
     host (e.g. "python" for docker.io/library/python)."""
     text = images_path.read_text(encoding="utf-8")
@@ -51,7 +53,7 @@ def _sync_manifest_entry_pins(images_path: Path, state: RebaseState) -> None:
             print(f"  {name}")
 
 
-def _correct_manifest_entries(images_path: Path, state: RebaseState, repo_map: dict[str, ValuesPath]):
+def _correct_manifest_entries(images_path: Path, state: RebaseState, repo_map: dict[RepoGroupKey, ValuesPath]):
     """Correct entry comments (source -> target version)."""
     text = images_path.read_text(encoding="utf-8")
     new_text, changed_entries, unresolved_entry_names = fix_images_manifest_entries(
@@ -82,7 +84,7 @@ def _correct_manifest_entries(images_path: Path, state: RebaseState, repo_map: d
             print(f"  {name}")
 
 
-def _correct_images_manifest_urls(images_path: Path, state: RebaseState, repo_map: dict[str, ValuesPath]):
+def _correct_images_manifest_urls(images_path: Path, state: RebaseState, repo_map: dict[RepoGroupKey, ValuesPath]):
     """Corrects images-manifest entry url(s)."""
     text = images_path.read_text(encoding="utf-8")
     new_text, changed_urls, unresolved_url_names = fix_images_manifest_entry_urls(
@@ -130,6 +132,18 @@ def _remove_removed_entries(images_path: Path, state: RebaseState):
         print_section(f"Removing entr(y/ies) of removed images from {images_path.name}")
         for name in removed_entry_names:
             print(f"  {name} (not in {state.target})")
+
+
+def _replace_unprefixed_entries(images_path: Path, state: RebaseState):
+    """Remove split-repository entries whose comment doesn't start with their component; re-added next."""
+    text = images_path.read_text(encoding="utf-8")
+    new_text, removed_entry_names = replace_unprefixed_entries(text, state.missing_entries_context)
+    if removed_entry_names:
+        images_path.write_text(new_text, encoding="utf-8")
+    print_section_items(
+        f"Replacing entr(y/ies) without their component as comment prefix in {images_path.name}",
+        [f"{name} (one repository, a group per component: split_repositories)" for name in removed_entry_names],
+    )
 
 
 def _add_missing_manifest_entries(images_path: Path, state: RebaseState):
@@ -192,7 +206,10 @@ def _reorder_manifest_text(
 
 
 def _sort_images_manifest(
-    images_path: Path, state: RebaseState, repo_map: dict[str, ValuesPath], canonical_names: dict[str, ValuesPath]
+    images_path: Path,
+    state: RebaseState,
+    repo_map: dict[RepoGroupKey, ValuesPath],
+    canonical_names: dict[str, ValuesPath],
 ):
     """Order entries and '# Changes:' items like values.yaml."""
     before_sort = images_path.read_text(encoding="utf-8")
@@ -218,7 +235,7 @@ def _renumber_changes_items(images_path: Path):
         print_section(f"Renumbering '# Changes:' list in {images_path.name}")
 
 
-def _fix_manifest_entry_set(images_path: Path, state: RebaseState, repo_map: dict[str, ValuesPath]) -> None:
+def _fix_manifest_entry_set(images_path: Path, state: RebaseState, repo_map: dict[RepoGroupKey, ValuesPath]) -> None:
     """Correct, remove and add entries, so the list matches values.yaml.
 
     URLs are fixed before names so a corrected URL yields the name in the same run.
@@ -229,6 +246,7 @@ def _fix_manifest_entry_set(images_path: Path, state: RebaseState, repo_map: dic
     _remove_stale_entries(images_path, state)
     _remove_removed_entries(images_path, state)
     _correct_manifest_entries(images_path, state, repo_map)
+    _replace_unprefixed_entries(images_path, state)
     _add_missing_manifest_entries(images_path, state)
 
 

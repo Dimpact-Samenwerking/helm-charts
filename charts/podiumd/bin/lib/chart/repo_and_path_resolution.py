@@ -4,12 +4,15 @@ import sys
 import tarfile
 
 from collections.abc import Collection
+from collections.abc import Iterable
 from collections.abc import Mapping
 from pathlib import Path
 from typing import NamedTuple
+from typing import override
 
 from lib.chart.chart_yaml import ChartDependency
 from lib.chart.nested_subchart_identity import version_repository_path_for
+from lib.chart.paths import CHART_DIR
 from lib.chart.pull_and_subchart_resolution import formatted_repo
 from lib.chart.pull_and_subchart_resolution import own_full_repository
 from lib.chart.pull_and_subchart_resolution import resolve_chart_values
@@ -30,10 +33,36 @@ from lib.chart.values_tree_primitives import values_key_of
 from lib.registry import ImagePathTagCheck
 from lib.registry import check_repositories_at
 from lib.release_baseline import resolve_baseline_chart_state
+from lib.settings import resolution_split_repositories
 from lib.yaml_types import YamlMapping
 
-# A shared repository's paths, by repository_group_key.
-type RepoGroups = dict[str, list[ValuesPath]]
+
+class RepoGroupKey(NamedTuple):
+    """One repository group of paths_by_repository.
+
+    `repository` is the repository's repository_group_key (the images-manifest
+    "name:"). `component` is the top-level values key of the group's paths for
+    a split_repositories repository, "" for any other: components that
+    pin such a repository at their own version get a group each.
+    """
+
+    repository: str
+    component: str = ""
+
+    @override
+    def __str__(self) -> str:
+        return f"{self.repository} in {self.component}" if self.component else self.repository
+
+
+def repo_group_key_of(repository: str, path: ValuesPath, split_keys: frozenset[str]) -> RepoGroupKey:
+    """The RepoGroupKey of image `path` with host-qualified `repository`; `split_keys`:
+    split_repository_keys."""
+    group_key = repository_group_key(repository)
+    return RepoGroupKey(group_key, path[0] if group_key in split_keys else "")
+
+
+# A shared repository's paths, by RepoGroupKey.
+type RepoGroups = dict[RepoGroupKey, list[ValuesPath]]
 
 
 class BaselineComponentState(NamedTuple):
@@ -140,7 +169,7 @@ class RepositoryResolver:  # pylint: disable=too-few-public-methods  # one query
 
     def full_repository(self, path: ValuesPath) -> str | None:
         """The host-qualified repository of `path`, or None when no tier resolves it."""
-        own_repo = own_full_repository(self.values, path)
+        own_repo = own_full_repository(self.values, path, self.chart_dir)
         if own_repo is not None:
             return own_repo
         dep = self._by_values_key.get(path[0]) if path else None
@@ -180,19 +209,22 @@ def paths_by_repository(
     *,
     allow_pull: bool = False,
 ) -> RepoGroups:
-    """{repository_group_key(repository): [path, ...]} for every path in `paths` with a resolvable repository.
+    """{RepoGroupKey: [path, ...]} for every path in `paths` with a resolvable repository.
 
+    A split_repositories repository is split by the paths' top-level
+    key (RepoGroupKey.component); chart_dir None reads CHART_DIR's settings.
     Includes sidecars (e.g. ZAC's opa, whose repository lives only in ZAC's
     vendored values) and paths without a dependency (apiproxy etc. alias the
     same global anchors; leaving them out would split a group). Repositories
     come from RepositoryResolver; unresolvable paths are skipped.
     """
     resolver = RepositoryResolver(chart_dir, deps, values, allow_pull=allow_pull)
+    split_keys = split_repository_keys(chart_dir)
     groups: RepoGroups = {}
     for path in paths:
         repo = resolver.full_repository(path)
         if repo:
-            groups.setdefault(repository_group_key(repo), []).append(path)
+            groups.setdefault(repo_group_key_of(repo, path, split_keys), []).append(path)
     return groups
 
 
@@ -203,6 +235,21 @@ def repository_group_key(repository: str) -> str:
     "mcr.microsoft.com/azure-cli" gives "azure-cli".
     """
     return strip_registry_host(formatted_repo(repository))
+
+
+def paths_to_groups(repo_groups: Mapping[RepoGroupKey, list[ValuesPath]]) -> dict[ValuesPath, RepoGroupKey]:
+    """{path: its group} for every path of paths_by_repository's `repo_groups`."""
+    return {path: group for group, group_paths in repo_groups.items() for path in group_paths}
+
+
+def group_repositories(groups: Iterable[RepoGroupKey]) -> set[str]:
+    """The RepoGroupKey.repository of every group in `groups`: the images-manifest names they give."""
+    return {group.repository for group in groups}
+
+
+def split_repository_keys(chart_dir: Path | None = None) -> frozenset[str]:
+    """repository_group_key of every split_repositories entry; chart_dir defaults to CHART_DIR."""
+    return frozenset(repository_group_key(repo) for repo in resolution_split_repositories(chart_dir or CHART_DIR))
 
 
 def full_repository_for_path(
@@ -278,8 +325,8 @@ def repository_path_map(
     paths: Collection[ValuesPath],
     *,
     allow_pull: bool = False,
-) -> dict[str, ValuesPath]:
-    """{repository_group_key(repository): representative values-tree path}.
+) -> dict[RepoGroupKey, ValuesPath]:
+    """{RepoGroupKey: representative values-tree path} of paths_by_repository's groups.
 
     Manifest "name:"s are stripped repositories, so this matches entries to
     paths exactly where name-word matching fails ("infonl/zaakafhandelcomponent"
@@ -289,10 +336,10 @@ def repository_path_map(
 
 
 def group_representatives(
-    repo_groups: Mapping[str, list[ValuesPath]], deps: list[ChartDependency]
-) -> dict[str, ValuesPath]:
-    """{repository: repo_group_representative of its paths} for paths_by_repository's groups."""
-    return {repo: repo_group_representative(repo_paths, deps) for repo, repo_paths in repo_groups.items()}
+    repo_groups: Mapping[RepoGroupKey, list[ValuesPath]], deps: list[ChartDependency]
+) -> dict[RepoGroupKey, ValuesPath]:
+    """{group: repo_group_representative of its paths} for paths_by_repository's groups."""
+    return {group: repo_group_representative(repo_paths, deps) for group, repo_paths in repo_groups.items()}
 
 
 def canonical_sidecar_row_names(
@@ -308,21 +355,27 @@ def canonical_sidecar_row_names(
     - "<image-basename>" for an image under "global".
 
     Primary images are left to match_component. A sidecar whose repository
-    is also a global image or an owner's primary image is excluded, so one
-    bump never gets two row names. Deterministic; no fuzzy matching.
+    group (RepoGroupKey) is also a global image or an owner's primary image is
+    excluded, so one bump never gets two row names. Deterministic; no fuzzy
+    matching.
     """
     sidecar_paths, global_paths, primary_paths = _classify_image_paths(chart_dir, deps, paths)
-    covered_repos = global_repository_set(values, global_paths) | set(
-        repository_path_map(chart_dir, deps, values, primary_paths)
-    )
+    global_repos = global_repository_set(values, global_paths)
+    primary_groups = set(paths_by_repository(chart_dir, deps, values, primary_paths))
 
     names: dict[str, ValuesPath] = {}
-    for repo, path in repository_path_map(chart_dir, deps, values, sidecar_paths).items():
-        if repo in covered_repos:
+    for group, path in repository_path_map(chart_dir, deps, values, sidecar_paths).items():
+        if group.repository in global_repos or group in primary_groups:
             continue
-        row_name = _sidecar_row_name(repo, path)
+        row_name = _sidecar_row_name(group.repository, path)
         if row_name is not None:
             names[row_name] = path
+    return names | _global_row_names(values, global_paths)
+
+
+def _global_row_names(values: YamlMapping, global_paths: list[ValuesPath]) -> dict[str, ValuesPath]:
+    """{"<image-basename>": path} of every global.images path with a repository."""
+    names: dict[str, ValuesPath] = {}
     for path in global_paths:
         repo = field_text(values, path, "repository")
         if isinstance(repo, str) and repo:

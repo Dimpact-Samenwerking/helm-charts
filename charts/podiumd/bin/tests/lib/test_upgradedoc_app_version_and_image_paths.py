@@ -5,6 +5,8 @@ from types import ModuleType
 
 import pytest
 
+from lib.chart.repo_and_path_resolution import RepoGroupKey
+
 # --- actual_app_version ---
 
 
@@ -339,29 +341,96 @@ def test_resolve_entry_path_ignores_trailing_suffixed_image_key(libupgradedocapp
 def test_resolve_entry_image_path_exact_repo_map_hit(libupgradedocappversion: ModuleType):
     """repo_map resolves names that word matching can't (e.g. zaakafhandelcomponent -> zac)."""
     paths = [("zac",)]
-    repo_map = {"infonl/zaakafhandelcomponent": ("zac",)}
+    repo_map = {RepoGroupKey("infonl/zaakafhandelcomponent"): ("zac",)}
     entry = {"name": "infonl/zaakafhandelcomponent", "url": "ghcr.io/infonl/zaakafhandelcomponent"}
-    assert libupgradedocappversion.resolve_entry_image_path(entry["name"], paths, repo_map) == ("zac",)
+    assert libupgradedocappversion.resolve_entry_image_path(entry, dict.fromkeys(paths, "1.0"), repo_map) == ("zac",)
 
 
 def test_resolve_entry_image_path_falls_back_without_repo_map(libupgradedocappversion: ModuleType):
     """Without repo_map it behaves like resolve_entry_path."""
     paths = [("zac",)]
     entry = {"name": "zac"}
-    assert libupgradedocappversion.resolve_entry_image_path(entry["name"], paths) == ("zac",)
+    assert libupgradedocappversion.resolve_entry_image_path(entry, dict.fromkeys(paths, "1.0")) == ("zac",)
 
 
 def test_resolve_entry_image_path_falls_back_when_repo_map_has_no_hit(libupgradedocappversion: ModuleType):
     """A repo_map miss (e.g. a nested sidecar) falls back to word matching."""
     paths = [("zac", "opa", "image")]
-    repo_map = {"infonl/zaakafhandelcomponent": ("zac",)}
+    repo_map = {RepoGroupKey("infonl/zaakafhandelcomponent"): ("zac",)}
     entry = {"name": "opa", "url": "docker.io/openpolicyagent/opa"}
-    assert libupgradedocappversion.resolve_entry_image_path(entry["name"], paths, repo_map) == ("zac", "opa", "image")
+    assert libupgradedocappversion.resolve_entry_image_path(entry, dict.fromkeys(paths, "1.0"), repo_map) == (
+        "zac",
+        "opa",
+        "image",
+    )
 
 
 def test_resolve_entry_image_path_ignores_repo_map_hit_not_in_paths(libupgradedocappversion: ModuleType):
     """A repo_map hit absent from paths (e.g. not in baseline) is ignored."""
     paths = [("unrelated",)]
-    repo_map = {"infonl/zaakafhandelcomponent": ("zac",)}
+    repo_map = {RepoGroupKey("infonl/zaakafhandelcomponent"): ("zac",)}
     entry = {"name": "infonl/zaakafhandelcomponent"}
-    assert libupgradedocappversion.resolve_entry_image_path(entry["name"], paths, repo_map) is None
+    assert libupgradedocappversion.resolve_entry_image_path(entry, dict.fromkeys(paths, "1.0"), repo_map) is None
+
+
+_SPLIT_REPO_MAP = {
+    RepoGroupKey("elasticsearch/elasticsearch", "kiss-eck"): ("kiss-eck", "es", "image"),
+    RepoGroupKey("elasticsearch/elasticsearch", "openinwoner"): ("openinwoner", "es", "image"),
+}
+_SPLIT_PATHS = {("kiss-eck", "es", "image"): "9.2.0@sha256:aaaa", ("openinwoner", "es", "image"): "9.2.0@sha256:bbbb"}
+
+
+@pytest.mark.parametrize(
+    ("comment", "path"),
+    [
+        ("sidecar: openinwoner - elasticsearch 9.2.0 (digest pinned)", ("openinwoner", "es", "image")),
+        ("kiss-eck.eck-elasticsearch.image 8.19.26 -> 9.2.0", ("kiss-eck", "es", "image")),
+        ("kiss-eck - elasticsearch 9.2.0 (new)", ("kiss-eck", "es", "image")),
+    ],
+)
+def test_resolve_entry_image_path_picks_a_split_group_by_comment_prefix(
+    libupgradedocappversion: ModuleType, comment: str, path: tuple[str, ...]
+):
+    """Both components pin 9.2.0: only the component the entry's comment starts with tells them apart."""
+    entry = {"name": "elasticsearch/elasticsearch", "version": "9.2.0", "comment": comment}
+
+    assert libupgradedocappversion.resolve_entry_image_path(entry, _SPLIT_PATHS, _SPLIT_REPO_MAP) == path
+    assert libupgradedocappversion.is_unprefixed_split_entry(entry, _SPLIT_REPO_MAP) is False
+
+
+@pytest.mark.parametrize(
+    "comment",
+    [None, "elasticsearch 9.2.0 (new)", "kiss - elasticsearch 9.2.0", "openinwonerx - elasticsearch 9.2.0"],
+)
+def test_a_split_entry_without_an_exact_component_prefix_resolves_to_nothing(
+    libupgradedocappversion: ModuleType, comment: str | None
+):
+    """No version guess and no word match: the entry is a finding for the writer to replace."""
+    entry = {"name": "elasticsearch/elasticsearch", "version": "9.2.0"}
+    if comment is not None:
+        entry["comment"] = comment
+
+    assert libupgradedocappversion.resolve_entry_image_path(entry, _SPLIT_PATHS, _SPLIT_REPO_MAP) is None
+    assert libupgradedocappversion.is_unprefixed_split_entry(entry, _SPLIT_REPO_MAP) is True
+
+
+def test_find_image_reference_tags_reads_the_string_or_its_version(
+    libupgradedocappversion: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A registered image reference string (image_references) gives its tag and digest; without
+    the string, the version the chart runs instead."""
+    (tmp_path / "etc").mkdir()
+    (tmp_path / "etc" / "settings.yaml").write_text(
+        "component_resolution:\n  image_references:\n"
+        '    "openinwoner.eck-elasticsearch.image": "openinwoner.eck-elasticsearch.version"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr("lib.chart.registered_paths.CHART_DIR", tmp_path)
+    reference = "docker.elastic.co/elasticsearch/elasticsearch:9.2.0@sha256:bbbb"
+    pinned = {"openinwoner": {"eck-elasticsearch": {"version": "9.2.0", "image": reference}}}
+    unpinned = {"openinwoner": {"eck-elasticsearch": {"version": "9.1.0"}}}
+    path = ("openinwoner", "eck-elasticsearch", "image")
+
+    assert list(libupgradedocappversion.find_image_reference_tags(pinned)) == [(path, "9.2.0@sha256:bbbb")]
+    assert list(libupgradedocappversion.find_image_reference_tags(unpinned)) == [(path, "9.1.0")]
+    assert list(libupgradedocappversion.find_image_reference_tags({})) == []

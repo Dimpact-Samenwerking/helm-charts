@@ -41,12 +41,14 @@ sys.path.insert(0, str(SCRIPT_DIR))
 # sys.path must be patched before lib.* can be imported.
 # pylint: disable=wrong-import-position
 from lib.chart.chart_yaml import load_chart_dependencies
+from lib.chart.paths import CHART_DIR
 from lib.chart.paths import CHART_YAML
 from lib.chart.paths import VALUES_YAML
 from lib.cli import network_errors
 from lib.cli import positional_args
 from lib.image.version import check_basename_version
 from lib.image.version import resolve_key_scope
+from lib.image.version import version_digest_pins
 
 
 def main():
@@ -56,8 +58,8 @@ def main():
     deps = load_chart_dependencies(CHART_YAML)
     key = resolve_key_scope(key, deps)
 
-    lines = VALUES_YAML.read_text(encoding="utf-8").splitlines()
-    results = check_basename_version(lines, key, basename, image_version)
+    pins = version_digest_pins(CHART_DIR, VALUES_YAML.read_text(encoding="utf-8"), deps)
+    results = check_basename_version(pins, key, basename, image_version)
 
     print(f"Checking image version {image_version!r} for {key!r} {basename!r}:")
     ok = True

@@ -30,12 +30,18 @@ ENTRY_URL_RE = re.compile(r"^\s*url:\s*(\S+)\s*$")
 
 
 class ManifestEntry(TypedDict):
-    """One images-manifest entry."""
+    """One images-manifest entry.
+
+    `comment` is not a YAML key: the text of the topmost line of the comment
+    block directly above the entry's "- name:" line, without its "#" (set by
+    parse_images_manifest / with_own_comments; absent without one).
+    """
 
     name: str
     url: NotRequired[str]
     version: NotRequired[str]
     digest: NotRequired[str]
+    comment: NotRequired[str]
 
 
 def _entries_problem(entries: YamlValue, *, complete: bool) -> str | None:
@@ -84,6 +90,24 @@ def parse_images_manifest(text: str, source: str) -> list[ManifestEntry]:
         return []
     if not is_images_manifest(entries):
         raise YamlShapeError(source, _entries_problem(entries, complete=False) or "not an images manifest")
+    return with_own_comments(entries, text)
+
+
+def with_own_comments(entries: list[ManifestEntry], text: str) -> list[ManifestEntry]:
+    """`entries` (parsed from `text`) with each one's own comment set (ManifestEntry.comment).
+
+    Unchanged when the "- name:" lines and entries can't be paired one to one.
+    """
+    lines = text.splitlines()
+    starts = entry_line_indices(lines)
+    if len(starts) != len(entries):
+        return entries
+    for entry, start in zip(entries, starts, strict=True):
+        top = start
+        while top > 0 and lines[top - 1].lstrip().startswith("#"):
+            top -= 1
+        if top < start:
+            entry["comment"] = lines[top].strip().lstrip("#").strip()
     return entries
 
 

@@ -479,6 +479,7 @@ def fallback_pin_updates(
                 old_digest=old_digest,
                 new_version=ctx.app_version,
                 new_digest=checked["digest"],
+                reference=None,
             )
         )
     return updates

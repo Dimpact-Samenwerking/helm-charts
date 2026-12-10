@@ -22,14 +22,17 @@ BARE_CHART_CLAUSE_RE = re.compile(
 )
 
 
+# The statuses version_change_suffix writes in parentheses after a single version.
+VERSION_STATUS_PATTERN = "new|unchanged|digest changed|digest pinned"
+
 VERSION_SPEC_RE = re.compile(
     r"[A-Za-z0-9][\w.\-]*\s*(?:→|->)\s*[A-Za-z0-9][\w.\-]*"
-    r"|[A-Za-z0-9][\w.\-]*\s*\((?:new|unchanged|digest changed)\)"
+    rf"|[A-Za-z0-9][\w.\-]*\s*\((?:{VERSION_STATUS_PATTERN})\)"
 )
 
 
-# "<version> (new)", "(unchanged)" or "(digest changed)": an item without a version pair.
-_SINGLE_VERSION_SPEC_RE = re.compile(r"(?<!\S)(?P<version>v?\d[\w.\-]*)\s*\((?P<kind>new|unchanged|digest changed)\)")
+# "<version> (<status>)" (VERSION_STATUS_PATTERN): an item without a version pair.
+_SINGLE_VERSION_SPEC_RE = re.compile(rf"(?<!\S)(?P<version>v?\d[\w.\-]*)\s*\((?P<kind>{VERSION_STATUS_PATTERN})\)")
 
 
 def find_preceding_comment(lines: list[str], entry_line_index: int) -> str:
@@ -50,7 +53,7 @@ def comment_lines_above(lines: list[str], entry_line_index: int) -> list[int]:
 def find_preceding_comment_line(lines: list[str], entry_line_index: int) -> int | None:
     """Index of the closest comment line above entry_line_index stating a version spec, or None.
 
-    A spec is an arrow pair or a bare "(new)"/"(unchanged)"/"(digest changed)"
+    A spec is an arrow pair or a version with a VERSION_STATUS_PATTERN status
     (VERSION_SPEC_RE). Stops at the first blank/non-comment line."""
     above = comment_lines_above(lines, entry_line_index)
     return next((line_index for line_index in above if VERSION_SPEC_RE.search(lines[line_index])), None)

@@ -395,6 +395,28 @@ def resolution_version_paths(chart_dir: Path):
     )
 
 
+def resolution_image_references(chart_dir: Path):
+    """component_resolution.image_references: path of a whole image reference string -> its version path."""
+    return _text_map(
+        chart_dir,
+        "component_resolution",
+        "image_references",
+        {},
+    )
+
+
+def resolution_split_repositories(chart_dir: Path):
+    """component_resolution.split_repositories: repositories each component pins at its own version."""
+    return list(
+        _text_list(
+            chart_dir,
+            "component_resolution",
+            "split_repositories",
+            [],
+        )
+    )
+
+
 def release_table_ignored_rows(chart_dir: Path):
     """release_table.ignored_rows: Confluence row names export-confluence-release-table leaves out."""
     return list(_text_list(chart_dir, "release_table", "ignored_rows", []))
