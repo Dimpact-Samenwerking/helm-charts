@@ -791,7 +791,9 @@ put "global_rules/lvbag-accept-crs" /tmp/crs.json
 # (openbao-consumer-auth, or APISIX's own auth plugins); a caller's own header
 # would reach the upstream and the access log's consumer field (podiumd-chart-67).
 # Global rules run before the route's plugins, so those still set it afterwards.
-printf '%s' '{"plugins":{"serverless-pre-function":{"phase":"rewrite","functions":["return function(conf, ctx) local core = require(\"apisix.core\") if core.request.header(ctx, \"X-Consumer-Username\") then core.request.set_header(ctx, \"X-Consumer-Username\", nil) end end"]}}}' > /tmp/consumer.json
+# serverless-post-function: APISIX allows a plugin in one global rule only, and
+# lvbag-accept-crs holds serverless-pre-function.
+printf '%s' '{"plugins":{"serverless-post-function":{"phase":"rewrite","functions":["return function(conf, ctx) local core = require(\"apisix.core\") if core.request.header(ctx, \"X-Consumer-Username\") then core.request.set_header(ctx, \"X-Consumer-Username\", nil) end end"]}}}' > /tmp/consumer.json
 put "global_rules/clear-consumer-username" /tmp/consumer.json
 {{- if $fg.metrics.enabled }}
 # Per-route metrics: the prometheus plugin must be active on a route to emit
