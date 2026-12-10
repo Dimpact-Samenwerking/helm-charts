@@ -172,7 +172,7 @@ def find_images_manifest_list_diff(
     version-only.
 
     Entries resolve via resolve_entry_image_path (their repository group by
-    name and version, then fuzzy name words). repo_groups: paths sharing one repository are one
+    name and version, then fuzzy name words). repo_groups: paths in one repository group are one
     image, represented and decided solely by repo_map's representative
     path, so a new alias of an unchanged shared image is not a change.
 

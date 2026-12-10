@@ -279,7 +279,7 @@ Default replicas: **1** (all components)
 
 ### ZAC — Solr (Operator managed)
 
-Default replicas: **3** (SolrCloud), **1** (Zookeeper)
+Default replicas: **3** (SolrCloud), **3** (Zookeeper)
 
 | Container | CPU Request | Mem Request | CPU Limit | Mem Limit | Notes |
 |-----------|-------------|-------------|-----------|-----------|-------|

@@ -365,7 +365,7 @@ def _pin_line(
 
 
 def scan_image_pins(chart_dir: Path, *, allow_pull: bool = False) -> list[ImagePin]:
-    """image_pins of chart_dir's values.yaml and Chart.yaml."""
+    """image_pins of chart_dir's values.yaml; Chart.yaml supplies the dependencies."""
     text = (chart_dir / "values.yaml").read_text(encoding="utf-8")
     return image_pins(chart_dir, text, chart_dir_dependencies(chart_dir), allow_pull=allow_pull)
 

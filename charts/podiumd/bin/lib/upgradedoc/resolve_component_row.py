@@ -311,7 +311,7 @@ def _add_native_baseline_result(
 
 
 def _native_image_baseline(resolution: ResolutionContext, native_image: ValuesPath) -> str | None:
-    """A native primary image's baseline tag: its own pin, else its native version pin."""
+    """A native primary image's baseline version: its own pin, else its native version pin."""
     return sidecar_tag(resolution.image_indexes.baseline_values, native_image) or native_image_baseline_app(
         resolution.chart_dir, resolution.baseline.deps or [], resolution.baseline.values, native_image
     )

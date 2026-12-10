@@ -538,7 +538,7 @@ def _resolve_baseline_entry(
 def _resolve_baseline_entries(
     ctx: _BaselineManifestContext, current_paths: dict[ValuesPath, str], repo_groups: RepoGroups
 ) -> tuple[list[BaselineEntry], list[str]]:
-    """(resolved entries sorted by sort_key, skipped repos) for every group in repo_groups."""
+    """(resolved entries sorted by sort_key, skipped repository group keys) for every group in repo_groups."""
     resolved: list[BaselineEntry] = []
     skipped: list[str] = []
     for group, group_paths in repo_groups.items():
@@ -590,7 +590,7 @@ def regenerate_images_baseline(
     the digest comes from the pin or, failing that, a registry lookup.
     Repository resolution stays offline (allow_pull=False).
 
-    Returns (written, skipped, changed): entry count, repos whose url or
+    Returns (written, skipped, changed): entry count, repository group keys whose url or
     digest couldn't be resolved, and whether the content differs (the file
     is written only then).
     """

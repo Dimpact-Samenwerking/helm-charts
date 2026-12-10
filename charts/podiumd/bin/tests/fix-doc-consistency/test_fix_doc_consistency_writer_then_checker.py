@@ -1113,4 +1113,14 @@ def test_the_manifest_check_reports_a_split_entry_without_its_component_prefix(w
         ),
     )
 
-    assert any('entry "elasticsearch/elasticsearch" (one group per component' in issue for issue in issues)
+    assert issues == [
+        (
+            'images-4.9.0.yaml: Changes item "openinwoner - elasticsearch" — no matching Chart.yaml dependency or'
+            " images-manifest entry; start it with the row name, as fix-doc-consistency writes it"
+        ),
+        'images-4.9.0.yaml: image "openinwoner - elasticsearch" changed vs 4.8.5 but has no entry',
+        (
+            'images-4.9.0.yaml: entry "elasticsearch/elasticsearch" (one group per component, split_repositories)'
+            ' needs a comment starting with its component, e.g. "<component> - <image> <version>"'
+        ),
+    ]
