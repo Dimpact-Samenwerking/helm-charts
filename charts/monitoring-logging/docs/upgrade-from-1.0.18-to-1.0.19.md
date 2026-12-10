@@ -159,7 +159,8 @@ dashboard sidecar now loads the alert panels: the ConfigMap carries the label
 `grafana_dashboard: "1"` and the annotation `grafana_folder: PodiumD_Metrics`,
 and `grafana.sidecar.dashboards` sets `folderAnnotation: grafana_folder` and
 `provider.foldersFromFilesStructure: true`. The panels stay in folder
-PodiumD_Metrics.
+PodiumD_Metrics, and edits to them can still be saved in the UI
+(`provider.allowUiUpdates: true`, as the removed provider had).
 
 No action required. The switch is unchanged:
 `grafana.dashboardsConfigMaps.frankgateway-alerts` turns the panels on. A

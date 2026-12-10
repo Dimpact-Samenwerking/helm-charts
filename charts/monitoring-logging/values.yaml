@@ -318,6 +318,8 @@ grafana:
       folderAnnotation: grafana_folder
       provider:
         foldersFromFilesStructure: true
+        # As the file providers above: panel edits can be saved in the UI.
+        allowUiUpdates: true
 
 kube-prometheus-stack:
   enabled: true
