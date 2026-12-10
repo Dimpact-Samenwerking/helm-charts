@@ -275,6 +275,14 @@ grafana:
     image:
       pullPolicy: IfNotPresent
       tag: 1.37.0-uclibc
+    # -- init-chown-data: one `chown -R` of the Grafana volume at pod start; values not measured
+    resources:
+      requests:
+        cpu: 10m
+        memory: 16Mi
+      limits:
+        cpu: 100m
+        memory: 64Mi
 
   imageRenderer:
     # -- Grafana image renderer settings
@@ -437,6 +445,14 @@ kube-prometheus-stack:
           repository: jkroepke/kube-webhook-certgen
           tag: "1.8.8"
           pullPolicy: IfNotPresent
+        # -- admission-create and admission-patch hook Jobs (kube-webhook-certgen); values not measured
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            cpu: 100m
+            memory: 64Mi
     # -- prometheus-config-reloader image settings (injected into Prometheus StatefulSet by the operator)
     # quay.io/prometheus-operator/prometheus-config-reloader:v0.90.1
     prometheusConfigReloader:
@@ -644,6 +660,14 @@ alloy:
       repository: prometheus-operator/prometheus-config-reloader
       tag: v0.81.0
       pullPolicy: IfNotPresent
+    # -- config-reloader sidecar of Alloy: the requests are the alloy chart's defaults, the limits are added here; limits not measured
+    resources:
+      requests:
+        cpu: 10m
+        memory: 50Mi
+      limits:
+        cpu: 100m
+        memory: 128Mi
 loki:
   enabled: true
   # loki image settings — all loki components use the same image

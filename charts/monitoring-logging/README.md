@@ -73,6 +73,7 @@ helm repo add opentelemetry https://open-telemetry.github.io/opentelemetry-helm-
 | alloy.alloy.resources.requests.cpu | string | `"50m"` |  |
 | alloy.alloy.resources.requests.memory | string | `"96Mi"` |  |
 | alloy.configReloader.image | object | `{"pullPolicy":"IfNotPresent","registry":"quay.io","repository":"prometheus-operator/prometheus-config-reloader","tag":"v0.81.0"}` | config-reloader sidecar image settings (Alloy hot-reload, separate from the operator's config-reloader) quay.io/prometheus-operator/prometheus-config-reloader:v0.81.0 |
+| alloy.configReloader.resources | object | `{"limits":{"cpu":"100m","memory":"128Mi"},"requests":{"cpu":"10m","memory":"50Mi"}}` | config-reloader sidecar of Alloy: the requests are the alloy chart's defaults, the limits are added here; limits not measured |
 | alloy.controller | object | `{"nodeSelector":{"kubernetes.azure.com/agentpool":"userpool"}}` | DaemonSet scheduling. Pin Alloy to the user pool because the discovery.kubernetes namespaces filter below scopes log capture to podiumd + monitoring, both of which run on the user pool. See docs/upgrade-from-1.0.12-to-1.0.13.md for why this overrides the 1.0.11→1.0.12 guidance to leave Alloy without a nodeSelector. |
 | alloy.enabled | bool | `true` |  |
 | alloy.image | object | `{"pullPolicy":"IfNotPresent","registry":"docker.io","repository":"grafana/alloy","tag":"v1.19.2"}` | alloy image settings docker.io/grafana/alloy:v1.19.2 |
@@ -198,6 +199,7 @@ helm repo add opentelemetry https://open-telemetry.github.io/opentelemetry-helm-
 | grafana.image | object | `{"pullPolicy":"IfNotPresent","tag":"12.3.0-17814087142-ubuntu"}` | Grafana image settings docker.io/grafana/grafana:12.3.0-17814087142-ubuntu |
 | grafana.imageRenderer.image | object | `{"pullPolicy":"Always","tag":"v4.0.14"}` | Grafana image renderer settings docker.io/grafana/grafana-image-renderer:v4.0.14 |
 | grafana.initChownData.image | object | `{"pullPolicy":"IfNotPresent","tag":"1.37.0-uclibc"}` | Busybox image settings docker.io/library/busybox:1.37.0-uclibc |
+| grafana.initChownData.resources | object | `{"limits":{"cpu":"100m","memory":"64Mi"},"requests":{"cpu":"10m","memory":"16Mi"}}` | init-chown-data: one `chown -R` of the Grafana volume at pod start; values not measured |
 | grafana.persistence.accessModes[0] | string | `"ReadWriteOnce"` |  |
 | grafana.persistence.enabled | bool | `true` |  |
 | grafana.persistence.finalizers[0] | string | `"kubernetes.io/pvc-protection"` |  |
@@ -244,6 +246,7 @@ helm repo add opentelemetry https://open-telemetry.github.io/opentelemetry-helm-
 | kube-prometheus-stack.prometheus.prometheusSpec.storageSpec.volumeClaimTemplate.spec.storageClassName | string | `"managed-csi"` |  |
 | kube-prometheus-stack.prometheusOperator.admissionWebhooks.image | object | `{"pullPolicy":"IfNotPresent","registry":"quay.io","repository":"prometheus-operator/admission-webhook","tag":"v0.90.1"}` | admission-webhook image settings (same release as the operator) quay.io/prometheus-operator/admission-webhook:v0.90.1 |
 | kube-prometheus-stack.prometheusOperator.admissionWebhooks.patch.image | object | `{"pullPolicy":"IfNotPresent","registry":"ghcr.io","repository":"jkroepke/kube-webhook-certgen","tag":"1.8.8"}` | kube-webhook-certgen image for admission webhook TLS certificate provisioning ghcr.io/jkroepke/kube-webhook-certgen:1.8.8 |
+| kube-prometheus-stack.prometheusOperator.admissionWebhooks.patch.resources | object | `{"limits":{"cpu":"100m","memory":"64Mi"},"requests":{"cpu":"10m","memory":"32Mi"}}` | admission-create and admission-patch hook Jobs (kube-webhook-certgen); values not measured |
 | kube-prometheus-stack.prometheusOperator.image | object | `{"pullPolicy":"IfNotPresent","registry":"quay.io","repository":"prometheus-operator/prometheus-operator","tag":"v0.90.1"}` | prometheus-operator image settings quay.io/prometheus-operator/prometheus-operator:v0.90.1 |
 | kube-prometheus-stack.prometheusOperator.prometheusConfigReloader | object | `{"image":{"pullPolicy":"IfNotPresent","registry":"quay.io","repository":"prometheus-operator/prometheus-config-reloader","tag":"v0.90.1"},"resources":{"limits":{"cpu":"50m","memory":"32Mi"},"requests":{"cpu":"5m","memory":"16Mi"}}}` | prometheus-config-reloader image settings (injected into Prometheus StatefulSet by the operator) quay.io/prometheus-operator/prometheus-config-reloader:v0.90.1 |
 | kube-prometheus-stack.prometheusOperator.resources.limits.cpu | string | `"200m"` |  |

@@ -99,10 +99,14 @@ for them:
 | `loki.memcachedExporter.resources` | the exporter next to chunks-cache and results-cache | 10m / 32Mi | 50m / 64Mi |
 | `loki.compactor.resources` | compactor (Distributed mode) | 50m / 128Mi | 1 / 1Gi |
 | `loki.ruler.resources` | ruler (Distributed mode) | 20m / 128Mi | 500m / 512Mi (as the querier) |
+| `grafana.initChownData.resources` | `init-chown-data` (init container of Grafana) | 10m / 16Mi | 100m / 64Mi |
+| `kube-prometheus-stack.prometheusOperator.admissionWebhooks.patch.resources` | `create` and `patch` (admission webhook hook Jobs) | 10m / 32Mi | 100m / 64Mi |
+| `alloy.configReloader.resources` | `config-reloader` (sidecar of Alloy) | 10m / 50Mi (as before) | 100m / 128Mi |
 
 The sidecar values follow the use measured on QA (about 70Mi for each Grafana
-sidecar, 82Mi for `loki-sc-rules`). The compactor and ruler limits are not
-measured: watch them for OOMKills after the upgrade.
+sidecar, 82Mi for `loki-sc-rules`). The limits of the compactor, the ruler,
+`init-chown-data`, the admission webhook Jobs and the Alloy `config-reloader`
+are not measured: watch them for OOMKills after the upgrade.
 
 No action required, except for an environment that sets its own `resources`
 for these keys. Helm merges the maps: an environment that sets only `requests`
