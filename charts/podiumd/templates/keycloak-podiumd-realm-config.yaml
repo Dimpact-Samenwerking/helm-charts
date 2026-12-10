@@ -488,10 +488,18 @@ data:
         attributes:
           pkce.code.challenge.method: S256
 {{- end }}
+{{- /* Hostnames that still route to objecten, such as the old objecttypen
+     hostname: without them an admin login there gets "Invalid parameter:
+     redirect_uri" (podiumd-chart-5). */}}
+{{- $objectenUrls := prepend (.Values.objecten.configuration.extraOidcUrls | default list) .Values.objecten.configuration.oidcUrl }}
         redirectUris:
-          - "{{ .Values.objecten.configuration.oidcUrl | trimSuffix "/" }}/*"
+{{- range $objectenUrls }}
+          - "{{ . | trimSuffix "/" }}/*"
+{{- end }}
         webOrigins:
-          - "{{ .Values.objecten.configuration.oidcUrl | trimSuffix "/" }}/*"
+{{- range $objectenUrls }}
+          - "{{ . | trimSuffix "/" }}/*"
+{{- end }}
         secret: $(KC_SECRET_OBJECTEN)
         protocolMappers:
           - name: "username"
