@@ -5383,13 +5383,13 @@ frankgateway:
       # Scrape interval for the ServiceMonitor.
       interval: 30s
 
-  # Access-log format (opt-in). jsonFormat renders one JSON object per
-  # request (time/client/method/host/uri/status/bytes/latency/upstream/
-  # request_id/referer/user-agent) with json escaping — log pipelines
-  # (Loki/Alloy) can then filter on fields instead of regex-parsing the
-  # default combined format. Off = APISIX default access log.
+  # Access-log format. jsonFormat writes one json-escaped JSON object per
+  # request, with the consumer the inway admitted (podiumd-chart-67): only
+  # then can a logged call be traced to the partner that made it (FSC
+  # transaction log). false writes APISIX's combined format, which has no
+  # consumer; keep it only for a log pipeline that parses that format.
   accessLog:
-    jsonFormat: false
+    jsonFormat: true
 
   # Request bodies the gateway buffers to disk. With readOnlyRootFilesystem
   # nginx's temp files live in the /tmp emptyDir, and a pod whose emptyDir
