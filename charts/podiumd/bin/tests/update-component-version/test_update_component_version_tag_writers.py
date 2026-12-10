@@ -13,6 +13,7 @@ from lib.image.digests import find_stale_reference_comments
 from tests.fixture_data import SHA256_A
 from tests.fixture_data import SHA256_B
 from tests.fixture_data import SHA256_E
+from tests.fixture_data import write_chart_dependencies
 
 DIGEST = SHA256_E
 
@@ -86,7 +87,7 @@ def test_plan_delegated_tags_exits_cleanly_when_own_line_unchanged(
 OLD_DIGEST = "a" * 64
 NEW_DIGEST = SHA256_B
 
-# openbao in 4.9.3: server.image.tag is a bare alias of the job image's anchored literal.
+# openbao: server.image.tag is a bare alias of the job image's anchored literal.
 OPENBAO_VALUES = f"""\
 openbao:
   configuration:
@@ -97,7 +98,7 @@ openbao:
   server:
     image:
       registry: quay.io
-      repository: quay.io/openbao/openbao
+      repository: openbao/openbao
       tag: *openbaoImageTag
 """
 
@@ -138,6 +139,8 @@ def _bump_delegated(
 ):
     values_yaml = tmp_path / "values.yaml"
     values_yaml.write_text(text, encoding="utf-8")
+    if dep is not None:
+        write_chart_dependencies(tmp_path / "Chart.yaml", [dep])
     monkeypatch.setattr(ucv, "VALUES_YAML", values_yaml)
     monkeypatch.setattr("lib.registry.registry_tag_exists", lambda host, repo, tag: (True, NEW_DIGEST))
     ctx = SimpleNamespace(values=ucv.load_yaml_mapping(values_yaml), values_key=key, app_version=version, dep=dep)

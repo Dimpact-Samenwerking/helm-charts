@@ -4,12 +4,20 @@ writer_then_checker (conftest.py) also runs the writer a second time and
 requires that it changes nothing.
 """
 
+from pathlib import Path
+
 import pytest
+import yaml
 
 from pymarkdown.api import PyMarkdownApi
 
+from lib.chart.chart_yaml import load_chart_dependencies
 from lib.checks.upgrade_doc_layout import upgrade_guide_layout_issues
 from lib.checks.upgrade_doc_layout import values_deltas_layout_issues
+from lib.docs_consistency.images_manifest_format import ManifestCheckContext
+from lib.docs_consistency.images_manifest_format import check_images_manifest_format
+from lib.yaml_types import load_yaml_mapping
+from lib.yaml_types import parse_yaml_mapping
 
 UPGRADE = "_UPGRADE_PATHS/4.8.5-to-4.9.0-upgrade.md"
 DELTAS = "_UPGRADE_PATHS/4.8.5-to-4.9.0-values-deltas.md"
@@ -420,7 +428,7 @@ def test_a_manifest_without_its_vs_line(writer_then_checker):
     assert "# Images new or changed in podiumd 4.9.0 vs 4.8.5." in docs[MANIFEST]
 
 
-def test_a_digest_only_re_pin_corrects_the_item_of_an_earlier_bump(writer_then_checker):
+def test_a_digest_change_corrects_the_item_of_an_earlier_bump(writer_then_checker):
     """Back at the baseline version with a new digest: the entry stays, its row goes, its item says so."""
     earlier_manifest = (
         "# Baseline: podiumd 4.8.5. Re-verify before release.\n#\n"
@@ -908,3 +916,211 @@ def test_two_registered_pins_sharing_an_anchor_get_the_note_on_the_second(writer
         "- Image tag pin `openbao.configuration.job.image.tag` `2.7.2` → `2.7.3` "
         "(shares a YAML anchor with `openbao.server.image.tag`) in\n"
     ) in docs[UPGRADE]
+
+
+OPENINWONER = {"name": "openinwoner", "version": "2.7.0", "repository": "@maykinmedia"}
+KISS_ECK = {"name": "kiss-eck", "version": "0.1.0", "repository": "@kiss"}
+ELASTICSEARCH = "docker.elastic.co/elasticsearch/elasticsearch"
+ELASTICSEARCH_SETTINGS = {
+    "etc/settings.yaml": (
+        "component_resolution:\n"
+        "  image_references:\n"
+        '    "openinwoner.eck-elasticsearch.image": "openinwoner.eck-elasticsearch.version"\n'
+        f'  split_repositories: ["{ELASTICSEARCH}"]\n'
+    )
+}
+
+
+def test_a_component_pins_its_own_elasticsearch_by_digest(writer_then_checker):
+    """Open Inwoner's eck-elasticsearch.image string pins the version it ran without one: no row, and
+    a "(digest pinned)" entry. KISS pins the same repository at another version, so split_repositories
+    keeps the two apart: no KISS version as Open Inwoner's old one."""
+    kiss_eck = {"eck-elasticsearch": {"image": image(ELASTICSEARCH, "8.19.26")}}
+    baseline_oip = {"image": image("maykinmedia/open-inwoner", "2.0.0"), "eck-elasticsearch": {"version": "9.2.0"}}
+    target_oip = {
+        "image": image("maykinmedia/open-inwoner", "2.0.0"),
+        "eck-elasticsearch": {"version": "9.2.0", "image": f"{ELASTICSEARCH}:9.2.0@sha256:{'b' * 64}"},
+    }
+    docs = writer_then_checker(
+        {
+            "version": "4.8.5",
+            "deps": [OPENINWONER, KISS_ECK],
+            "values": {"openinwoner": baseline_oip, "kiss-eck": kiss_eck},
+            "files": ELASTICSEARCH_SETTINGS,
+        },
+        {
+            "version": "4.9.0",
+            "deps": [OPENINWONER, KISS_ECK],
+            "values": {"openinwoner": target_oip, "kiss-eck": kiss_eck},
+            "files": ELASTICSEARCH_SETTINGS,
+        },
+    )
+
+    assert "elasticsearch" not in docs[UPGRADE]
+    assert "#   1. openinwoner - elasticsearch 9.2.0 (digest pinned)." in docs[MANIFEST]
+    assert f'  version: "9.2.0"\n  digest: "sha256:{"b" * 64}"' in docs[MANIFEST]
+    assert "8.19.26" not in docs[MANIFEST]
+
+
+def _openinwoner_es(version: str, digest: str | None) -> dict[str, object]:
+    """Open Inwoner's values with its Elasticsearch at `version`, pinned by `digest` (a fill character) or not."""
+    eck: dict[str, str] = {"version": version}
+    if digest is not None:
+        eck["image"] = f"{ELASTICSEARCH}:{version}@sha256:{digest * 64}"
+    return {"image": image("maykinmedia/open-inwoner", "2.0.0"), "eck-elasticsearch": eck}
+
+
+def _kiss_es(version: str) -> dict[str, object]:
+    return {"eck-elasticsearch": {"image": image(ELASTICSEARCH, version)}}
+
+
+def _es_state(version: str, openinwoner: dict[str, object], kiss: dict[str, object]) -> dict[str, object]:
+    return {
+        "version": version,
+        "deps": [OPENINWONER, KISS_ECK],
+        "values": {"openinwoner": openinwoner, "kiss-eck": kiss},
+        "files": ELASTICSEARCH_SETTINGS,
+    }
+
+
+def test_a_split_repository_bump_while_the_other_component_is_on_the_same_version(writer_then_checker):
+    """Open Inwoner's Elasticsearch 9.2.0 -> 9.2.1 while KISS stays on 9.2.0: one row and one entry,
+    both Open Inwoner's, told apart from KISS by the entry comment's component prefix."""
+    docs = writer_then_checker(
+        _es_state("4.8.5", _openinwoner_es("9.2.0", "b"), _kiss_es("9.2.0")),
+        _es_state("4.9.0", _openinwoner_es("9.2.1", "c"), _kiss_es("9.2.0")),
+    )
+
+    assert "| openinwoner - elasticsearch | 9.2.0 → 9.2.1 |" in docs[UPGRADE]
+    assert "#   1. openinwoner - elasticsearch 9.2.0 -> 9.2.1." in docs[MANIFEST]
+    assert docs[MANIFEST].count("- name: elasticsearch/elasticsearch") == 1
+    assert f'  version: "9.2.1"\n  digest: "sha256:{"c" * 64}"' in docs[MANIFEST]
+
+
+def test_two_components_pinning_the_same_version_get_an_entry_each(writer_then_checker):
+    """KISS bumps to 9.2.0 and Open Inwoner newly pins 9.2.0: two elasticsearch/elasticsearch 9.2.0 entries,
+    each resolved by its own comment prefix."""
+    docs = writer_then_checker(
+        _es_state("4.8.5", _openinwoner_es("9.2.0", None), _kiss_es("8.19.26")),
+        _es_state("4.9.0", _openinwoner_es("9.2.0", "b"), _kiss_es("9.2.0")),
+    )
+
+    manifest = docs[MANIFEST]
+    assert (
+        manifest.count(
+            '- name: elasticsearch/elasticsearch\n  url: docker.elastic.co/elasticsearch/elasticsearch\n  version: "9.2.0"'
+        )
+        == 2
+    )
+    assert "openinwoner - elasticsearch 9.2.0 (digest pinned)" in manifest
+    assert "8.19.26 -> 9.2.0" in manifest
+
+
+def test_a_split_entry_without_its_component_prefix_is_replaced(writer_then_checker):
+    """An Open Inwoner entry whose comment doesn't start with "openinwoner" names no group: the writer
+    replaces it with one that does."""
+    unprefixed = (
+        "# Baseline: podiumd 4.8.5.\n#\n# Images new or changed in podiumd 4.9.0 vs 4.8.5.\n#\n"
+        "# Changes:\n"
+        "#   1. openinwoner - elasticsearch 9.2.0 (digest pinned).\n"
+        "#\n# See docs/_UPGRADE_PATHS/4.8.5-to-4.9.0-upgrade.md for the operator upgrade notes.\n\n"
+        "# elasticsearch 9.2.0 (digest pinned)\n"
+        "- name: elasticsearch/elasticsearch\n"
+        "  url: docker.elastic.co/elasticsearch/elasticsearch\n"
+        '  version: "9.2.0"\n'
+        f'  digest: "sha256:{"b" * 64}"\n'
+    )
+    target = _es_state("4.9.0", _openinwoner_es("9.2.0", "b"), _kiss_es("8.19.26"))
+    target["files"] = {**ELASTICSEARCH_SETTINGS, f"docs/{MANIFEST}": unprefixed}
+
+    docs = writer_then_checker(_es_state("4.8.5", _openinwoner_es("9.2.0", None), _kiss_es("8.19.26")), target)
+
+    assert "# elasticsearch 9.2.0" not in docs[MANIFEST]
+    assert "#   sidecar: openinwoner - elasticsearch 9.2.0 (digest pinned)" in docs[MANIFEST]
+    assert docs[MANIFEST].count("- name: elasticsearch/elasticsearch") == 1
+
+
+def test_the_manifest_check_reports_a_wrong_status_word(writer_then_checker, tmp_path: Path):
+    """An entry comment the writer would word otherwise is a finding, through the writer's own code."""
+    kiss_eck = {"eck-elasticsearch": {"image": image(ELASTICSEARCH, "8.19.26")}}
+    baseline_oip = {"image": image("maykinmedia/open-inwoner", "2.0.0"), "eck-elasticsearch": {"version": "9.2.0"}}
+    target_oip = {
+        "image": image("maykinmedia/open-inwoner", "2.0.0"),
+        "eck-elasticsearch": {"version": "9.2.0", "image": f"{ELASTICSEARCH}:9.2.0@sha256:{'b' * 64}"},
+    }
+    deps = [OPENINWONER, KISS_ECK]
+    writer_then_checker(
+        {
+            "version": "4.8.5",
+            "deps": deps,
+            "values": {"openinwoner": baseline_oip, "kiss-eck": kiss_eck},
+            "files": ELASTICSEARCH_SETTINGS,
+        },
+        {
+            "version": "4.9.0",
+            "deps": deps,
+            "values": {"openinwoner": target_oip, "kiss-eck": kiss_eck},
+            "files": ELASTICSEARCH_SETTINGS,
+        },
+    )
+    manifest = tmp_path / "docs" / MANIFEST
+    pinned = "#   sidecar: openinwoner - elasticsearch 9.2.0 (digest pinned)"
+    manifest.write_text(
+        manifest.read_text(encoding="utf-8").replace(pinned, pinned.replace("pinned", "changed")), encoding="utf-8"
+    )
+
+    issues = check_images_manifest_format(
+        manifest,
+        ManifestCheckContext(
+            "4.8.5",
+            "4.9.0",
+            load_chart_dependencies(tmp_path / "Chart.yaml"),
+            load_yaml_mapping(tmp_path / "values.yaml"),
+            parse_yaml_mapping(yaml.safe_dump({"openinwoner": baseline_oip, "kiss-eck": kiss_eck}), "baseline"),
+            chart_dir=tmp_path,
+            baseline_deps=load_chart_dependencies(tmp_path / "Chart.yaml"),
+        ),
+    )
+
+    wrong = pinned.replace("pinned", "changed")
+    assert issues == [f'images-4.9.0.yaml: entry "elasticsearch/elasticsearch" comment "{wrong}" should be "{pinned}"']
+
+
+def test_the_manifest_check_reports_a_split_entry_without_its_component_prefix(writer_then_checker, tmp_path: Path):
+    """The checker's finding for the entry the writer replaces (is_unprefixed_split_entry, shared)."""
+    baseline_oip, target_oip = _openinwoner_es("9.2.0", None), _openinwoner_es("9.2.0", "b")
+    writer_then_checker(
+        _es_state("4.8.5", baseline_oip, _kiss_es("8.19.26")), _es_state("4.9.0", target_oip, _kiss_es("8.19.26"))
+    )
+    manifest = tmp_path / "docs" / MANIFEST
+    pinned = "#   sidecar: openinwoner - elasticsearch 9.2.0 (digest pinned)"
+    manifest.write_text(
+        manifest.read_text(encoding="utf-8").replace(pinned, "# elasticsearch 9.2.0 (digest pinned)"), encoding="utf-8"
+    )
+
+    issues = check_images_manifest_format(
+        manifest,
+        ManifestCheckContext(
+            "4.8.5",
+            "4.9.0",
+            load_chart_dependencies(tmp_path / "Chart.yaml"),
+            load_yaml_mapping(tmp_path / "values.yaml"),
+            parse_yaml_mapping(
+                yaml.safe_dump({"openinwoner": baseline_oip, "kiss-eck": _kiss_es("8.19.26")}), "baseline"
+            ),
+            chart_dir=tmp_path,
+            baseline_deps=load_chart_dependencies(tmp_path / "Chart.yaml"),
+        ),
+    )
+
+    assert issues == [
+        (
+            'images-4.9.0.yaml: Changes item "openinwoner - elasticsearch" — no matching Chart.yaml dependency or'
+            " images-manifest entry; start it with the row name, as fix-doc-consistency writes it"
+        ),
+        'images-4.9.0.yaml: image "openinwoner - elasticsearch" changed vs 4.8.5 but has no entry',
+        (
+            'images-4.9.0.yaml: entry "elasticsearch/elasticsearch" (one group per component, split_repositories)'
+            ' needs a comment starting with its component, e.g. "<component> - <image> <version>"'
+        ),
+    ]

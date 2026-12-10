@@ -2,6 +2,8 @@
 
 from collections.abc import Callable
 from collections.abc import Iterable
+from collections.abc import Mapping
+from collections.abc import Sequence
 from pathlib import Path
 from typing import NoReturn
 
@@ -71,7 +73,7 @@ def write_chart_with_dependencies(chart_dir: Path, deps: Iterable[tuple[str, str
     write_lines(chart_dir / "Chart.yaml", lines)
 
 
-def write_chart_dependencies(chart_yaml: Path, deps: list[dict[str, str]]) -> None:
+def write_chart_dependencies(chart_yaml: Path, deps: Sequence[Mapping[str, object]]) -> None:
     """A Chart.yaml at `chart_yaml` holding only `deps` as its dependencies."""
     chart_yaml.write_text(yaml.safe_dump({"dependencies": deps}), encoding="utf-8")
 

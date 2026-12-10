@@ -4,6 +4,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import TYPE_CHECKING
 
+from lib.chart.repo_and_path_resolution import RepoGroupKey
 from lib.fix_doc_consistency.manifest_entries_core import BaselineRelease
 from lib.fix_doc_consistency.manifest_entries_core import ManifestEntriesContext
 from lib.fix_doc_consistency.manifest_entries_core import fix_images_manifest_entries
@@ -33,7 +34,7 @@ def test_resolve_entry_version_uses_repo_map_for_strip_registry_names(cdb: Modul
     """ "infonl/zaakafhandelcomponent" doesn't word-match the "zac" key;
     repo_map resolves it."""
     paths = {("zac",): "5.4.4@sha256:aaaa"}
-    repo_map = {"infonl/zaakafhandelcomponent": ("zac",)}
+    repo_map = {RepoGroupKey("infonl/zaakafhandelcomponent"): ("zac",)}
     assert resolve_entry_version({"name": "infonl/zaakafhandelcomponent"}, paths) is None
     assert resolve_entry_version({"name": "infonl/zaakafhandelcomponent"}, paths, repo_map) == "5.4.4"
 
@@ -107,7 +108,7 @@ def test_fix_images_manifest_entries_resolves_strip_registry_name_via_repo_map(c
     )
     target_values: YamlMapping = {"zac": {"image": {"tag": "5.1.0@sha256:aaaa"}}}
     baseline_values: YamlMapping = {"zac": {"image": {"tag": "5.0.2@sha256:bbbb"}}}
-    repo_map = {"infonl/zaakafhandelcomponent": ("zac", "image")}
+    repo_map = {RepoGroupKey("infonl/zaakafhandelcomponent"): ("zac", "image")}
 
     new_text, changed, unresolved = fix_images_manifest_entries(
         text, ManifestEntriesContext(None, [], target_values, baseline_values, repo_map)
@@ -182,7 +183,7 @@ def test_fix_images_manifest_entries_corrects_stale_arrow_to_new(cdb: ModuleType
         "zac": {"image": {"repository": "ghcr.io/infonl/zaakafhandelcomponent", "tag": "5.4.2@sha256:eeee"}}
     }
 
-    repo_map = {"otel/opentelemetry-collector-contrib": ("zac", "opentelemetry-collector", "image")}
+    repo_map = {RepoGroupKey("otel/opentelemetry-collector-contrib"): ("zac", "opentelemetry-collector", "image")}
     new_text, changed, unresolved = fix_images_manifest_entries(
         text, ManifestEntriesContext(None, deps, target_values, baseline_values, repo_map)
     )
@@ -217,7 +218,7 @@ def test_fix_images_manifest_entries_finds_historical_baseline_for_new_path(cdb:
     }
     baseline_values: YamlMapping = {"unrelated": {"image": {"repository": "example/other", "tag": "1.0.0@sha256:cccc"}}}
 
-    repo_map = {"brp-api/personen-mock": ("brppersonenmock", "image")}
+    repo_map = {RepoGroupKey("brp-api/personen-mock"): ("brppersonenmock", "image")}
     new_text, changed, unresolved = fix_images_manifest_entries(
         text,
         ManifestEntriesContext(
@@ -250,7 +251,7 @@ def test_fix_images_manifest_entries_corrects_moved_repository_comment(cdb: Modu
     baseline_values: YamlMapping = {
         "openbao": {"database": {"schemaJob": {"image": {"repository": "postgres", "tag": "16-alpine@sha256:bbbb"}}}},
     }
-    repo_map = {"postgres": ("global", "images", "postgres")}
+    repo_map = {RepoGroupKey("postgres"): ("global", "images", "postgres")}
 
     new_text, changed, unresolved = fix_images_manifest_entries(
         text,
@@ -296,7 +297,7 @@ def test_fix_images_manifest_entries_correctly_verified_digest_changed_untouched
         }
     }
 
-    repo_map = {"python": ("keycloak-operator", "jobs", "ensurePodiumdAdminUser", "initImage")}
+    repo_map = {RepoGroupKey("python"): ("keycloak-operator", "jobs", "ensurePodiumdAdminUser", "initImage")}
     new_text, changed, unresolved = fix_images_manifest_entries(
         text, ManifestEntriesContext(None, deps, target_values, baseline_values, repo_map)
     )
