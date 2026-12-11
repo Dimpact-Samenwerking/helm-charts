@@ -122,7 +122,7 @@ PodiumD Helm chart
 | eck-operator.podMonitor.enabled | bool | `false` |  |
 | eck-operator.podSecurityContext.seccompProfile.type | string | `"RuntimeDefault"` |  |
 | eck-operator.webhook.enabled | bool | `false` |  |
-| frankgateway.accessLog.jsonFormat | bool | `false` |  |
+| frankgateway.accessLog.jsonFormat | bool | `true` |  |
 | frankgateway.admin.adminKey | string | `""` |  |
 | frankgateway.admin.allowFrom | list | `["10.0.0.0/8","172.16.0.0/12","192.168.0.0/16","127.0.0.1/32"]` | Source CIDRs APISIX accepts on the Admin API (9180), checked before the key. Private ranges by default; narrow to the cluster's pod CIDR per environment. |
 | frankgateway.admin.viewerKey | string | `""` |  |

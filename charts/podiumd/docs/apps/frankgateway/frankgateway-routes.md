@@ -352,9 +352,12 @@ frankgateway:
   whose certificate is expired, not yet valid, missing from `certHeader`,
   unreadable or not the one the fingerprint names (`error` in the body says
   which), 503 when OpenBao is unreachable and no last-good list is within
-  `stale_ttl`. On success the upstream receives `X-Consumer-Username`
-  (overwriting anything the caller sent), and the JSON access log carries it
-  as `consumer`.
+  `stale_ttl`. On success the upstream receives `X-Consumer-Username`, and
+  the JSON access log carries it as `consumer`. The seed Job's global rule
+  `clear-consumer-username` removes a caller's own `X-Consumer-Username` on
+  every route first, so the header and the log field only ever name a
+  consumer the gateway authenticated; without an auth plugin `consumer` is
+  empty.
 - **What is and is not checked.** The fingerprint pins one certificate and the
   front door's TLS handshake proves possession of its private key, so a CA
   chain check would add no authentication and there is none: any CA, allow
