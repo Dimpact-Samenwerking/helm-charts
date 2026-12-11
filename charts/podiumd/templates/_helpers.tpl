@@ -167,10 +167,10 @@ master realm with $CLIENT_SECRET and may list the realms (the admin role).
 */}}
 {{- define "podiumd.keycloak.saReadyFunction" -}}
 sa_ready() {
-  SA_TOKEN=$(curl -s -X POST "http://keycloak-service:8080/realms/master/protocol/openid-connect/token" \
+  SA_TOKEN=$(printf '%s' "$CLIENT_SECRET" | curl -s -X POST "http://keycloak-service:8080/realms/master/protocol/openid-connect/token" \
     --data-urlencode "grant_type=client_credentials" \
     --data-urlencode "client_id=keycloak-operator" \
-    --data-urlencode "client_secret=$CLIENT_SECRET" \
+    --data-urlencode "client_secret@-" \
     | sed -n 's/.*"access_token"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
   [ -n "$SA_TOKEN" ] && [ "$(curl -s -o /dev/null -w "%{http_code}" \
     -H "Authorization: Bearer $SA_TOKEN" "http://keycloak-service:8080/admin/realms")" = "200" ]
@@ -716,8 +716,9 @@ Order matters:
                         has no object yet is rejected, so these go first
   2. routes           — from values only; zero routes is a valid state
   3. prune            — opt-in: managed-by=iac routes not in this render go
-  4. prometheus rule  — per-route metrics for every route, seeded or GUI-made
-  5. server cert      — the same ssl-sync the renewal CronJob runs
+  4. Accept-Crs rule  — LVBAG's required header, for every route to /lvbag/
+  5. prometheus rule  — per-route metrics for every route, seeded or GUI-made
+  6. server cert      — the same ssl-sync the renewal CronJob runs
 
 Route bodies hold no secret material (they reference OpenBao PATHS), so the
 Admin API's answer is echoed on failure. ssl-sync has its own rules about that.
@@ -781,6 +782,19 @@ for id in $(curl -s --max-time 20 -H "X-API-KEY: ${ADMIN_KEY}" "${ADMIN}/routes"
   case "${code}" in 2*) ;; *) rc=1 ;; esac
 done
 {{- end }}
+# LVBAG answers 412 to a request without Accept-Crs, and Open Zaak 1.31.1
+# checks a zaakobject's pand URL without it (open-zaak-23). A global_rule
+# reaches every estate's own BAG route; a caller's own header is kept.
+printf '%s' '{"plugins":{"serverless-pre-function":{"phase":"rewrite","functions":["return function(conf, ctx) local core = require(\"apisix.core\") if core.string.has_prefix(ctx.var.uri, \"/lvbag/\") and not core.request.header(ctx, \"Accept-Crs\") then core.request.set_header(ctx, \"Accept-Crs\", \"epsg:28992\") end end"]}}}' > /tmp/crs.json
+put "global_rules/lvbag-accept-crs" /tmp/crs.json
+# X-Consumer-Username is the gateway's claim, set only after authentication
+# (openbao-consumer-auth, or APISIX's own auth plugins); a caller's own header
+# would reach the upstream and the access log's consumer field (podiumd-chart-67).
+# Global rules run before the route's plugins, so those still set it afterwards.
+# serverless-post-function: APISIX allows a plugin in one global rule only, and
+# lvbag-accept-crs holds serverless-pre-function.
+printf '%s' '{"plugins":{"serverless-post-function":{"phase":"rewrite","functions":["return function(conf, ctx) local core = require(\"apisix.core\") if core.request.header(ctx, \"X-Consumer-Username\") then core.request.set_header(ctx, \"X-Consumer-Username\", nil) end end"]}}}' > /tmp/consumer.json
+put "global_rules/clear-consumer-username" /tmp/consumer.json
 {{- if $fg.metrics.enabled }}
 # Per-route metrics: the prometheus plugin must be active on a route to emit
 # route-level series. A global_rule covers every route (seeded and GUI-created)
@@ -1334,8 +1348,9 @@ gives "keycloak.example.nl"); empty for an empty value.
 The setup-configuration data of a Maykin-style subchart, parsed the way the
 subchart renders it: through tpl, in the subchart's own scope (its .Values
 with the umbrella's global, .Chart, .Files). Empty when the app,
-global.configuration, the app's configuration or its setup-configuration Job is
-off, or the data is empty. Returns YAML; a map with an "Error" key when the
+global.configuration or the app's configuration is off, no setup-configuration
+Job runs (neither the sub-chart's hook nor podiumd's plain Job from
+podiumd.maykinConfigJobApps), or the data is empty. Returns YAML; a map with an "Error" key when the
 data is not YAML.
 Usage: {{- $data := include "podiumd.configurationData" (dict "root" $ "component" "openzaak") | fromYaml -}}
 */}}
@@ -1345,7 +1360,8 @@ Usage: {{- $data := include "podiumd.configurationData" (dict "root" $ "componen
 {{- if $sc -}}
 {{- $cfg := $sc.Values.configuration | default dict -}}
 {{- $job := $cfg.job | default dict -}}
-{{- if and (($sc.Values.global | default dict).configuration | default dict).enabled $cfg.enabled $cfg.data (include "podiumd.dependencyEnabled" $job) -}}
+{{- $jobRuns := or (include "podiumd.dependencyEnabled" $job) (has .component (splitList " " (include "podiumd.maykinConfigJobApps" .root))) -}}
+{{- if and (($sc.Values.global | default dict).configuration | default dict).enabled $cfg.enabled $cfg.data $jobRuns -}}
 {{- $raw := $cfg.data -}}
 {{- if not (kindIs "string" $raw) -}}{{- $raw = toYaml $raw -}}{{- end -}}
 {{- if contains "{{" $raw -}}{{- $raw = tpl $raw $sc -}}{{- end -}}
@@ -1376,6 +1392,72 @@ Usage: {{- $svcs := include "podiumd.zgwServices" (dict "root" $ "component" "op
 {{/* The Maykin-style components whose setup-configuration creates zgw_consumers services. */}}
 {{- define "podiumd.setupConfigurationComponents" -}}
 {{- toYaml (list "openzaak" "opennotificaties" "objecten" "openarchiefbeheer" "openklant" "openformulieren" "openinwoner" "referentielijsten" "openbeheer" "openvtb") -}}
+{{- end -}}
+
+{{/*
+podiumd-chart-49: the enabled Maykin apps whose settings.allowedHosts does not cover
+their Service's cluster name <service>.<namespace>.svc.cluster.local, which the
+hosting standard requires to work. Also checked: for objecten the objecttypen
+compatibility Service's name, which reaches the same pods, and for the charts
+with an nginx sidecar their <fullname>-nginx Service, whose nginx passes the
+Host header on to Django. The Maykin charts put only the short names in
+ALLOWED_HOSTS and take settings.allowedHosts as a fixed string, so an environment
+that replaces the chart's ".svc.cluster.local" makes the app answer 400 to that
+name. Django lowercases host and pattern, and a pattern with a leading dot also
+matches its subdomains. A YAML list of "<app>: <cluster name>"; NOTES.txt warns
+with it.
+Usage: {{- $missing := include "podiumd.allowedHostsWithoutClusterName" . | fromYamlArray -}}
+*/}}
+{{- define "podiumd.allowedHostsWithoutClusterName" -}}
+{{- $out := list -}}
+{{- range $comp := include "podiumd.setupConfigurationComponents" . | fromYamlArray -}}
+{{- if include "podiumd.dependencyEnabled" (index $.Values $comp | default dict) -}}
+{{- $v := (index $.Subcharts $comp).Values -}}
+{{- $fullname := include "podiumd.subchartFullname" (dict "v" $v "chart" $comp "release" $.Release.Name) -}}
+{{- $services := list $fullname -}}
+{{- if has $comp (list "openzaak" "openarchiefbeheer" "openklant" "openformulieren" "openinwoner" "openbeheer") -}}
+{{- $services = append $services (printf "%s-nginx" ($fullname | trunc 57 | trimSuffix "-")) -}}
+{{- end -}}
+{{- if and (eq $comp "objecten") $.Values.objecttypenCompatService.enabled -}}
+{{- $services = append $services "objecttypen" -}}
+{{- end -}}
+{{- $fqdns := list -}}
+{{- range $services -}}{{- $fqdns = append $fqdns (printf "%s.%s.svc.cluster.local" . $.Release.Namespace | lower) -}}{{- end -}}
+{{- $hosts := splitList "," ((($v.settings | default dict).allowedHosts | default "") | toString | replace " " "" | lower) -}}
+{{- range $fqdn := $fqdns -}}
+{{- $ok := false -}}
+{{- range $h := $hosts -}}
+{{- if or (eq $h "*") (eq $h $fqdn) (and (hasPrefix "." $h) (or (hasSuffix $h $fqdn) (eq $fqdn (trimPrefix "." $h)))) -}}{{- $ok = true -}}{{- end -}}
+{{- end -}}
+{{- if not $ok -}}{{- $out = append $out (printf "%s: %s" $comp $fqdn) -}}{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- toYaml $out -}}
+{{- end -}}
+
+{{/*
+podiumd-chart-56: the enabled Maykin apps whose extraEnvVars lacks
+UWSGI_HOOK_MASTER_START. The chart sets it in every app's extraEnvVars, and an
+environment's own list replaces that list, so uWSGI again cuts requests in
+progress on SIGTERM. A string is a template the subchart renders with tpl.
+Usage: {{- $apps := include "podiumd.withoutUwsgiGracefulStop" . | fromYamlArray }}
+*/}}
+{{- define "podiumd.withoutUwsgiGracefulStop" -}}
+{{- $out := list -}}
+{{- range $comp := include "podiumd.setupConfigurationComponents" . | fromYamlArray -}}
+{{- if include "podiumd.dependencyEnabled" (index $.Values $comp | default dict) -}}
+{{- $envs := (index $.Subcharts $comp).Values.extraEnvVars | default list -}}
+{{- $found := false -}}
+{{- if kindIs "string" $envs -}}
+{{- $found = contains "UWSGI_HOOK_MASTER_START" $envs -}}
+{{- else -}}
+{{- range $envs -}}{{- if eq (toString .name) "UWSGI_HOOK_MASTER_START" -}}{{- $found = true -}}{{- end -}}{{- end -}}
+{{- end -}}
+{{- if not $found -}}{{- $out = append $out $comp -}}{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- toYaml $out -}}
 {{- end -}}
 
 {{/*
@@ -1434,4 +1516,110 @@ Usage: {{ include "podiumd.keycloak.externalClientEnabled" .Values.keycloak.conf
 */}}
 {{- define "podiumd.keycloak.externalClientEnabled" -}}
 {{- if and (ne (toString .enabled) "false") (trim (toString (.oidcUrl | default ""))) -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+podiumd-chart-50 (interim, until the Maykin charts can turn off the hook): the
+apps whose setup_configuration Job podiumd runs as a plain Job. Their own
+post-install/post-upgrade hook Jobs ran one after another.
+*/}}
+{{- define "podiumd.maykinConfigJobApps" -}}
+objecten openarchiefbeheer openbeheer openformulieren openinwoner openklant opennotificaties openvtb openzaak referentielijsten
+{{- end -}}
+
+{{/*
+podiumd-chart-65: a Maykin app's manage.py warns "No OTEL_SERVICE_NAME environment variable set"
+at every start when the variable is unset, also with OTEL_SDK_DISABLED. The web, worker and beat
+start scripts set it; a Job that runs manage.py directly gets it from here, named after the Job.
+
+Usage: {{ include "podiumd.otelServiceNameEnv" "openzaak-config" | nindent 8 }}
+*/}}
+{{- define "podiumd.otelServiceNameEnv" -}}
+- name: OTEL_SERVICE_NAME
+  value: {{ . | quote }}
+{{- end -}}
+
+{{/*
+The setup_configuration Job of one Maykin app, from the sub-chart's own
+templates/job-config.yaml rendered with its own context, as YAML; empty when
+the app or its configuration is off.
+
+With <app>.configuration.job.enabled false (podiumd's default) it is a plain
+Job: no hook annotations, named <name>-<revision> so every deploy runs it again
+(a Job's pod template cannot change), and ttlSecondsAfterFinished so a Job of a
+failed revision, which no later upgrade prunes, does not stay behind. Each
+container gets OTEL_SERVICE_NAME <name> (podiumd.otelServiceNameEnv) unless the
+app's extraEnvVars sets it. With job.enabled true the sub-chart renders its own hook Job, as before this change;
+the YAML returned is then that hook Job (its name is what callers need).
+
+Usage: {{ include "podiumd.maykinConfigJob" (dict "root" $ "alias" "openzaak") }}
+*/}}
+{{- define "podiumd.maykinConfigJob" -}}
+{{- $sub := index .root.Subcharts .alias -}}
+{{- if $sub -}}
+{{- $plain := not $sub.Values.configuration.job.enabled -}}
+{{- $ctx := deepCopy $sub -}}
+{{- $_ := set $ctx.Values.configuration.job "enabled" true -}}
+{{- $job := include (printf "%s/job-config.yaml" $sub.Template.BasePath) $ctx | fromYaml -}}
+{{- if $job.metadata -}}
+{{- if $plain -}}
+{{- $base := $job.metadata.name -}}
+{{- $_ := set $job.metadata "name" (printf "%s-%d" $job.metadata.name .root.Release.Revision) -}}
+{{- $annotations := omit ($job.metadata.annotations | default dict) "helm.sh/hook" "helm.sh/hook-delete-policy" "helm.sh/hook-weight" -}}
+{{- if $annotations -}}
+{{- $_ := set $job.metadata "annotations" $annotations -}}
+{{- else -}}
+{{- $_ := unset $job.metadata "annotations" -}}
+{{- end -}}
+{{- $_ := set $job.spec "ttlSecondsAfterFinished" (.root.Values.maykinConfigJobs.ttlSecondsAfterFinished | int) -}}
+{{- range $c := $job.spec.template.spec.containers -}}
+{{- $env := $c.env | default list -}}
+{{- $own := false -}}
+{{- range $env -}}{{- if eq (toString .name) "OTEL_SERVICE_NAME" -}}{{- $own = true -}}{{- end -}}{{- end -}}
+{{- if not $own -}}
+{{- $_ := set $c "env" (concat $env (include "podiumd.otelServiceNameEnv" $base | fromYamlArray)) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- toYaml (dict "plain" $plain "job" $job) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Whether the Job that imports the podiumd realm is rendered, and its name. The name ends in a
+short checksum of the realm ConfigMap plus every resolved client secret
+(podiumd.keycloak.realmSecretsData, the same values the Secret holds, generated ones included), so
+the Job runs again on every realm change: identical values on re-apply give the same name, and a
+changed, rotated or newly generated secret a new Job, so Keycloak always gets the secret the
+Secret holds. The previous Job is garbage-collected via ttlSecondsAfterFinished. Under `helm
+template` (no cluster) generated secrets are random, so the name differs per render there. Read by
+templates/keycloak-import-podiumd-realm-job.yaml and the Maykin configuration wait hook.
+
+Usage: {{ include "podiumd.keycloak.podiumdRealmImportJobName" . }}
+*/}}
+{{- define "podiumd.keycloak.podiumdRealmImportEnabled" -}}
+{{- $operator := index .Values "keycloak-operator" -}}
+{{- $jobs := $operator.jobs -}}
+{{- if and $operator.enabled $jobs.importPodiumdRealm.enabled $jobs.ensureOperatorSa.enabled $jobs.ensureOperatorSa.clientSecret -}}true{{- end -}}
+{{- end -}}
+
+{{- define "podiumd.keycloak.podiumdRealmImportJobName" -}}
+{{- $realmCfgTpl := include (print $.Template.BasePath "/keycloak-podiumd-realm-config.yaml") . -}}
+import-podiumd-realm-job-{{ printf "%s|%s" $realmCfgTpl (include "podiumd.keycloak.realmSecretsData" .) | sha256sum | trunc 10 }}
+{{- end -}}
+
+{{/*
+redis-ha automatic failover (podiumd-chart-24): "true" when the RedisReplication
+gets sentinels, i.e. redis-ha is on with more than one pod and
+redis-ha.sentinel.enabled. Empty otherwise.
+
+Usage: {{ if include "podiumd.redisHa.sentinel" . }}
+*/}}
+{{- define "podiumd.redisHa.sentinel" -}}
+{{- $redisOperator := index .Values "redis-operator" | default dict -}}
+{{- $redisHa := index $redisOperator "redis-ha" | default dict -}}
+{{- if and $redisOperator.enabled $redisHa.enabled (gt (int $redisHa.replicaCount) 1) ($redisHa.sentinel | default dict).enabled -}}
+true
+{{- end -}}
 {{- end -}}

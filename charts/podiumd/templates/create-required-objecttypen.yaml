@@ -53,6 +53,11 @@ data:
     objecttypes_url = os.environ['OBJECTTYPES_URL']
     schemas_dir = '/schemas'
     update_existing_versions = set(json.loads(os.environ.get('UPDATE_EXISTING_VERSIONS', '[]')))
+    # Types whose chart schema changed after 4.10.0, with the upgrade step that
+    # covers it. Only these get a warning: before 4.10.0 the Job took each schema
+    # from GitHub's main at creation time, so an older environment differs from
+    # the other chart files without any step to take.
+    changed_schemas = {"Productaanvraag-Dimpact": "4.10.3 to 4.11.0 upgrade guide C2"}
 
     authorization="Token " + authorization_token
     def findHighestVersion(versions):
@@ -154,21 +159,38 @@ data:
       # version when it is listed in updateExistingVersions and its latest
       # published version's schema differs from the chart's. Drafts are skipped:
       # the API accepts a new version on top of a draft, and a draft's schema is
-      # not what clients use.
+      # not what clients use. An unlisted type in changed_schemas with a
+      # different schema only gets a warning: Helm cannot see the published
+      # schema, this Job can, and the Job stays green so the deploy goes on.
       if 'version' not in objecttype:
         publishVersion(objecttype, "creating version")
         print(f"created version for objecttype {objecttype['name']} ({objecttype['uuid']})")
-      elif objecttype['name'] in update_existing_versions:
+        continue
+      listed = objecttype['name'] in update_existing_versions
+      if not listed and objecttype['name'] not in changed_schemas:
+        continue
+      try:
         published = [v for v in listAll(
           f"{objecttypes_url}/objecttypes/{objecttype['uuid']}/versions",
           f"listing versions of objecttype {objecttype['name']}"
         ) if v.get('status') == 'published']
-        latest_schema = max(published, key=lambda v: v['version'])['jsonSchema'] if published else None
-        if latest_schema != schemas[objecttype['name']]:
-          publishVersion(objecttype, "publishing updated version")
-          print(f"published updated version for objecttype {objecttype['name']} ({objecttype['uuid']}): schema changed")
-        else:
-          print(f"schema unchanged for objecttype {objecttype['name']} ({objecttype['uuid']}), skipping")
+      except SystemExit as error:
+        # The comparison of an unlisted type only feeds a warning, so its
+        # failure must not fail the Job.
+        if listed:
+          raise
+        print(f"WARNING: objecttype {objecttype['name']} ({objecttype['uuid']}): schema not compared: {error}")
+        continue
+      latest_schema = max(published, key=lambda v: v['version'])['jsonSchema'] if published else None
+      if latest_schema == schemas[objecttype['name']]:
+        print(f"schema unchanged for objecttype {objecttype['name']} ({objecttype['uuid']}), skipping")
+      elif listed:
+        publishVersion(objecttype, "publishing updated version")
+        print(f"published updated version for objecttype {objecttype['name']} ({objecttype['uuid']}): schema changed")
+      else:
+        print(f"WARNING: objecttype {objecttype['name']} ({objecttype['uuid']}): its latest published schema differs from the chart's;"
+              f" see the {changed_schemas[objecttype['name']]} before adding it to"
+              f" objecten.create_required_objecttypen_job.updateExistingVersions")
 ---
 apiVersion: batch/v1
 kind: Job
@@ -180,6 +202,7 @@ spec:
   ttlSecondsAfterFinished: 600
   template:
     spec:
+      automountServiceAccountToken: false
       containers:
         - image: {{ include "podiumd.image" .Values.objecten.image }}
           command: {{ include "podiumd.retryCommand" (list "/jobs/create-required-objecttypen.py") }}
@@ -221,7 +244,8 @@ spec:
             name: create-required-objecttypen-schemas
           name: schemas
         - name: tmp
-          emptyDir: {}
+          emptyDir:
+            sizeLimit: 64Mi
       {{- with .Values.objecten.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

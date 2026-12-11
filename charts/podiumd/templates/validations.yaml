@@ -29,6 +29,29 @@
 {{- end -}}
 {{- end -}}
 
+{{- /* PABC accepts a request whose X-API-KEY equals any configured key, an
+     empty one included (podiumd-known-issues pabc H1). With existingSecret the
+     keys live in that Secret, out of the render's sight. ZAC must send one of
+     the keys, or PABC refuses every ZAC request. ZAC's chart writes its key
+     inside a double-quoted YAML string, where `\` and `"` change the key, so
+     neither is allowed. */ -}}
+{{- if and .Values.pabc.enabled (not .Values.pabc.existingSecret) -}}
+{{- $keys := .Values.pabc.settings.apiKeys -}}
+{{- $valid := false -}}
+{{- if kindIs "slice" $keys -}}
+{{- $valid = gt (len $keys) 0 -}}
+{{- range $k := $keys -}}
+{{- if not (kindIs "string" $k) -}}{{- $valid = false -}}{{- else if or (not (trim $k)) (contains "\\" $k) (contains "\"" $k) -}}{{- $valid = false -}}{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if not $valid -}}
+{{- fail "pabc.settings.apiKeys must be a list of at least one key, each a non-empty string without \\ or \" (quote keys that YAML reads as a number or boolean), or set pabc.existingSecret. Set the same key in zac.pabcApi.apiKey." -}}
+{{- end -}}
+{{- if and .Values.zac.enabled (not (has (.Values.zac.pabcApi.apiKey | default "" | toString) $keys)) -}}
+{{- fail "zac.pabcApi.apiKey must be one of pabc.settings.apiKeys (quoted, as a string): PABC refuses every ZAC request with another key." -}}
+{{- end -}}
+{{- end -}}
+
 {{- /* Keycloak 26.8 (CVE-2026-12388, IN-3203) refuses an identity provider
      mapper that grants an admin role unless the identity provider has
      config.allowAdminRoleMapping "true": the master realm import then fails
@@ -71,6 +94,60 @@
 {{- $oipBasicAuth := ((.Values.openinwoner.nginx | default dict).config | default dict).basicAuth | default dict -}}
 {{- if and .Values.openinwoner.enabled $oipBasicAuth.enabled (not (trim (toString ($oipBasicAuth.users | default "")))) -}}
 {{- fail "openinwoner.nginx.config.basicAuth.enabled needs openinwoner.nginx.config.basicAuth.users (htpasswd lines): 4.10.0 no longer ships an example user. See openinwoner in docs/_UPGRADE_PATHS/4.9.5-to-4.10.0-upgrade.md" -}}
+{{- end -}}
+
+{{- /* Open Archiefbeheer 2.1+ mails reviewers inside the request (no error handling), so
+     the chart's localhost default turns every review action into a 500. */ -}}
+{{- if .Values.openarchiefbeheer.enabled -}}
+{{- $oabMail := (.Values.openarchiefbeheer.settings | default dict).email | default dict -}}
+{{- $oabHost := trim (toString ($oabMail.host | default "")) -}}
+{{- if or (not $oabHost) (eq $oabHost "localhost") (not (trim (toString ($oabMail.defaultFrom | default "")))) -}}
+{{- fail (printf "openarchiefbeheer.settings.email.host (found %q) and .defaultFrom must be set to this environment's mail server and sender (the ones the other apps use): Open Archiefbeheer 2.1+ sends review mails inside the request, so without them review actions answer 500. See openarchiefbeheer in docs/_UPGRADE_PATHS/4.10.3-to-4.11.0-values-deltas.md" $oabHost) -}}
+{{- end -}}
+{{- end -}}
+
+{{- /* open-archiefbeheer-15: without the podiumd settings module the audit-log queue stays on.
+     An environment's own extraVolumeMounts replace podiumd's list, and the module must be
+     selected and mounted, or every container fails to start or runs with the queue. */ -}}
+{{- if .Values.openarchiefbeheer.enabled -}}
+{{- $oab := .Values.openarchiefbeheer -}}
+{{- $oabMount := false -}}
+{{- range $m := $oab.extraVolumeMounts | default list -}}
+{{- if and (kindIs "map" $m) (eq (toString $m.mountPath) "/app/src/openarchiefbeheer/conf/podiumd.py") -}}{{- $oabMount = true -}}{{- end -}}
+{{- end -}}
+{{- $oabVolume := false -}}
+{{- range $vol := $oab.extraVolumes | default list -}}
+{{- if and (kindIs "map" $vol) (eq (toString (($vol.configMap | default dict).name)) "openarchiefbeheer-podiumd-settings") -}}{{- $oabVolume = true -}}{{- end -}}
+{{- end -}}
+{{- $oabProblems := list -}}
+{{- if ne (toString $oab.settings.djangoSettingsModule) "openarchiefbeheer.conf.podiumd" -}}
+{{- $oabProblems = append $oabProblems (printf "settings.djangoSettingsModule is %q: remove it (default openarchiefbeheer.conf.podiumd) and put an own module in podiumdSettings.baseModule" (toString $oab.settings.djangoSettingsModule)) -}}
+{{- end -}}
+{{- if not $oabVolume -}}
+{{- $oabProblems = append $oabProblems "extraVolumes lacks podiumd-settings (ConfigMap openarchiefbeheer-podiumd-settings): Helm replaces lists, repeat podiumd's item" -}}
+{{- end -}}
+{{- if not $oabMount -}}
+{{- $oabProblems = append $oabProblems "extraVolumeMounts lacks podiumd-settings (mountPath /app/src/openarchiefbeheer/conf/podiumd.py, subPath podiumd.py): Helm replaces lists, repeat podiumd's item" -}}
+{{- end -}}
+{{- if $oabProblems -}}
+{{- fail (printf "openarchiefbeheer: podiumd's settings module turns off Open Archiefbeheer 2.2.0's audit-log queue, which drops audit entries (open-archiefbeheer-15):\n  %s\nSee openarchiefbeheer in docs/_UPGRADE_PATHS/4.10.3-to-4.11.0-values-deltas.md" (join "\n  " $oabProblems)) -}}
+{{- end -}}
+{{- end -}}
+
+{{- /* Open Archiefbeheer 2.1+ setup-configuration has one external_registers field per
+     plugin, typed but not Optional: a missing plugin fails the openarchiefbeheer-config
+     hook Job, and with it the helm upgrade. */ -}}
+{{- if .Values.openarchiefbeheer.enabled -}}
+{{- $oabData := include "podiumd.configurationData" (dict "root" $ "component" "openarchiefbeheer") | fromYaml -}}
+{{- if and $oabData (not (hasKey $oabData "Error")) (kindIs "map" (index $oabData "external_registers")) -}}
+{{- $oabMissing := list -}}
+{{- range $plugin := list "openklant" "objecten" "openproduct" -}}
+{{- if not (kindIs "map" (index $oabData "external_registers" $plugin)) -}}{{- $oabMissing = append $oabMissing $plugin -}}{{- end -}}
+{{- end -}}
+{{- if $oabMissing -}}
+{{- fail (printf "openarchiefbeheer.configuration.data -> external_registers must list every plugin; missing: %s. Add each as {enabled: false, services_identifiers: []} when not used (Open Archiefbeheer 2.1+ setup-configuration refuses the configuration without it)." (join ", " $oabMissing)) -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 
 {{- /* The openobject chart's own required check never fires on the shipped
@@ -165,7 +242,7 @@
 {{- if $h -}}{{- $allowed = append $allowed $h -}}{{- end -}}
 {{- end -}}
 {{- $bad := list -}}
-{{- range $comp := list "openzaak" "opennotificaties" "objecten" "openarchiefbeheer" "openklant" "openformulieren" "openinwoner" "referentielijsten" "openbeheer" "openvtb" -}}
+{{- range $comp := include "podiumd.setupConfigurationComponents" . | fromYamlArray -}}
 {{- $data := include "podiumd.configurationData" (dict "root" $ "component" $comp) | fromYaml -}}
 {{- $auth := index $data "oidc_db_config_admin_auth" | default dict -}}
 {{- if kindIs "map" $auth -}}
@@ -184,6 +261,35 @@
 {{- end -}}
 {{- if $bad -}}
 {{- fail (printf "OIDC endpoints in configuration.data point at a host that is not this Keycloak (%s):\n  %s\nUse the Keycloak host of keycloak.config.realmFrontendUrl, or list an intended other identity provider host in keycloak.config.oidcExtraHosts." (join ", " (uniq $allowed)) (join "\n  " $bad)) -}}
+{{- end -}}
+{{- end -}}
+
+{{- /* Open Notificaties' abonnement on kanaal autorisaties to its own callbacks
+     endpoint (podiumd-chart-44) needs auth_type zgw, so Open Notificaties signs a
+     new JWT for every callback. A fixed token in auth expires after JWT_EXPIRY
+     (1 hour), and every callback then gets 403: the cached Applicaties never
+     refresh. */ -}}
+{{- $onData := include "podiumd.configurationData" (dict "root" $ "component" "opennotificaties") | fromYaml -}}
+{{- if and $onData (eq (toString (index $onData "notifications_abonnementen_config_enable")) "true") -}}
+{{- $onName := .Values.opennotificaties.fullnameOverride | default "opennotificaties" -}}
+{{- $onHosts := list $onName (printf "%s.%s" $onName .Release.Namespace) (printf "%s.%s.svc" $onName .Release.Namespace) (printf "%s.%s.svc.cluster.local" $onName .Release.Namespace) -}}
+{{- $onUrl := include "podiumd.hostOf" ((.Values.opennotificaties.configuration | default dict).oidcUrl) -}}
+{{- if $onUrl -}}{{- $onHosts = append $onHosts $onUrl -}}{{- end -}}
+{{- $badAbon := list -}}
+{{- range $item := (index $onData "notifications_abonnementen_config" | default dict).items | default list -}}
+{{- if and (kindIs "map" $item) (kindIs "string" $item.callback_url) -}}
+{{- $kanalen := list -}}
+{{- range $k := $item.kanalen | default list -}}
+{{- if kindIs "map" $k -}}{{- $kanalen = append $kanalen (toString $k.naam) -}}{{- end -}}
+{{- end -}}
+{{- $own := and (has (include "podiumd.hostOf" $item.callback_url) $onHosts) (regexMatch "/api/v1/callbacks/?$" (regexReplaceAll "[?#].*$" $item.callback_url "")) -}}
+{{- if and $own (has "autorisaties" $kanalen) (ne (toString $item.auth_type) "zgw") -}}
+{{- $badAbon = append $badAbon (printf "%v (auth_type %q)" $item.uuid (toString ($item.auth_type | default "api_key"))) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if $badAbon -}}
+{{- fail (printf "opennotificaties.configuration.data: the abonnement on kanaal autorisaties to Open Notificaties' own /api/v1/callbacks needs auth_type zgw: %s. A fixed token in auth expires after 1 hour, and every callback then gets 403. Set auth_type: zgw, auth_client_id: open-notificaties and secret: {value_from: {env: <the env var with the open-notificaties secret>}}, and remove auth; keep the uuid. See the commented example in the chart's values.yaml." (join ", " $badAbon)) -}}
 {{- end -}}
 {{- end -}}
 
@@ -424,10 +530,17 @@
 {{- if and $redisHaCheck.enabled ($redisHaCheck.pdb | default dict).enabled $redisHaCheck.serviceName (ne (toString $redisHaCheck.serviceName) "redis-ha") -}}
 {{- fail (printf "redis-operator.redis-ha.pdb.enabled needs redis-operator.redis-ha.serviceName \"redis-ha\" (or empty): the redis-operator selects the PodDisruptionBudget's pods with app: redis-ha, the CR name, so with serviceName %q it would protect no pod" (toString $redisHaCheck.serviceName)) -}}
 {{- end -}}
+{{- /* The operator labels the sentinel pods app: redis-ha-s and lays the CR's labels
+     over them; only serviceName "redis-ha" gives them app: redis-ha, which their
+     PodDisruptionBudget, spread and NetworkPolicies select. Without it the Redis
+     NetworkPolicy refuses the sentinels, and no failover happens. */ -}}
+{{- if and $redisHaCheck.enabled (include "podiumd.redisHa.sentinel" .) (ne (toString ($redisHaCheck.serviceName | default "")) "redis-ha") -}}
+{{- fail (printf "redis-ha.sentinel.enabled needs redis-operator.redis-ha.serviceName \"redis-ha\": with %q the sentinel pods lose app: redis-ha, so their PodDisruptionBudget, spread and NetworkPolicies select no pod and the Redis NetworkPolicy refuses them" (toString ($redisHaCheck.serviceName | default ""))) -}}
+{{- end -}}
 {{- /* The master-only readiness check makes a stale master label permanent unless the
      label-master CronJob removes it (the operator skips a NotReady pod). */ -}}
-{{- if and $redisHaCheck.enabled ($redisHaCheck.masterReadinessCheck | default dict).enabled (not ($redisHaCheck.labelMasterCronJob | default dict).enabled) -}}
-{{- fail "redis-operator.redis-ha.masterReadinessCheck.enabled needs redis-operator.redis-ha.labelMasterCronJob.enabled: an old master that comes back as a replica keeps its redis-role=master label and stays NotReady, and only the label-master CronJob removes that label. Turn the CronJob on, or turn masterReadinessCheck off." -}}
+{{- if and $redisHaCheck.enabled ($redisHaCheck.masterReadinessCheck | default dict).enabled (not ($redisHaCheck.labelMasterCronJob | default dict).enabled) (not (include "podiumd.redisHa.sentinel" .)) -}}
+{{- fail "redis-operator.redis-ha.masterReadinessCheck.enabled needs redis-operator.redis-ha.labelMasterCronJob.enabled or Sentinel (redis-ha.sentinel.enabled with more than one pod): an old master that comes back as a replica keeps its redis-role=master label and stays NotReady, and only the label-master CronJob or the sentinel labeller removes that label. Turn one of them on, or turn masterReadinessCheck off." -}}
 {{- end -}}
 {{- /* zac.auth.pkceEnabled only set PKCE on the Keycloak client, not in ZAC
      itself, so turning it on alone broke the login. zac.auth.enablePkce (the
@@ -436,6 +549,17 @@
 {{- if and .Values.zac.enabled (eq (toString (index .Values.zac.auth "pkceEnabled")) "true") -}}
 {{- fail "zac.auth.pkceEnabled is replaced by zac.auth.enablePkce (default true), which enables PKCE in ZAC and on its Keycloak client together. Remove zac.auth.pkceEnabled; set zac.auth.enablePkce: false to opt out. See \"ZAC: PKCE on by default\" in docs/_UPGRADE_PATHS/4.9.5-to-4.10.0-upgrade.md" -}}
 {{- end -}}
+{{- /* Keycloak requires PKCE (S256) on the kiss, ita and pabc clients without an
+     opt-out since 4.11.0, so these values are gone. */ -}}
+{{- $pkceRemoved := dict
+      "kiss.settings.oidc.pkceEnabled" (dig "settings" "oidc" dict (.Values.kiss | default dict))
+      "ita.web.oidc.pkceEnabled" (dig "web" "oidc" dict (.Values.ita | default dict))
+      "pabc.settings.oidc.pkceEnabled" (dig "settings" "oidc" dict (.Values.pabc | default dict)) -}}
+{{- range $path, $oidc := $pkceRemoved -}}
+{{- if hasKey $oidc "pkceEnabled" -}}
+{{- fail (printf "%s is removed: PKCE (S256) is required on this Keycloak client since 4.11.0 and has no opt-out. Remove %s from the environment values. See \"Reference: PKCE for KISS, ITA and PABC\" in docs/_UPGRADE_PATHS/4.10.2-to-4.11.0-upgrade.md" $path $path) -}}
+{{- end -}}
+{{- end -}}
 {{- /* ZooKeeper operator hooks: 4.10.0 pins alpine/k8s 1.37.1 by tag. An
      environment that still overrides the repository with its mirror of the old
      lachlanevenson/k8s-kubectl gets <mirror>/k8s-kubectl:1.37.1@sha256:..., which
@@ -443,4 +567,49 @@
 {{- $zkHooksImage := dig "solr-operator" "zookeeper-operator" "hooks" "image" (dict) (.Values.zac | default dict) -}}
 {{- if and .Values.zac.enabled (regexMatch "(^|/)k8s-kubectl$" (toString ($zkHooksImage.repository | default ""))) (not (hasPrefix "v" (toString ($zkHooksImage.tag | default "")))) -}}
 {{- fail (printf "zac.solr-operator.zookeeper-operator.hooks.image.repository is %q, the old k8s-kubectl image, but 4.10.0 pins alpine/k8s %s. Point it at the same registry's alpine/k8s (scripts/migrate-zookeeper-hooks-image-4.10.0.py does that), and mirror alpine/k8s:1.37.1 by digest. See \"alpine/k8s: set the ACR mirror on all three image paths\" in docs/_UPGRADE_PATHS/4.9.5-to-4.10.0-upgrade.md" (toString $zkHooksImage.repository) (toString $zkHooksImage.tag)) -}}
+{{- end -}}
+{{- /* OMC's Berichtenbox (MOBB) scenario downloads a bericht's bijlagen from
+     the Documenten API. Without the endpoint OMC sends the bericht without
+     them and only logs it, so fail once Open VTB is configured. The OMC chart
+     takes its values as they are, so the endpoint cannot be derived from
+     endpoint.openZaak. */ -}}
+{{- if .Values.omc.enabled -}}
+{{- $omcEndpoint := .Values.omc.settings.zgw.endpoint -}}
+{{- if and (ne (toString $omcEndpoint.openVtb) "https://openvtb.invalid") (not (trim (toString ($omcEndpoint.documenten | default "")))) -}}
+{{- fail "omc.settings.zgw.endpoint.openVtb is set, but omc.settings.zgw.endpoint.documenten is empty: OMC would send every Berichtenbox bericht without its bijlagen. Set it to the Open Zaak Documenten API, e.g. https://openzaak.example.nl/documenten/api/v1." -}}
+{{- end -}}
+{{- end -}}
+{{- /* Open VTB with a read-only root filesystem needs its writable mounts;
+     without them the worker and the beat fail at start. */ -}}
+{{- if and .Values.openvtb.enabled (.Values.openvtb.securityContext | default dict).readOnlyRootFilesystem -}}
+{{- $vtbPaths := list -}}
+{{- range .Values.openvtb.extraVolumeMounts -}}{{- $vtbPaths = append $vtbPaths (toString .mountPath) -}}{{- end -}}
+{{- range list "/tmp" "/app/tmp" "/app/celerybeat" -}}
+{{- if not (has . $vtbPaths) -}}
+{{- fail (printf "openvtb.securityContext.readOnlyRootFilesystem is true, but openvtb.extraVolumeMounts has no mount at %s. An environment that sets its own openvtb.extraVolumes or extraVolumeMounts repeats the chart's emptyDir entries (see values.yaml)." .) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- /* podiumd-chart-24: the labeller maps the master the sentinels report to a pod by its
+     hostname. The Redis pods announce their hostname only with the operator's
+     GenerateConfigInInitContainer feature gate; without it the sentinels report pod IPs, and the
+     labeller would never move redis-ha-master. */ -}}
+{{- if and (include "podiumd.redisHa.sentinel" .) (not ((index .Values "redis-operator").featureGates | default dict).GenerateConfigInInitContainer) -}}
+{{- fail "redis-operator.redis-ha.sentinel.enabled needs redis-operator.featureGates.GenerateConfigInInitContainer: true: without it the Redis pods do not announce their hostnames, and the sentinel labeller cannot find the master. Turn the feature gate on, or turn the sentinel off." -}}
+{{- end -}}
+{{- if include "podiumd.redisHa.sentinel" . -}}
+{{- $sentinelSize := int (index (index .Values "redis-operator") "redis-ha").sentinel.size -}}
+{{- if or (lt $sentinelSize 3) (eq (mod $sentinelSize 2) 0) -}}
+{{- fail (printf "redis-operator.redis-ha.sentinel.size is %d: it must be odd and at least 3, so that a majority of sentinels survives the loss of one node" $sentinelSize) -}}
+{{- end -}}
+{{- end -}}
+{{- /* maykin-common-1: an environment that sets its own openzaak.extraEnvVars replaces the
+     chart's list, and without CELERY_MAX_AGE the Open Zaak worker's liveness probe kills the
+     worker again 3 to 6 minutes after every Redis restart, without any other sign. */ -}}
+{{- if and (include "podiumd.dependencyEnabled" .Values.openzaak) ((.Values.openzaak.worker | default dict).livenessProbe | default dict).enabled -}}
+{{- $ozMaxAge := false -}}
+{{- range .Values.openzaak.extraEnvVars -}}{{- if eq (toString .name) "CELERY_MAX_AGE" -}}{{- $ozMaxAge = true -}}{{- end -}}{{- end -}}
+{{- if not $ozMaxAge -}}
+{{- fail "openzaak.extraEnvVars has no CELERY_MAX_AGE while openzaak.worker.livenessProbe.enabled is true. An environment that sets its own openzaak.extraEnvVars repeats the chart's CELERY_MAX_AGE entry (see values.yaml, maykin-common-1)." -}}
+{{- end -}}
 {{- end -}}

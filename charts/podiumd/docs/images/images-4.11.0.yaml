@@ -1,0 +1,99 @@
+# Baseline: podiumd 4.10.3. Re-verify before release.
+#
+# Images new or changed in podiumd 4.11.0 vs 4.10.3.
+#
+# Changes:
+#   1. nginx-unprivileged 1.31.10 (digest changed).
+#   2. postgres 16.16-alpine (digest changed).
+#   3. keycloak.image 26.8.2 (digest changed).
+#   4. keycloak-operator 26.8.2 (digest changed).
+#   5. keycloak-operator - python 3.15.2-slim (digest changed).
+#   6. redis-operator - redis-sentinel v8.10.1 (new).
+#   7. openzaak 1.29.3 -> 1.31.1 (chart 1.14.2 -> 1.16.0).
+#   8. openarchiefbeheer 2.0.0 -> 2.2.0.
+#   9. openklant 2.15.0 -> 2.19.2 (chart 1.11.0 -> 1.14.2).
+#   10. openinwoner - elasticsearch 9.2.0 (digest pinned).
+#   11. zac - solr 9.11.0-slim (digest changed).
+#   12. clamav 1.5.5 (digest changed).
+#   13. omc 2.3.1 -> 2.4.3 (chart 0.17.4 -> 0.18.3).
+#
+# See docs/_UPGRADE_PATHS/4.10.3-to-4.11.0-upgrade.md for the operator upgrade notes.
+#
+# Digests are the OCI image index (multi-arch manifest) digest as returned in
+# the Docker-Content-Digest response header from the source registry.
+
+# nginx-unprivileged 1.31.10 (digest changed)
+- name: nginx/nginx-unprivileged
+  url: docker.io/nginx/nginx-unprivileged
+  version: "1.31.10"
+  digest: "sha256:f30fa1c708f5fda1e0b0c273494ba5d9112deb63b9986c100eb2eb5f9a44cfdc"
+# postgres 16.16-alpine (digest changed)
+- name: library/postgres
+  url: docker.io/library/postgres
+  version: "16.16-alpine"
+  digest: "sha256:a0aa83bb6b608d6d3471e79745b6be0fd25f09d1ae6a2ad87bb4b0074816ffbf"
+
+# keycloak.image 26.8.2 (digest changed)
+- name: keycloak/keycloak
+  url: quay.io/keycloak/keycloak
+  version: "26.8.2"
+  digest: "sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43"
+
+# keycloak-operator 26.8.2 (digest changed)
+- name: keycloak/keycloak-operator
+  url: quay.io/keycloak/keycloak-operator
+  version: "26.8.2"
+  digest: "sha256:7ba23aab4239e2f272e32cae7068f83c755e949339e7fd4fdada3a701f4379c1"
+#   sidecar: keycloak-operator - python 3.15.2-slim (digest changed)
+- name: library/python
+  url: docker.io/library/python
+  version: "3.15.2-slim"
+  digest: "sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e"
+
+#   sidecar: redis-operator - redis-sentinel v8.10.1 (new)
+- name: opstree/redis-sentinel
+  url: quay.io/opstree/redis-sentinel
+  version: "v8.10.1"
+  digest: "sha256:99c6953e947b8e958198b6670d44800f388240a5e1939414be39a74c05953c0e"
+
+# openzaak 1.29.3 -> 1.31.1
+- name: openzaak/open-zaak
+  url: docker.io/openzaak/open-zaak
+  version: "1.31.1"
+  digest: "sha256:63448221142145b0f56eabadaa9ef9578dd4aacc7f95476bd5368f767883ada0"
+
+# openarchiefbeheer 2.0.0 -> 2.2.0
+- name: maykinmedia/open-archiefbeheer
+  url: docker.io/maykinmedia/open-archiefbeheer
+  version: "2.2.0"
+  digest: "sha256:890a7f77c0bd1483b96796d5dee9c71bf4c835a0868b026e20a6fc12d54c1468"
+
+# openklant 2.15.0 -> 2.19.2
+- name: maykinmedia/open-klant
+  url: docker.io/maykinmedia/open-klant
+  version: "2.19.2"
+  digest: "sha256:f85ef0b31610cbf3ef6c09cbe217f113145e11623aa9ba140abd2e4ffb7bddff"
+
+#   sidecar: openinwoner - elasticsearch 9.2.0 (digest pinned)
+- name: elasticsearch/elasticsearch
+  url: docker.elastic.co/elasticsearch/elasticsearch
+  version: "9.2.0"
+  digest: "sha256:5dde04a980faf9105d6380c39469c645579684f1eab571f224989c22253c13e3"
+
+#   sidecar: zac - solr 9.11.0-slim (digest changed)
+- name: library/solr
+  url: docker.io/library/solr
+  version: "9.11.0-slim"
+  digest: "sha256:763ed9713f5a7d344c213e9e32c423823eb40406528c57a329b37240321914b5"
+
+# clamav 1.5.5 (digest changed)
+- name: clamav/clamav
+  url: docker.io/clamav/clamav
+  version: "1.5.5"
+  digest: "sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56"
+
+# omc 2.3.1 -> 2.4.3
+- name: worthnl/notifynl-omc
+  url: docker.io/worthnl/notifynl-omc
+  version: "2.4.3"
+  digest: "sha256:c5cf317953db6d3f89af50c9bd0ce8d2c30cd4e55876f657bf9e92da2b6a83ee"

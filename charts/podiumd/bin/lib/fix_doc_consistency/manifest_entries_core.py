@@ -11,16 +11,16 @@ from lib.chart.historical_baselines import BaselineLookup
 from lib.chart.historical_baselines import baseline_lookup
 from lib.chart.historical_baselines import baseline_tag_for_sidecar_path
 from lib.chart.historical_baselines import historical_path_app_version
-from lib.chart.pull_and_subchart_resolution import resolved_digest_pin
+from lib.chart.pull_and_subchart_resolution import PinSides
+from lib.chart.pull_and_subchart_resolution import path_digest_change
 from lib.chart.registered_paths import native_components
-from lib.chart.repo_and_path_resolution import paths_by_repository
+from lib.chart.repo_and_path_resolution import RepoGroupKey
+from lib.chart.repo_and_path_resolution import RepoGroups
 from lib.chart.values_tree_primitives import ValuesPath
 from lib.images_manifest import ManifestEntry
 from lib.images_manifest import parse_manifest_lines
-from lib.settings import DigestPinningException
-from lib.settings import digest_pinning_exceptions
-from lib.upgradedoc.app_version_and_image_paths import chart_image_paths
 from lib.upgradedoc.app_version_and_image_paths import resolve_entry_image_path
+from lib.upgradedoc.chart_image_index import StateImageIndexes
 from lib.upgradedoc.grouped_comments import find_grouped_comment_line
 from lib.upgradedoc.images_manifest_ordering import are_manifest_entries_grouped
 from lib.upgradedoc.resolve_component_row import native_image_baseline_app
@@ -46,7 +46,7 @@ class ManifestEntriesContext:
     deps: list[ChartDependency]
     target_values: YamlMapping
     baseline_values: YamlMapping | None
-    repo_map: dict[str, ValuesPath] | None = None
+    repo_map: dict[RepoGroupKey, ValuesPath] | None = None
     baseline_release: BaselineRelease = field(default_factory=BaselineRelease)
 
 
@@ -55,7 +55,7 @@ class _BaselineSetup:
     """Baseline paths and repo groups; nested only to stay under pylint's max-instance-attributes."""
 
     baseline_paths: dict[ValuesPath, str]
-    baseline_repo_groups: dict[str, list[ValuesPath]]
+    baseline_repo_groups: RepoGroups
 
 
 @dataclass
@@ -67,7 +67,7 @@ class _ManifestEntriesSetup:
     entry_line_indices: list[int]
     current_paths: dict[ValuesPath, str]
     baseline: _BaselineSetup
-    sibling_fields: dict[ValuesPath, DigestPinningException]
+    pin_sides: PinSides
     is_same_group: Callable[[ManifestEntry, ManifestEntry], bool]
 
 
@@ -88,10 +88,10 @@ class _ManifestFixState:
 def resolve_entry_version(
     entry: ManifestEntry,
     paths: Mapping[ValuesPath, str | None],
-    repo_map: dict[str, ValuesPath] | None = None,
+    repo_map: dict[RepoGroupKey, ValuesPath] | None = None,
 ) -> str | None:
-    """App version at the values-tree path this entry resolves to, or None."""
-    path = resolve_entry_image_path(entry["name"], paths.keys(), repo_map)
+    """App version at the values-tree path in `paths` this entry resolves to, or None."""
+    path = resolve_entry_image_path(entry, paths, repo_map)
     tag = paths.get(path) if path else None
     return tag.split("@")[0] if tag else None
 
@@ -102,17 +102,11 @@ def _manifest_entries_setup(text: str, context: ManifestEntriesContext) -> _Mani
     if parsed is None:
         return None
     lines, entries, entry_line_indices = parsed.lines, parsed.entries, parsed.entry_line_indices
-    current_paths = chart_image_paths(context.target_values, context.deps)
-    baseline_values = context.baseline_values
-    baseline_paths = chart_image_paths(baseline_values, context.deps)
+    indexes = StateImageIndexes.build(context.chart_dir, context.deps, context.target_values, context.baseline_values)
+    current_paths = indexes.target.paths
+    baseline_paths = indexes.baseline_values.paths
     # Grouped once for the baseline_tag_for_sidecar_path fallback.
-    baseline_repo_groups = (
-        paths_by_repository(context.chart_dir, context.deps, baseline_values, baseline_paths.keys())
-        if baseline_values
-        else {}
-    )
-    # chart_dir may be None (some callers/tests).
-    sibling_fields = {} if context.chart_dir is None else digest_pinning_exceptions(context.chart_dir)
+    baseline_repo_groups = indexes.baseline_values.repo_groups if context.baseline_values else {}
 
     def is_same_group(entry_a: ManifestEntry, entry_b: ManifestEntry) -> bool:
         return are_manifest_entries_grouped(entry_a, entry_b, current_paths, context.repo_map)
@@ -123,7 +117,7 @@ def _manifest_entries_setup(text: str, context: ManifestEntriesContext) -> _Mani
         entry_line_indices,
         current_paths,
         _BaselineSetup(baseline_paths, baseline_repo_groups),
-        sibling_fields,
+        indexes.pin_sides,
         is_same_group,
     )
 
@@ -147,26 +141,6 @@ def entry_baseline_version(lookup: BaselineLookup, path: tuple[str, ...], releas
     return historical_path_app_version(lookup.chart_dir, lookup.deps, lookup.target_values, path, release.name)
 
 
-def _digest_only_change(
-    context: ManifestEntriesContext,
-    setup: _ManifestEntriesSetup,
-    path: tuple[str, ...],
-    actual_baseline: str | None,
-    actual_target: str,
-):
-    """Whether this entry is a same-version, changed-digest re-pin."""
-    if actual_baseline is None or normalize_version(actual_baseline) != normalize_version(actual_target):
-        return False
-    current_tag, baseline_tag = setup.current_paths.get(path), setup.baseline.baseline_paths.get(path)
-    if not (current_tag and baseline_tag):
-        return False
-    current_digest = resolved_digest_pin(context.target_values, path, current_tag, setup.sibling_fields)
-    baseline_digest = resolved_digest_pin(context.baseline_values, path, baseline_tag, setup.sibling_fields)
-    if not (current_digest and baseline_digest):
-        return False
-    return current_digest.split("@", 1)[1] != baseline_digest.split("@", 1)[1]
-
-
 def _process_manifest_entry(
     index: int,
     entry: ManifestEntry,
@@ -183,7 +157,7 @@ def _process_manifest_entry(
         state.unresolved_names.append(name)
         return
 
-    path = resolve_entry_image_path(entry["name"], setup.current_paths.keys(), context.repo_map)
+    path = resolve_entry_image_path(entry, setup.current_paths, context.repo_map)
     actual_target = resolve_entry_version(entry, setup.current_paths, context.repo_map)
     if path is None or actual_target is None:
         state.unresolved_names.append(name)
@@ -202,7 +176,7 @@ def _process_manifest_entry(
             context.baseline_release,
         )
 
-    digest_only_change = _digest_only_change(context, setup, path, actual_baseline, actual_target)
+    digest = path_digest_change(setup.pin_sides, path)
 
     if comment_idx in state.fixed_comment_versions:
         prev_baseline, prev_target = state.fixed_comment_versions[comment_idx]
@@ -213,7 +187,7 @@ def _process_manifest_entry(
         return
     state.fixed_comment_versions[comment_idx] = (actual_baseline, actual_target)
 
-    new_spec = image_manifest_version_text(actual_baseline, actual_target, digest_only_change=digest_only_change)
+    new_spec = image_manifest_version_text(actual_baseline, actual_target, digest=digest)
     new_comment_line = replace_version_spec(setup.lines[comment_idx], new_spec)
     if new_comment_line != setup.lines[comment_idx]:
         setup.lines[comment_idx] = new_comment_line
@@ -233,7 +207,7 @@ def fix_images_manifest_entries(
     Without a direct baseline value, and only when baseline_values is a real
     resolved state, _fallback_actual_baseline is tried before concluding
     "new". The version spec is recomputed with image_manifest_version_text,
-    so stale "(digest changed)"/"(new)"/"(unchanged)" claims are corrected
+    so stale "(digest changed)"/"(digest pinned)"/"(new)"/"(unchanged)" claims are corrected
     too. Only the version-spec substring is replaced; the comment's name
     text is left as written.
 

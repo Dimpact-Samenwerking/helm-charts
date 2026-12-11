@@ -153,7 +153,7 @@ def test_sidecar_row_with_old_style_phrasing_is_flagged_as_wrong_phrasing(
     ) in out
 
 
-def test_sidecar_digest_only_repin_is_not_flagged_as_changed(
+def test_sidecar_digest_change_is_not_flagged_as_changed(
     vp: ModuleType, assert_would_change, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ):
     """A digest-only re-pin (same version) must not be flagged in -upgrade.md, which

@@ -94,16 +94,13 @@ helm_repos:
 digest_pinning:
   # Paths exempt from the "<tag>@sha256:<digest>" convention. sibling_field
   # names the field carrying the digest, as the upstream template expects.
-  # writable: update-component-version may write tag+digest. An entry with
-  # neither is a tag-only pin: the upstream chart can't take a digest (omc
-  # puts the tag in a label), so the tools write the version alone and record
-  # the registry digest only in docs/images/images-<version>.yaml.
+  # writable: update-component-version may write tag+digest.
   exceptions:
     "keycloak-operator.operator.image": {sibling_field: "sha", writable: true}
     "keycloak-operator.operator.config.keycloakImage": {sibling_field: "sha", writable: true}
     "keycloak.image": {sibling_field: "sha", writable: true}
     "eck-operator.image": {sibling_field: "digest", writable: true}
-    "omc.image": {}
+    "omc.image": {sibling_field: "digest", writable: true}
 
 component_resolution:
   # Chart version == app image version. update-component-version refuses
@@ -156,6 +153,17 @@ component_resolution:
   version_paths:
     "eck-stack": ["eck-elasticsearch.version", "eck-kibana.version", "eck-enterprise-search.version"]
     "redis-operator": ["redisOperator.imageTag", "redisOperator.initContainerImageTag"]
+  # values path of a whole "<repository>:<tag>@sha256:<digest>" image string,
+  # for an upstream chart that takes no "image:" block -> the values path of
+  # the version the chart uses when the string is not set.
+  # - openinwoner: the Elastic eck-elasticsearch subchart's spec.image and
+  #   spec.version.
+  image_references:
+    "openinwoner.eck-elasticsearch.image": "openinwoner.eck-elasticsearch.version"
+  # Repositories each component pins at its own version: one repository group
+  # (doc row, images-manifest entry, version-drift check) per top-level key.
+  # - elasticsearch: KISS (kiss-eck) and Open Inwoner run separate clusters.
+  split_repositories: ["docker.elastic.co/elasticsearch/elasticsearch"]
 
 release_table:
   # Confluence rows export-confluence-release-table leaves out, by whole name

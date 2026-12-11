@@ -59,9 +59,11 @@ from lib.chart.values_tree_primitives import values_key_of
 from lib.chart.values_tree_primitives import version_of
 from lib.cli import flag_args
 from lib.dependencies import ensure_vendored_dependencies
+from lib.image.digests import ImagePin
 from lib.image.version import MULTIPLE_KEY
 from lib.image.version import image_basename
 from lib.image.version import resolve_scoped_matches
+from lib.image.version import version_digest_pins
 from lib.render_scope import CHART_NAME
 from lib.render_scope import lint_args_for
 from lib.render_scope import render_chart
@@ -173,23 +175,23 @@ def deep_merge(base: YamlValue, override: YamlValue) -> YamlValue:
     return base if override is None else override
 
 
-def resolution_note(values_lines: list[str], key: str, basename: str):
+def resolution_note(pins: list[ImagePin], key: str, basename: str):
     """None if <key> <image-basename> resolves for the image scripts, else a short hint.
 
     Suggests MULTIPLE_KEY when the image only resolves under global.images
     (the usual cause).
     """
-    if _is_resolvable(values_lines, key, basename):
+    if _is_resolvable(pins, key, basename):
         return None
-    if not is_same_name(key, MULTIPLE_KEY) and _is_resolvable(values_lines, MULTIPLE_KEY, basename):
+    if not is_same_name(key, MULTIPLE_KEY) and _is_resolvable(pins, MULTIPLE_KEY, basename):
         return f"use {MULTIPLE_KEY} {basename}"
     return "unresolvable"
 
 
-def _is_resolvable(values_lines: list[str], key: str, basename: str) -> bool:
+def _is_resolvable(pins: list[ImagePin], key: str, basename: str) -> bool:
     """True if resolve_scoped_matches accepts <key> <image-basename>; it exits on failure."""
     try:
-        resolve_scoped_matches(values_lines, key, basename)
+        resolve_scoped_matches(pins, key, basename)
     except SystemExit:
         return False
     return True
@@ -213,10 +215,10 @@ def _column_widths(entries: list[ImageEntry]):
     )
 
 
-def _print_image_entry(entry: ImageEntry, values_lines: list[str], widths: ColumnWidths):
+def _print_image_entry(entry: ImageEntry, pins: list[ImagePin], widths: ColumnWidths):
     """Print an entry's three lines: aligned "<key> <image-basename> <image-version>" with
     "disabled"/resolution hints, then the full "<repo>:<tag>", then "(path: ...)"."""
-    note = resolution_note(values_lines, entry.key, entry.basename)
+    note = resolution_note(pins, entry.key, entry.basename)
     line = (
         f"  {entry.key.ljust(widths.key)}  {entry.basename.ljust(widths.basename)}  "
         f"{entry.version.ljust(widths.version)}"
@@ -231,7 +233,7 @@ def _print_image_entry(entry: ImageEntry, values_lines: list[str], widths: Colum
     print(f"      (path: {entry.path})")
 
 
-def print_image_lines(rows: list[ImageRow], values_lines: list[str]) -> None:
+def print_image_lines(rows: list[ImageRow], pins: list[ImagePin]) -> None:
     """Print three lines per row.
 
     `disabled` means the row's chart-tree path did not render, e.g. a nested
@@ -240,7 +242,7 @@ def print_image_lines(rows: list[ImageRow], values_lines: list[str]) -> None:
     entries = _sorted_image_entries(rows)
     widths = _column_widths(entries)
     for entry in entries:
-        _print_image_entry(entry, values_lines, widths)
+        _print_image_entry(entry, pins, widths)
 
 
 def row_chart_tree_path(chart_dir: Path, dep: ChartDependency, first_segment: str):
@@ -335,7 +337,7 @@ def _merged_image_rows(dep: ChartDependency, key: str, merged: YamlMapping, ctx:
 
 
 def _print_dependency_images(
-    dep: ChartDependency, tmproot: Path, ctx: ChartContext, values_lines: list[str], *, refresh: bool
+    dep: ChartDependency, tmproot: Path, ctx: ChartContext, pins: list[ImagePin], *, refresh: bool
 ):
     """Print a dependency's section: appVersion, sub-chart dependencies and images."""
     key = _print_dependency_header(dep, ctx)
@@ -358,7 +360,7 @@ def _print_dependency_images(
     merged = deep_merge(defaults, overrides)
     rows = _merged_image_rows(dep, key, merged if isinstance(merged, dict) else {}, ctx)
     if rows:
-        print_image_lines(rows, values_lines)
+        print_image_lines(rows, pins)
     else:
         print("  (no image references found)")
     print()
@@ -372,7 +374,7 @@ def main():
     deps = load_chart_dependencies(CHART_YAML)
     root_values = load_yaml_mapping(VALUES_YAML)
     dep_keys = {values_key_of(dep) for dep in deps}
-    values_lines = VALUES_YAML.read_text(encoding="utf-8").splitlines()
+    pins = version_digest_pins(VENDORED_DIR.parent, VALUES_YAML.read_text(encoding="utf-8"), deps)
     ctx = ChartContext(deps=deps, root_values=root_values, rendered_paths=_compute_rendered_paths())
 
     with tempfile.TemporaryDirectory(prefix="list-podiumd-images-", ignore_cleanup_errors=True) as tmp:
@@ -380,11 +382,11 @@ def main():
         top_level_images = _top_level_image_rows(root_values, dep_keys)
         if top_level_images:
             print("=== podiumd top-level values (not part of a dependency) ===")
-            print_image_lines(top_level_images, values_lines)
+            print_image_lines(top_level_images, pins)
             print()
 
         for dep in ctx.deps:
-            _print_dependency_images(dep, tmproot, ctx, values_lines, refresh=refresh)
+            _print_dependency_images(dep, tmproot, ctx, pins, refresh=refresh)
 
 
 if __name__ == "__main__":

@@ -18,12 +18,12 @@ from lib.checks.cve import BUCKETS
 from lib.checks.cve import bucket_of
 from lib.checks.cve import bucket_title
 from lib.checks.cve import classify_source
-from lib.checks.cve import split_image_ref
 from lib.json_cache import cache_file
 from lib.json_cache import load_json_cache
 from lib.json_cache import save_json_cache
 from lib.registry import image_config_user
 from lib.registry import parse_repo
+from lib.registry import split_image_ref
 from lib.render_scope import RenderedContainer
 from lib.render_scope import friendly_vendor_charts
 from lib.render_scope import render_chart_docs

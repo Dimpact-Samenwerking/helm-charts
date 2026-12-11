@@ -73,8 +73,8 @@ peak load.
 
 ### Other dependencies
 
-- **Keycloak**: OIDC client `zac` in realm `podiumd` (`zac.auth.*`; PKCE not yet
-  supported — `pkceEnabled: false`) plus an admin client `zac-admin-client`
+- **Keycloak**: OIDC client `zac` in realm `podiumd` (`zac.auth.*`; PKCE on
+  by default — `zac.auth.enablePkce: true`) plus an admin client `zac-admin-client`
   (`zac.keycloak.adminClient.*`) for reading users/groups.
 - **Open Zaak (ZGW APIs)**: `zac.zgwApis.url`/`urlExtern` with client id `zac` +
   secret registered in the Open Zaak Autorisaties API.
@@ -129,8 +129,9 @@ Sizing: `resource-overview.md` flags **increase for production** — ZAC:
 DOCX/PDF conversion. Solr for large ZAAK indices: heap `-Xms1g -Xmx2g` with
 `1000m / 3Gi` per node (container limit ~1.5x heap); ZooKeeper `200m / 512Mi`.
 The signaleren CronJob has no resource settings — suggested `100m / 256Mi`.
-PDBs: SolrCloud `maxUnavailable: 2`, ZooKeeper `maxUnavailable: 1` (operator
-managed); the single-replica ZAC pod should not get a PDB.
+PDBs: SolrCloud `maxUnavailable: 25%` (Solr Operator), ZooKeeper
+`maxUnavailable: 1` (ZooKeeper operator); the single-replica ZAC pod should not
+get a PDB.
 
 ## Integrating ZAC as a new app
 
