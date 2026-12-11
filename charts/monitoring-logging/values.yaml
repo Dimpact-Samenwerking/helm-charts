@@ -138,16 +138,6 @@ grafana:
           editable: true
           options:
             path: /var/lib/grafana/dashboards/frankgateway
-        - name: "frankgateway-alerts"
-          orgId: 1
-          folder: 'PodiumD_Metrics'
-          type: file
-          disableDeletion: false
-          updateIntervalSeconds: 30
-          allowUiUpdates: true
-          editable: true
-          options:
-            path: /var/lib/grafana/dashboards/frankgateway-alerts
 
   # -- Dashboard opgenomen in ConfigMap
   dashboardsConfigMaps:
@@ -157,7 +147,7 @@ grafana:
     metrics: "monitoring-metrics-dashboards"
     metrics-node: "monitoring-metrics-dashboards-node"
     # Frank!Gateway (APISIX). Set to "" to skip the dashboard in environments
-    # that do not run the gateway; the provider above is harmless either way.
+    # that do not run the gateway.
     frankgateway: "frankgateway-dashboard"
     # Frank!Gateway threshold panels — gateways/etcd up, 5xx and 401 rates,
     # certificate days-to-expiry, failed sync and seeding Jobs. OFF by default.
@@ -172,11 +162,13 @@ grafana:
     # EVERY key in this map, and an empty configMap name is rejected by the API
     # server, which invalidates the whole Grafana Deployment. Absent = off.
     #
-    # The key is hyphenated, not camelCase, and it has to be: the grafana
-    # subchart derives both the volume name and the mount path from it. A
-    # camelCase key produces an invalid volume name (RFC 1123 forbids capitals)
-    # AND a mount path that does not match the provider's `path` above, so the
-    # provider would scan an empty directory even if the Deployment were valid.
+    # The key is hyphenated, not camelCase: the grafana subchart derives the
+    # volume name from it, and RFC 1123 forbids capitals.
+    #
+    # The dashboard sidecar loads this dashboard into folder PodiumD_Metrics,
+    # not a file provider: a provider whose directory is not mounted makes
+    # Grafana log three errors every 30 s (podiumd-chart-61). The mount this
+    # key adds is unused.
     # frankgateway-alerts: "frankgateway-alerts-dashboard"
   
   grafana.ini:
@@ -321,6 +313,13 @@ grafana:
       enabled: true
       label: grafana_dashboard
       labelValue: "1"
+      # -- A dashboard ConfigMap with this annotation lands in the folder it
+      # names; one without it in the General folder.
+      folderAnnotation: grafana_folder
+      provider:
+        foldersFromFilesStructure: true
+        # As the file providers above: panel edits can be saved in the UI.
+        allowUiUpdates: true
 
 kube-prometheus-stack:
   enabled: true
