@@ -1,0 +1,172 @@
+"""Put the Django admin of every PodiumD app behind the admin IP allowlist in an environment's ssl-gateway.yml.
+
+The edge is NGINX Gateway Fabric: the HTTPRoutes in <gemeente>/<env>/ssl-gateway.yml
+(ExternalsPodiumD and SSC's hosting repo); the podiumd chart does not render
+routes. The environment's IP allowlist is an NGF SnippetsFilter (default name
+keycloak-admin-allowlist: `allow <cidr>;` lines and `deny all;`), which a rule
+applies through an ExtensionRef.
+
+For every HTTPRoute whose backend is the Service of a Django app (Objecten,
+Objecttypen, Open Archiefbeheer, Open Beheer, Open Formulieren, Open Inwoner,
+Open Klant, Open Notificaties, Open VTB, Open Zaak, Referentielijsten), the
+script adds a rule for PathPrefix /admin: a copy of the route's PathPrefix /
+rule, with an ExtensionRef to the allowlist before its other filters. The
+longest matching prefix wins, so only /admin is restricted; the rest of the
+host stays open. A route that already has a PathPrefix /admin rule with the
+reference, or whose / rule already carries it (the whole host behind the
+allowlist), is left alone. A PathPrefix /admin rule without the reference is
+refused: fix it by hand.
+
+The allowlist itself belongs to the environment: a file without the
+SnippetsFilter is refused, and the script never writes CIDRs.
+
+The file is edited line by line: the new rule is the / rule's own lines with
+the path and the reference changed, appended after the route's last rule, so
+comments, quoting and the file's layout stay as they are. Before writing, the
+script checks that the edited file parses to exactly the original documents
+plus the additions; it refuses to write a file that does not. Running it twice
+is safe: the second run changes nothing.
+
+Usage:
+  pip install ruamel.yaml
+  python3 migrate-gateway-admin-allowlist.py --dry-run --gemeenten-dir <repo>/applications/gemeenten
+  python3 migrate-gateway-admin-allowlist.py --gemeenten-dir <repo>/applications/gemeenten
+  python3 migrate-gateway-admin-allowlist.py --check --gemeenten-dir <repo>/applications/gemeenten
+  python3 migrate-gateway-admin-allowlist.py --allowlist <name> path/to/ssl-gateway.yml
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import sys
+
+from migrate_common import Inserts
+from migrate_common import MigrationError
+from migrate_common import last_line
+from migrate_common import load_rt_all
+from migrate_common import load_safe_all
+from migrate_common import run
+from ruamel.yaml.comments import CommentedMap
+
+DEFAULT_ALLOWLIST = "keycloak-admin-allowlist"
+ADMIN_PATH = "/admin"
+# The Services an environment's routes point at: the app's nginx where the chart runs one.
+DJANGO_SERVICES = frozenset((
+    "objecten-nginx",
+    "objecttypen-nginx",
+    "openarchiefbeheer-nginx",
+    "openbeheer-nginx",
+    "openformulieren-nginx",
+    "openinwoner-nginx",
+    "openklant-nginx",
+    "opennotificaties-nginx",
+    "openvtb",
+    "openzaak-nginx",
+    "referentielijsten-nginx",
+))
+
+
+def _ref(name: str) -> dict:
+    return {"type": "ExtensionRef", "extensionRef": {"group": "gateway.nginx.org", "kind": "SnippetsFilter", "name": name}}
+
+
+def _has_ref(rule, name: str) -> bool:
+    return any(isinstance(f, dict) and f.get("type") == "ExtensionRef"
+               and (f.get("extensionRef") or {}).get("name") == name for f in rule.get("filters") or [])
+
+
+def _prefix(rule) -> str | None:
+    """The rule's path when it has exactly one match, a PathPrefix; else None."""
+    matches = rule.get("matches") or []
+    if len(matches) != 1 or not isinstance(matches[0], dict):
+        return None
+    path = matches[0].get("path") or {}
+    return path.get("value") if path.get("type") == "PathPrefix" else None
+
+
+def _django(route) -> bool:
+    return any(isinstance(ref, dict) and ref.get("name") in DJANGO_SERVICES
+               for rule in (route.get("spec") or {}).get("rules") or [] if isinstance(rule, dict)
+               for ref in rule.get("backendRefs") or [])
+
+
+def _admin_rule_lines(lines: list[str], rule: CommentedMap, start: int, allowlist: str) -> list[str]:
+    """The / rule's own lines, with the path /admin and the reference first among its filters."""
+    end = last_line(rule, start)
+    out = lines[start:end + 1]
+    path = rule["matches"][0]["path"]
+    value_line, value_col = path.lc.value("value")
+    old = out[value_line - start]
+    if old[value_col:].split("#")[0].strip().strip("\"'") != "/":
+        raise MigrationError("the / path is not a plain scalar on its own line; add the /admin rule by hand")
+    out[value_line - start] = old[:value_col] + ADMIN_PATH
+    filters = rule.get("filters")
+    if not filters or filters.fa.flow_style():
+        raise MigrationError("the / rule has no block list of filters; add the /admin rule by hand")
+    dash_col = lines[filters.lc.item(0)[0]].index("-")
+    ref = [" " * dash_col + "- type: ExtensionRef", " " * (dash_col + 2) + "extensionRef:",
+           *(" " * (dash_col + 4) + f"{k}: {v}" for k, v in _ref(allowlist)["extensionRef"].items())]
+    # Right after `filters:`, so a comment above the first filter stays with it.
+    at = rule.lc.key("filters")[0] + 1 - start
+    return [*out[:at], *ref, *out[at:]]
+
+
+def migrate_text(text: str, allowlist: str = DEFAULT_ALLOWLIST) -> tuple[str, list[str]]:
+    """Return (new_text, notes). Raises MigrationError."""
+    docs = load_rt_all(text)
+    want = load_safe_all(text)
+    lines = text.split("\n")
+    ins = Inserts()
+    notes: list[str] = []
+    for doc, want_doc in zip(docs, want):
+        if not isinstance(doc, CommentedMap) or doc.get("kind") != "HTTPRoute" or not _django(doc):
+            continue
+        name = (doc.get("metadata") or {}).get("name", "?")
+        rules = doc["spec"]["rules"]
+        admin = [r for r in rules if _prefix(r) == ADMIN_PATH]
+        root = [i for i, r in enumerate(rules) if _prefix(r) == "/"]
+        if any(not _has_ref(r, allowlist) for r in admin):
+            raise MigrationError(f"HTTPRoute {name} has a {ADMIN_PATH} rule without {allowlist}; fix it by hand")
+        if admin or (root and _has_ref(rules[root[0]], allowlist)):
+            continue
+        if len(root) != 1:
+            raise MigrationError(f"HTTPRoute {name} has no single PathPrefix / rule; add the {ADMIN_PATH} rule by hand")
+        if not any(isinstance(d, dict) and d.get("kind") == "SnippetsFilter"
+                   and (d.get("metadata") or {}).get("name") == allowlist for d in docs):
+            raise MigrationError(f"no SnippetsFilter {allowlist} in the file: the environment's allowlist comes first "
+                                 f"(or name it with --allowlist)")
+        index = root[0]
+        start, _ = rules.lc.item(index)
+        try:
+            new = _admin_rule_lines(lines, rules[index], start, allowlist)
+        except MigrationError as e:
+            raise MigrationError(f"HTTPRoute {name}: {e}") from None
+        ins.after(last_line(rules, doc["spec"].lc.key("rules")[0]), new)
+        added = copy.deepcopy(want_doc["spec"]["rules"][index])
+        added["matches"][0]["path"]["value"] = ADMIN_PATH
+        added["filters"].insert(0, _ref(allowlist))
+        want_doc["spec"]["rules"].append(added)
+        notes.append(f"{name}: {ADMIN_PATH} rule added")
+    if not ins.ops:
+        return text, notes
+    out = "\n".join(ins.apply(lines))
+    if load_safe_all(out) != want:
+        raise MigrationError("self-check failed: the edited file does not match the intended routes; nothing written")
+    return out, notes
+
+
+def _add_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--allowlist",
+        default=DEFAULT_ALLOWLIST,
+        help=f"name of the environment's allowlist SnippetsFilter (default {DEFAULT_ALLOWLIST})",
+    )
+
+
+def _migrate(text: str, args: argparse.Namespace) -> tuple[str, list[str]]:
+    return migrate_text(text, args.allowlist)
+
+
+if __name__ == "__main__":
+    sys.exit(run(__doc__, _migrate, file_name="ssl-gateway.yml", add_arguments=_add_arguments))
