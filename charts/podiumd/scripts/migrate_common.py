@@ -22,6 +22,7 @@ from collections.abc import Callable
 
 try:
     from ruamel.yaml import YAML
+    from ruamel.yaml.comments import CommentedMap, CommentedSeq
 except ImportError:  # pragma: no cover
     sys.exit("ruamel.yaml is required: pip install ruamel.yaml")
 
@@ -77,6 +78,41 @@ def seq_offset(seq, key_col: int, default: int) -> int:
 
 # `key: |`, `|-` or `|+`, optionally followed by a comment.
 _LITERAL_HEADER = re.compile(r":\s*\|[-+]?\s*(#.*)?$")
+
+
+def last_line(node, start_line: int) -> int:
+    """The last line (0-based) a block node occupies, from ruamel's line info."""
+    last = start_line
+    if isinstance(node, CommentedMap):
+        for key, value in node.items():
+            key_line, _ = node.lc.key(key)
+            value_line, _ = node.lc.value(key)
+            last = max(last, key_line, value_line, last_line(value, value_line))
+    elif isinstance(node, CommentedSeq):
+        for index, item in enumerate(node):
+            item_line, _ = node.lc.item(index)
+            last = max(last, item_line, last_line(item, item_line))
+    elif isinstance(node, str) and "\n" in node.rstrip("\n"):
+        last = max(last, start_line + node.rstrip("\n").count("\n") + 1)
+    return last
+
+
+class Inserts:
+    """Lines to insert after given 0-based lines, applied bottom-up."""
+
+    def __init__(self) -> None:
+        self.ops: list[tuple[int, list[str]]] = []
+
+    def after(self, line: int, new: list[str]) -> None:
+        self.ops.append((line, new))
+
+    def apply(self, lines: list[str]) -> list[str]:
+        """Bottom-up; inserts after the same line keep the order they were added in."""
+        out = list(lines)
+        ordered = sorted(enumerate(self.ops), key=lambda op: (op[1][0], op[0]), reverse=True)
+        for _, (line, new) in ordered:
+            out[line + 1:line + 1] = new
+        return out
 
 
 def line_indent(line: str) -> int:
