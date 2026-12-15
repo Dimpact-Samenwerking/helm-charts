@@ -58,6 +58,11 @@ def test_adds_an_admin_rule_once(gateway: ModuleType):
     assert gateway.migrate_text(after) == (after, [])
 
 
+def test_matches_the_apps_own_service_too(gateway: ModuleType):
+    before = route("hr-objecten", rule("/", "objecten")) + ALLOWLIST
+    assert gateway.migrate_text(before)[1] == ["hr-objecten: /admin rule added"]
+
+
 def test_leaves_other_apps_and_whole_hosts_alone(gateway: ModuleType):
     zac = route("hr-zac", rule("/", "zac-nginx"))
     whole = route("hr-objecten", rule("/", "objecten-nginx", REF))
