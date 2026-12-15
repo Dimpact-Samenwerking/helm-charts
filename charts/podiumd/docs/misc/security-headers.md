@@ -68,11 +68,25 @@ page after the browser revalidated it (a `304` in the network tab), and the
 page still shows. Also check the PDF preview of a document in ZAC and, where an
 app has one, its service worker.
 
-The route of the Office add-in gets no reference: Office on the web frames its
-task pane, so a `SAMEORIGIN` default would break it inside Word.
+The route of the Office add-in refers to its own `SnippetsFilter`
+`security-header-office-addin` instead (zgw-office-addin-7): Office on the web
+frames its task pane, so a `SAMEORIGIN` default would break it inside Word. It
+adds, each only where the add-in sent none:
+
+| Header | Value |
+| --- | --- |
+| `Content-Security-Policy` | `frame-ancestors 'self'` and the Office on the web hosts (`*.officeapps.live.com`, `*.office.com`, `*.office365.com`, `*.cloud.microsoft`, `*.sharepoint.com`) |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` |
+| `Permissions-Policy` | no camera, geolocation or microphone |
+
+As with the defaults, a `304` gets none of them. It also hides
+`X-Frame-Options`, which allows no other origin, and `X-XSS-Protection`. Microsoft
+publishes no fixed list of the hosts that frame an add-in: when Word on the web
+no longer loads the task pane, compare the parent origins in the browser's
+developer tools with the list above.
 
 [`migrate-gateway-security-headers.py`](../../scripts/migrate-gateway-security-headers.py)
-adds the references and the `SnippetsFilter`, in the routes' namespace (NGF
+adds the references and the `SnippetsFilter`s, in the routes' namespace (NGF
 resolves an `ExtensionRef` there). NGF must run with snippets on:
 `nginxGateway.snippets.enable: true` in its Helm values, `--snippets` in the
 `nginx-gateway` container's args. Without it, NGF cannot resolve the
