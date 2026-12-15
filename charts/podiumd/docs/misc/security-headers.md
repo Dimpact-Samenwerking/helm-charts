@@ -21,10 +21,37 @@ with
 [`migrate-gateway-security-headers.py`](../../scripts/migrate-gateway-security-headers.py),
 see the [4.10.0 upgrade guide](../_UPGRADE_PATHS/4.9.5-to-4.10.0-upgrade.md#security-headers-at-the-edge-in-3162).
 
-The edge deliberately sets no `X-Frame-Options` and no CSP: some apps are
-embedded in an iframe (Open Formulieren in Open Inwoner), and an edge value
-would replace the app's own policy. Only the app can decide whether it may be
+The `ResponseHeaderModifier` sets no `X-Frame-Options` and no CSP: some apps
+are embedded in an iframe (Open Formulieren in Open Inwoner), and `set` would
+replace the app's own policy. Only the app can decide whether it may be
 framed.
+
+## Header defaults where the app sends none
+
+Since 4.11.0 every route also refers to the NGF `SnippetsFilter`
+`security-header-defaults` (podiumd-chart-70 to -73). Unlike a
+`ResponseHeaderModifier`, it adds a header only where the app sent none, with
+an nginx `map` on the upstream's header, so an app's own policy always wins:
+
+| Header | Default | Only when |
+| --- | --- | --- |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` | the app sent none |
+| `Permissions-Policy` | no accelerometer, camera, geolocation, gyroscope, magnetometer, microphone, payment or usb | the app sent none |
+| `X-Frame-Options` | `SAMEORIGIN` | the app sent neither `X-Frame-Options` nor any CSP: an app with its own CSP decided about framing |
+| `Content-Security-Policy` | `default-src 'none'; frame-ancestors 'none'` | the app sent none and the response is not HTML: files under `/static/` and `/media/`, which each app's nginx serves without the app's middleware |
+
+It also hides `X-XSS-Protection`, which browsers no longer use; the nginx
+configurations of the Open Zaak, Open Klant, ZAC and Zaakbrug charts still
+send it.
+
+The route of the Office add-in gets no reference: Office on the web frames its
+task pane, so a `SAMEORIGIN` default would break it inside Word.
+
+[`migrate-gateway-security-headers.py`](../../scripts/migrate-gateway-security-headers.py)
+adds the references and the `SnippetsFilter`, in the routes' namespace (NGF
+resolves an `ExtensionRef` there). NGF must run with snippets on:
+`nginxGateway.snippets.enable: true` in its Helm values. See the
+[4.11.0 upgrade guide](../_UPGRADE_PATHS/4.10.3-to-4.11.0-upgrade.md#b1-hand-edits).
 
 ## What the apps send themselves
 
