@@ -1495,6 +1495,7 @@ PodiumD Helm chart
 | referentielijsten.settings.email.useTLS | bool | `true` |  |
 | referentielijsten.settings.environment | string | `""` |  |
 | referentielijsten.settings.isHttps | bool | `true` |  |
+| referentielijsten.settings.logging.outgoingRequests.resetDBSaveAfter | string | `"0"` | "0" (a string: the subchart drops a numeric 0) turns off the reset task, which needs a Celery broker that referentielijsten does not have; with 60 every log save fails with log_saving_failed (podiumd-chart-64) |
 | referentielijsten.settings.secretKey | string | `""` |  |
 | referentielijsten.settings.useXForwardedHost | bool | `false` |  |
 | referentielijsten.settings.uwsgi.maxRequests | string | `"1000"` |  |
