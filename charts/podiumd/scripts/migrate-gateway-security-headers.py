@@ -1,5 +1,4 @@
-#!/usr/bin/env python3
-"""Add HSTS and nosniff to every HTTPRoute rule in an environment's ssl-gateway.yml (IN-3162).
+"""Add HSTS, nosniff and header defaults to every HTTPRoute rule in an environment's ssl-gateway.yml.
 
 Several PodiumD apps send no Strict-Transport-Security and/or no
 X-Content-Type-Options header (PABC, ITA, OMC, Open Archiefbeheer, Open Beheer,
@@ -20,9 +19,23 @@ The script gives every rule of every HTTPRoute one response header filter:
           value: nosniff
 
 `set` replaces a value the app sends itself, so the header is never sent twice.
-X-Frame-Options and Content-Security-Policy frame-ancestors are deliberately not
-set: an app embedded in an iframe (Open Formulieren in Open Inwoner) must decide
-that itself, and an edge value would replace the app's own.
+
+It also gives every rule a reference to the NGF SnippetsFilter
+security-header-defaults, and adds that SnippetsFilter to the file once, in the
+routes' namespace:
+
+  - type: ExtensionRef
+    extensionRef:
+      group: gateway.nginx.org
+      kind: SnippetsFilter
+      name: security-header-defaults
+
+The SnippetsFilter adds Referrer-Policy, Permissions-Policy, X-Frame-Options
+and, on files only (not HTML pages), a Content-Security-Policy, each only where
+the app sent none, so an app's own policy always wins. X-Frame-Options is added
+only when the app sent neither X-Frame-Options nor any CSP. It also hides
+X-XSS-Protection, which browsers no longer use. NGF needs snippets enabled
+(--snippets, Helm value nginxGateway.snippets.enable).
 
 Per rule:
   - no ResponseHeaderModifier yet: the filter above is added after the rule's
@@ -33,15 +46,24 @@ Per rule:
     A choice weaker than the script's own gets a warning (in every mode, without
     changing the exit code): HSTS removed, without max-age or with a max-age
     below --hsts-max-age, and X-Content-Type-Options removed or not nosniff;
+  - no reference to security-header-defaults yet: it is added after the rule's
+    last filter;
   - a rule that redirects (RequestRedirect) or has no backendRefs is skipped: no
     backend answers it, so no response headers can be modified.
 
-Other documents (Services, SnippetsFilter, SnippetsPolicy, Gateway) and other
-fields are left alone. The file is edited line by line: only new lines are
-inserted, so comments, quoting and the file's layout stay as they are. Before
-writing, the script checks that the edited file parses to exactly the original
-documents plus the added headers; it refuses to write a file that does not.
-Running it twice is safe: the second run changes nothing.
+A route with a backendRef to a zgw-office-addin Service gets no reference to
+security-header-defaults: Office on the web frames the add-in's task pane, so an
+X-Frame-Options default would break it. Every run prints that route.
+
+A SnippetsFilter security-header-defaults already in the file is kept; when it
+differs from the script's, the script warns. The routes that get the reference
+must all be in one namespace. Other documents and other fields are left alone.
+The file is edited line by line: only new lines are inserted, and the
+SnippetsFilter is appended as a new document, so comments, quoting and the
+file's layout stay as they are. Before writing, the script checks that the
+edited file parses to exactly the original documents plus the additions; it
+refuses to write a file that does not. Running it twice is safe: the second run
+changes nothing.
 
 Usage:
   pip install ruamel.yaml
@@ -72,6 +94,50 @@ from ruamel.yaml.comments import CommentedMap, CommentedSeq
 DEFAULT_HSTS_MAX_AGE = 31536000
 HEADER_FILTER = "ResponseHeaderModifier"
 WARNING = "warning: "
+DEFAULTS_FILTER = "security-header-defaults"
+DEFAULTS_REF = {
+    "type": "ExtensionRef",
+    "extensionRef": {"group": "gateway.nginx.org", "kind": "SnippetsFilter", "name": DEFAULTS_FILTER},
+}
+OFFICE_ADDIN_PREFIX = "zgw-office-addin"
+DEFAULTS_SKIPPED = f"no {DEFAULTS_FILTER} (Office on the web frames the Office add-in)"
+# nginx adds no header whose value is empty, so each map yields "" where the app sent its own.
+DEFAULTS_DOC = """\
+apiVersion: gateway.nginx.org/v1alpha1
+kind: SnippetsFilter
+metadata:
+  name: security-header-defaults
+{namespace}spec:
+  snippets:
+    - context: http
+      value: |
+        map $upstream_http_referrer_policy $podiumd_referrer_policy {{
+          "" "strict-origin-when-cross-origin";
+          default "";
+        }}
+        map $upstream_http_permissions_policy $podiumd_permissions_policy {{
+          "" "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()";
+          default "";
+        }}
+        # An app with its own CSP decided about framing (Keycloak frames its own pages cross-origin).
+        map "$upstream_http_x_frame_options|$upstream_http_content_security_policy" $podiumd_frame_options {{
+          "|" "SAMEORIGIN";
+          default "";
+        }}
+        # Files only: an HTML page's policy is the app's.
+        map "$upstream_http_content_security_policy|$upstream_http_content_type" $podiumd_file_csp {{
+          "~^\\|text/html" "";
+          "~^\\|" "default-src 'none'; frame-ancestors 'none'";
+          default "";
+        }}
+    - context: http.server.location
+      value: |
+        add_header Referrer-Policy $podiumd_referrer_policy always;
+        add_header Permissions-Policy $podiumd_permissions_policy always;
+        add_header X-Frame-Options $podiumd_frame_options always;
+        add_header Content-Security-Policy $podiumd_file_csp always;
+        proxy_hide_header X-XSS-Protection;
+"""
 
 
 def headers(hsts_max_age: int) -> list[dict]:
@@ -107,6 +173,49 @@ def _filter_lines(items: list[dict], dash_col: int, offset: int) -> list[str]:
     ]
 
 
+def _defaults_ref_lines(dash_col: int) -> list[str]:
+    """The ExtensionRef filter item to security-header-defaults, its "- " at dash_col."""
+    ref = DEFAULTS_REF["extensionRef"]
+    return [
+        " " * dash_col + f"- type: {DEFAULTS_REF['type']}",
+        " " * (dash_col + 2) + "extensionRef:",
+        *(" " * (dash_col + 4) + f"{key}: {value}" for key, value in ref.items()),
+    ]
+
+
+def _has_defaults_ref(filters) -> bool:
+    return any(isinstance(f, dict) and f.get("type") == DEFAULTS_REF["type"]
+               and (f.get("extensionRef") or {}).get("name") == DEFAULTS_FILTER for f in filters or [])
+
+
+def _office_addin(route: CommentedMap) -> bool:
+    rules = (route.get("spec") or {}).get("rules") or []
+    return any(str(ref.get("name", "")).startswith(OFFICE_ADDIN_PREFIX)
+               for rule in rules if isinstance(rule, dict)
+               for ref in rule.get("backendRefs") or [] if isinstance(ref, dict))
+
+
+def _defaults_doc(namespace: str | None) -> str:
+    return DEFAULTS_DOC.format(namespace=f"  namespace: {plain_scalar(namespace)}\n" if namespace else "")
+
+
+class Inserts:
+    """Lines to insert after given 0-based lines, applied bottom-up."""
+
+    def __init__(self) -> None:
+        self.ops: list[tuple[int, list[str]]] = []
+
+    def after(self, line: int, new: list[str]) -> None:
+        self.ops.append((line, new))
+
+    def apply(self, lines: list[str]) -> list[str]:
+        out = list(lines)
+        ordered = sorted(enumerate(self.ops), key=lambda op: (op[1][0], op[0]), reverse=True)
+        for _, (line, new) in ordered:
+            out[line + 1:line + 1] = new
+        return out
+
+
 def _named(items, name: str) -> bool:
     return any(isinstance(i, dict) and str(i.get("name", "")).lower() == name.lower() for i in items or [])
 
@@ -139,32 +248,9 @@ def _weaker(present: list, removed: list, hsts_max_age: int) -> list[str]:
     return found
 
 
-def _migrate_rule(rule: CommentedMap, rule_line: int, rule_col: int, want_rule: dict, wanted: list[dict],
-                  offset: int, ins: Inserts, warnings: list[str], hsts_max_age: int) -> str | None:
-    """Plan the inserts for one rule and apply the same change to want_rule. Returns a note or None.
-
-    A header the rule already sets weaker than wanted is appended to warnings; it is kept as it is.
-    """
-    filters = rule.get("filters")
-    if not serves_backend(rule):
-        return "skipped (redirect or no backendRefs)"
-
-    if "filters" not in rule:
-        ins.after(last_line(rule, rule_line),
-                  [" " * rule_col + "filters:", *_filter_lines(wanted, rule_col + offset, offset)])
-        want_rule["filters"] = [{"type": HEADER_FILTER, "responseHeaderModifier": {"set": copy.deepcopy(wanted)}}]
-        return "added"
-    filters = _block_seq(filters, "filters")
-    key_line, key_col = rule.lc.key("filters")
-    local = seq_offset(filters, key_col, offset)
-
-    existing = [i for i, f in enumerate(filters) if isinstance(f, dict) and f.get("type") == HEADER_FILTER]
-    if not existing:
-        ins.after(last_line(filters, key_line), _filter_lines(wanted, key_col + local, local))
-        want_rule["filters"].append({"type": HEADER_FILTER, "responseHeaderModifier": {"set": copy.deepcopy(wanted)}})
-        return "added"
-
-    index = existing[0]
+def _complete_headers(filters: CommentedSeq, index: int, want_filter: dict, wanted: list[dict], local: int,
+                      ins: Inserts, warnings: list[str], hsts_max_age: int) -> str | None:
+    """Add the headers an existing ResponseHeaderModifier lacks; a weaker header is kept and warned about."""
     modifier = filters[index].get("responseHeaderModifier")
     if not isinstance(modifier, CommentedMap):
         raise MigrationError("a ResponseHeaderModifier filter has no responseHeaderModifier mapping; fix it by hand")
@@ -175,20 +261,79 @@ def _migrate_rule(rule: CommentedMap, rule_line: int, rule_col: int, want_rule: 
                and not any(str(r).lower() == h["name"].lower() for r in removed)]
     if not missing:
         return None
-    want_set = want_rule["filters"][index]["responseHeaderModifier"].setdefault("set", [])
-    want_set.extend(copy.deepcopy(missing))
+    want_filter["responseHeaderModifier"].setdefault("set", []).extend(copy.deepcopy(missing))
     if "set" in modifier:
         set_list = _block_seq(modifier["set"], "responseHeaderModifier.set")
         set_line, set_col = modifier.lc.key("set")
-        if not set_list:
-            raise MigrationError("responseHeaderModifier.set is empty; add the headers by hand")
-        ins.after(last_line(set_list, set_line),
+        ins.after(_last_line(set_list, set_line),
                   _header_lines(missing, set_col + seq_offset(set_list, set_col, local)))
     else:
         mod_line, mod_col = filters[index].lc.key("responseHeaderModifier")
         child_col = modifier.lc.key(next(iter(modifier)))[1] if modifier else mod_col + 2
-        ins.after(last_line(modifier, mod_line), [" " * child_col + "set:", *_header_lines(missing, child_col + local)])
-    return "completed"
+        ins.after(_last_line(modifier, mod_line), [" " * child_col + "set:", *_header_lines(missing, child_col + local)])
+    return "headers completed"
+
+
+def _migrate_rule(rule: CommentedMap, rule_line: int, rule_col: int, want_rule: dict, wanted: list[dict],
+                  offset: int, ins: Inserts, warnings: list[str], hsts_max_age: int, defaults: bool) -> str | None:
+    """Plan the inserts for one rule and apply the same change to want_rule. Returns a note or None.
+
+    A header the rule already sets weaker than wanted is appended to warnings; it is kept as it is.
+    """
+    filters = rule.get("filters")
+    types = [f.get("type") for f in filters or [] if isinstance(f, dict)]
+    if NO_BACKEND_FILTERS & set(types) or not rule.get("backendRefs"):
+        return "skipped (redirect or no backendRefs)"
+
+    if "filters" in rule:
+        filters = _block_seq(filters, "filters")
+        key_line, key_col = rule.lc.key("filters")
+        local = seq_offset(filters, key_col, offset)
+        dash_col, anchor, head = key_col + local, _last_line(filters, key_line), []
+    else:
+        local = offset
+        dash_col, anchor, head = rule_col + offset, _last_line(rule, rule_line), [" " * rule_col + "filters:"]
+        want_rule["filters"] = []
+
+    changes = []
+    items: list[str] = []
+    existing = [i for i, f in enumerate(filters or []) if isinstance(f, dict) and f.get("type") == HEADER_FILTER]
+    if existing:
+        changes.append(_complete_headers(filters, existing[0], want_rule["filters"][existing[0]], wanted, local,
+                                         ins, warnings, hsts_max_age))
+    else:
+        items += _filter_lines(wanted, dash_col, local)
+        want_rule["filters"].append({"type": HEADER_FILTER, "responseHeaderModifier": {"set": copy.deepcopy(wanted)}})
+        changes.append("headers added")
+    if defaults and not _has_defaults_ref(filters):
+        items += _defaults_ref_lines(dash_col)
+        want_rule["filters"].append(copy.deepcopy(DEFAULTS_REF))
+        changes.append("defaults added")
+    if items:
+        ins.after(anchor, head + items)
+    return ", ".join(c for c in changes if c) or None
+
+
+def _add_defaults_doc(docs: list, want: list, namespaces: set, notes: list[str]) -> str | None:
+    """The SnippetsFilter document to append, or None when the file has it already."""
+    if not namespaces:
+        return None
+    if len(namespaces) > 1:
+        names = ", ".join(sorted(str(n) for n in namespaces))
+        raise MigrationError(f"routes in more than one namespace ({names}) need {DEFAULTS_FILTER}; add it by hand")
+    namespace = next(iter(namespaces))
+    text = _defaults_doc(namespace)
+    ours = load_safe_all(text)[0]
+    for doc, want_doc in zip(docs, want):
+        if (isinstance(doc, CommentedMap) and doc.get("kind") == "SnippetsFilter"
+                and (doc.get("metadata") or {}).get("name") == DEFAULTS_FILTER
+                and (doc.get("metadata") or {}).get("namespace") == namespace):
+            if want_doc.get("spec") != ours["spec"]:
+                notes.append(f"{WARNING}SnippetsFilter {DEFAULTS_FILTER} differs from the script's; kept")
+            return None
+    want.append(ours)
+    notes.append(f"SnippetsFilter {DEFAULTS_FILTER}: added")
+    return text
 
 
 def migrate_text(text: str, hsts_max_age: int = DEFAULT_HSTS_MAX_AGE) -> tuple[str, list[str]]:
@@ -198,6 +343,7 @@ def migrate_text(text: str, hsts_max_age: int = DEFAULT_HSTS_MAX_AGE) -> tuple[s
     wanted = headers(hsts_max_age)
     ins = Inserts()
     notes: list[str] = []
+    namespaces: set = set()
     for doc, want_doc in zip(docs, want):
         if not isinstance(doc, CommentedMap) or doc.get("kind") != "HTTPRoute":
             continue
@@ -206,6 +352,7 @@ def migrate_text(text: str, hsts_max_age: int = DEFAULT_HSTS_MAX_AGE) -> tuple[s
         if not rules:
             continue
         rules = _block_seq(rules, f"HTTPRoute {name} spec.rules")
+        defaults = not _office_addin(doc)
         # A whole route's change in one note; per-rule details only when they differ.
         results = []
         for index, rule in enumerate(rules):
@@ -216,10 +363,15 @@ def migrate_text(text: str, hsts_max_age: int = DEFAULT_HSTS_MAX_AGE) -> tuple[s
             try:
                 results.append(_migrate_rule(rule, line, col, want_doc["spec"]["rules"][index], wanted,
                                              seq_offset(rules, doc["spec"].lc.key("rules")[1], 2), ins,
-                                             weak, hsts_max_age))
+                                             weak, hsts_max_age, defaults))
             except MigrationError as e:
                 raise MigrationError(f"HTTPRoute {name} rule {index + 1}: {e}") from None
             notes.extend(f"{WARNING}{name} rule {index + 1} {w}; kept" for w in weak)
+        served = any(not (r or "").startswith("skipped") for r in results)
+        if served and defaults:
+            namespaces.add((doc.get("metadata") or {}).get("namespace"))
+        elif served:
+            notes.append(f"{name}: {DEFAULTS_SKIPPED}")
         done = [r for r in results if r]
         if not done:
             continue
@@ -228,21 +380,20 @@ def migrate_text(text: str, hsts_max_age: int = DEFAULT_HSTS_MAX_AGE) -> tuple[s
         else:
             notes.append(f"{name}: " + ", ".join(f"rule {i + 1} {r}" for i, r in enumerate(results) if r))
 
-    if not ins.ops:
+    doc_text = _add_defaults_doc(docs, want, namespaces, notes)
+    if not ins.ops and doc_text is None:
         return text, notes
     out = "\n".join(ins.apply(text.split("\n")))
+    if doc_text is not None:
+        out += ("" if out.endswith("\n") else "\n") + "---\n" + doc_text
     if load_safe_all(out) != want:
         raise MigrationError("self-check failed: the edited file does not match the intended routes; nothing written")
     return out, notes
 
 
 def _change_notes(notes: list[str]) -> list[str]:
-    """The notes --check shows: warnings and the headers added or completed."""
-    return [
-        n
-        for n in notes
-        if n.startswith(WARNING) or " added" in n or " completed" in n or n.endswith((": added", ": completed"))
-    ]
+    """The notes --check shows: warnings, what is added or completed, and the routes without the defaults."""
+    return [n for n in notes if n.startswith(WARNING) or " added" in n or " completed" in n or DEFAULTS_SKIPPED in n]
 
 
 def _positive_int(value: str) -> int:
