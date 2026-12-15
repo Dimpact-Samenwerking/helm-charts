@@ -6,11 +6,12 @@ routes. The environment's IP allowlist is an NGF SnippetsFilter (default name
 keycloak-admin-allowlist: `allow <cidr>;` lines and `deny all;`), which a rule
 applies through an ExtensionRef.
 
-For every HTTPRoute whose backend is the Service of a Django app (Objecten,
-Objecttypen, Open Archiefbeheer, Open Beheer, Open Formulieren, Open Inwoner,
-Open Klant, Open Notificaties, Open VTB, Open Zaak, Referentielijsten), the
-script adds a rule for PathPrefix /admin: a copy of the route's PathPrefix /
-rule, with an ExtensionRef to the allowlist before its other filters. The
+For every HTTPRoute whose backend is a Django app's Service or its nginx
+(<app> or <app>-nginx; Objecten, Objecttypen, Open Archiefbeheer, Open Beheer,
+Open Formulieren, Open Inwoner, Open Klant, Open Notificaties, Open VTB, Open
+Zaak, Referentielijsten), the script adds a rule for PathPrefix /admin: a copy
+of the route's PathPrefix / rule, with an ExtensionRef to the allowlist before
+its other filters. The
 longest matching prefix wins, so only /admin is restricted; the rest of the
 host stays open. A route that already has a PathPrefix /admin rule with the
 reference, or whose / rule already carries it (the whole host behind the
@@ -51,20 +52,21 @@ from ruamel.yaml.comments import CommentedMap
 
 DEFAULT_ALLOWLIST = "keycloak-admin-allowlist"
 ADMIN_PATH = "/admin"
-# The Services an environment's routes point at: the app's nginx where the chart runs one.
-DJANGO_SERVICES = frozenset((
-    "objecten-nginx",
-    "objecttypen-nginx",
-    "openarchiefbeheer-nginx",
-    "openbeheer-nginx",
-    "openformulieren-nginx",
-    "openinwoner-nginx",
-    "openklant-nginx",
-    "opennotificaties-nginx",
+# The Django apps' Services: a route points at the app's nginx where the chart runs one, else at the app itself.
+DJANGO_APPS = (
+    "objecten",
+    "objecttypen",
+    "openarchiefbeheer",
+    "openbeheer",
+    "openformulieren",
+    "openinwoner",
+    "openklant",
+    "opennotificaties",
     "openvtb",
-    "openzaak-nginx",
-    "referentielijsten-nginx",
-))
+    "openzaak",
+    "referentielijsten",
+)
+DJANGO_SERVICES = frozenset((*DJANGO_APPS, *(f"{app}-nginx" for app in DJANGO_APPS)))
 
 
 def _ref(name: str) -> dict:
