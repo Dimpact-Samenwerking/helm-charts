@@ -1,4 +1,4 @@
-"""charts/podiumd/scripts/migrate-gateway-security-headers.py: headers, header defaults, Office add-in, namespaces."""
+"""charts/podiumd/scripts/migrate-gateway-security-headers.py: headers, SnippetsFilters, Office add-in, namespaces."""
 
 import re
 
@@ -17,13 +17,15 @@ HEADERS = """\
               - name: X-Content-Type-Options
                 value: nosniff
 """
-DEFAULTS_REF = """\
+REF = """\
         - type: ExtensionRef
           extensionRef:
             group: gateway.nginx.org
             kind: SnippetsFilter
-            name: security-header-defaults
+            name: {name}
 """
+DEFAULTS_REF = REF.format(name="security-header-defaults")
+ADDIN_REF = REF.format(name="security-header-office-addin")
 
 
 @pytest.fixture(scope="module")
@@ -39,42 +41,46 @@ def route(name: str, backend: str, namespace: str | None = None, filters: str = 
     )
 
 
-def defaults_doc(gateway: ModuleType, namespace: str | None) -> str:
-    text: str = gateway.DEFAULTS_DOC.format(namespace=f"  namespace: {namespace}\n" if namespace else "")
+def filter_doc(gateway: ModuleType, namespace: str | None, name: str = "security-header-defaults") -> str:
+    text: str = gateway.FILTER_DOCS[name].format(namespace=f"  namespace: {namespace}\n" if namespace else "")
     return f"---\n{text}"
 
 
 def test_adds_headers_reference_and_filter_once(gateway: ModuleType):
     before = route("zac", "zac", "ingress-basic")
     after = route("zac", "zac", "ingress-basic", f"      filters:\n{HEADERS}{DEFAULTS_REF}")
-    expected = after + defaults_doc(gateway, "ingress-basic")
-    notes = ["zac: headers added, defaults added", "SnippetsFilter security-header-defaults: added"]
+    expected = after + filter_doc(gateway, "ingress-basic")
+    notes = ["zac: headers added, security-header-defaults added", "SnippetsFilter security-header-defaults: added"]
     assert gateway.migrate_text(before, snippets_confirmed=True) == (expected, notes)
     assert gateway.migrate_text(expected, snippets_confirmed=True) == (expected, [])
 
 
 def test_completes_a_route_that_has_the_headers(gateway: ModuleType):
     before = route("zac", "zac", filters=f"      filters:\n{HEADERS}")
-    expected = route("zac", "zac", filters=f"      filters:\n{HEADERS}{DEFAULTS_REF}") + defaults_doc(gateway, None)
-    notes = ["zac: defaults added", "SnippetsFilter security-header-defaults: added"]
+    expected = route("zac", "zac", filters=f"      filters:\n{HEADERS}{DEFAULTS_REF}") + filter_doc(gateway, None)
+    notes = ["zac: security-header-defaults added", "SnippetsFilter security-header-defaults: added"]
     assert gateway.migrate_text(before, snippets_confirmed=True) == (expected, notes)
 
 
-def test_office_addin_gets_headers_without_defaults(gateway: ModuleType):
-    before = route("hr-office-addin", "zgw-office-addin-frontend")
-    expected = route("hr-office-addin", "zgw-office-addin-frontend", filters=f"      filters:\n{HEADERS}")
-    skipped = f"hr-office-addin: {gateway.DEFAULTS_SKIPPED}"
-    assert gateway.migrate_text(before, snippets_confirmed=True) == (
-        expected,
-        [skipped, "hr-office-addin: headers added"],
-    )
-    # Every run names the route, so --check shows it too.
-    assert gateway.migrate_text(expected, snippets_confirmed=True) == (expected, [skipped])
+def test_office_addin_gets_its_own_filter(gateway: ModuleType):
+    text = f"{route('zac', 'zac')}---\n{route('office-addin', 'zgw-office-addin-frontend')}"
+    zac = route("zac", "zac", filters=f"      filters:\n{HEADERS}{DEFAULTS_REF}")
+    addin = route("office-addin", "zgw-office-addin-frontend", filters=f"      filters:\n{HEADERS}{ADDIN_REF}")
+    filters = filter_doc(gateway, None) + filter_doc(gateway, None, "security-header-office-addin")
+    expected = f"{zac}---\n{addin}{filters}"
+    notes = [
+        "zac: headers added, security-header-defaults added",
+        "office-addin: headers added, security-header-office-addin added",
+        "SnippetsFilter security-header-defaults: added",
+        "SnippetsFilter security-header-office-addin: added",
+    ]
+    assert gateway.migrate_text(text, snippets_confirmed=True) == (expected, notes)
+    assert gateway.migrate_text(expected) == (expected, [])
 
 
 def test_keeps_an_own_filter_and_warns_when_it_differs(gateway: ModuleType):
     migrated = route("zac", "zac", filters=f"      filters:\n{HEADERS}{DEFAULTS_REF}")
-    own = defaults_doc(gateway, None).replace("SAMEORIGIN", "DENY")
+    own = filter_doc(gateway, None).replace("SAMEORIGIN", "DENY")
     warning = f"{gateway.WARNING}SnippetsFilter security-header-defaults differs from the script's; kept"
     assert gateway.migrate_text(migrated + own) == (migrated + own, [warning])
 
@@ -102,7 +108,7 @@ def test_an_existing_snippets_filter_is_evidence(gateway: ModuleType):
 
 def test_an_own_filter_with_a_namespace_serves_routes_without_one(gateway: ModuleType):
     migrated = route("zac", "zac", filters=f"      filters:\n{HEADERS}{DEFAULTS_REF}")
-    own = defaults_doc(gateway, "ingress-basic")
+    own = filter_doc(gateway, "ingress-basic")
     assert gateway.migrate_text(migrated + own) == (migrated + own, [])
 
 
@@ -110,11 +116,13 @@ MAP = re.compile(r'map "(?P<expr>[^"]+)" \$(?P<var>\w+) \{\n(?P<body>.*?)\n\s*\}
 ENTRY = re.compile(r'\s*(?P<key>"[^"]*"|default) "(?P<value>[^"]*)";')
 
 
-def defaults(gateway: ModuleType, status: int, content_type: str, **app: str) -> dict[str, str]:
+def defaults(
+    gateway: ModuleType, status: int, content_type: str, name: str = "security-header-defaults", **app: str
+) -> dict[str, str]:
     """The SnippetsFilter's map variables for one response, the way nginx evaluates a map."""
     upstream = {f"upstream_http_{name}": value for name, value in app.items()}
     upstream |= {"status": str(status), "upstream_http_content_type": content_type}
-    http = gateway.DEFAULTS_DOC.format(namespace="").split("context: http\n")[1]
+    http = gateway.FILTER_DOCS[name].format(namespace="").split("context: http\n")[1]
     result: dict[str, str] = {}
     for found in MAP.finditer(http):
         key = re.sub(r"\$(\w+)", partial(variable, upstream), found["expr"])
@@ -138,9 +146,16 @@ def is_match(pattern: str, key: str) -> bool:
     return re.search(pattern[1:], key) is not None if pattern.startswith("~") else pattern == key
 
 
-def test_a_304_gets_no_default(gateway: ModuleType):
+@pytest.mark.parametrize("name", ["security-header-defaults", "security-header-office-addin"])
+def test_a_304_gets_no_default(gateway: ModuleType, name: str):
     # A 304's headers update the cached 200, and apps send their own policy only on the 200.
-    assert set(defaults(gateway, 304, "").values()) == {""}
+    assert set(defaults(gateway, 304, "", name).values()) == {""}
+
+
+def test_office_addin_may_be_framed_by_office(gateway: ModuleType):
+    found = defaults(gateway, 200, "text/html", "security-header-office-addin")
+    assert "https://*.officeapps.live.com" in found["podiumd_addin_csp"]
+    assert found["podiumd_addin_referrer_policy"] == "strict-origin-when-cross-origin"
 
 
 def test_html_gets_defaults_without_csp(gateway: ModuleType):
