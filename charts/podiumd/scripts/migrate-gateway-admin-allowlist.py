@@ -11,12 +11,13 @@ For every HTTPRoute whose backend is a Django app's Service or its nginx
 Open Formulieren, Open Inwoner, Open Klant, Open Notificaties, Open VTB, Open
 Zaak, Referentielijsten), the script adds a rule for PathPrefix /admin: a copy
 of the route's PathPrefix / rule, with an ExtensionRef to the allowlist before
-its other filters. The
-longest matching prefix wins, so only /admin is restricted; the rest of the
-host stays open. A route that already has a PathPrefix /admin rule with the
-reference, or whose / rule already carries it (the whole host behind the
-allowlist), is left alone. A PathPrefix /admin rule without the reference is
-refused: fix it by hand.
+its other filters. Open Inwoner's /mail-editor, /cms-plugins and /prosemirror
+and Open Zaak's /view-config, admin tools outside /admin, get such a rule too.
+The longest matching prefix wins, so only these paths are restricted; the rest
+of the host stays open. A path that already has its rule with the reference,
+or a route whose / rule already carries it (the whole host behind the
+allowlist), is left alone. Such a rule without the reference is refused: fix
+it by hand.
 
 The allowlist itself belongs to the environment: a file without the
 SnippetsFilter is refused, and the script never writes CIDRs.
@@ -66,7 +67,11 @@ DJANGO_APPS = (
     "openzaak",
     "referentielijsten",
 )
-DJANGO_SERVICES = frozenset((*DJANGO_APPS, *(f"{app}-nginx" for app in DJANGO_APPS)))
+# Admin tools outside /admin: Open Inwoner's CMS and mail template editors, Open Zaak's configuration view.
+EXTRA_PATHS = {
+    "openinwoner": ("/mail-editor", "/cms-plugins", "/prosemirror"),
+    "openzaak": ("/view-config",),
+}
 
 
 def _ref(name: str) -> dict:
@@ -87,25 +92,30 @@ def _prefix(rule) -> str | None:
     return path.get("value") if path.get("type") == "PathPrefix" else None
 
 
-def _django(route) -> bool:
-    return any(isinstance(ref, dict) and ref.get("name") in DJANGO_SERVICES
-               for rule in (route.get("spec") or {}).get("rules") or [] if isinstance(rule, dict)
-               for ref in rule.get("backendRefs") or [])
+def _app(route) -> str | None:
+    """The Django app a route serves, from its backend: <app> or <app>-nginx."""
+    for rule in (route.get("spec") or {}).get("rules") or []:
+        for ref in (rule.get("backendRefs") or []) if isinstance(rule, dict) else []:
+            name = str(ref.get("name", "")) if isinstance(ref, dict) else ""
+            if name.removesuffix("-nginx") in DJANGO_APPS:
+                return name.removesuffix("-nginx")
+    return None
 
 
-def _admin_rule_lines(lines: list[str], rule: CommentedMap, start: int, allowlist: str) -> list[str]:
-    """The / rule's own lines, with the path /admin and the reference first among its filters."""
+def _guarded_rule_lines(lines: list[str], rule: CommentedMap, start: int, path_value: str,
+                        allowlist: str) -> list[str]:
+    """The / rule's own lines, with the path path_value and the reference first among its filters."""
     end = last_line(rule, start)
     out = lines[start:end + 1]
     path = rule["matches"][0]["path"]
     value_line, value_col = path.lc.value("value")
     old = out[value_line - start]
     if old[value_col:].split("#")[0].strip().strip("\"'") != "/":
-        raise MigrationError("the / path is not a plain scalar on its own line; add the /admin rule by hand")
-    out[value_line - start] = old[:value_col] + ADMIN_PATH
+        raise MigrationError(f"the / path is not a plain scalar on its own line; add the {path_value} rule by hand")
+    out[value_line - start] = old[:value_col] + path_value
     filters = rule.get("filters")
     if not filters or filters.fa.flow_style():
-        raise MigrationError("the / rule has no block list of filters; add the /admin rule by hand")
+        raise MigrationError(f"the / rule has no block list of filters; add the {path_value} rule by hand")
     dash_col = lines[filters.lc.item(0)[0]].index("-")
     ref = [" " * dash_col + "- type: ExtensionRef", " " * (dash_col + 2) + "extensionRef:",
            *(" " * (dash_col + 4) + f"{k}: {v}" for k, v in _ref(allowlist)["extensionRef"].items())]
@@ -122,34 +132,39 @@ def migrate_text(text: str, allowlist: str = DEFAULT_ALLOWLIST) -> tuple[str, li
     ins = Inserts()
     notes: list[str] = []
     for doc, want_doc in zip(docs, want):
-        if not isinstance(doc, CommentedMap) or doc.get("kind") != "HTTPRoute" or not _django(doc):
+        app = _app(doc) if isinstance(doc, CommentedMap) and doc.get("kind") == "HTTPRoute" else None
+        if app is None:
             continue
         name = (doc.get("metadata") or {}).get("name", "?")
         rules = doc["spec"]["rules"]
-        admin = [r for r in rules if _prefix(r) == ADMIN_PATH]
         root = [i for i, r in enumerate(rules) if _prefix(r) == "/"]
-        if any(not _has_ref(r, allowlist) for r in admin):
-            raise MigrationError(f"HTTPRoute {name} has a {ADMIN_PATH} rule without {allowlist}; fix it by hand")
-        if admin or (root and _has_ref(rules[root[0]], allowlist)):
+        if root and _has_ref(rules[root[0]], allowlist):
             continue
-        if len(root) != 1:
-            raise MigrationError(f"HTTPRoute {name} has no single PathPrefix / rule; add the {ADMIN_PATH} rule by hand")
-        if not any(isinstance(d, dict) and d.get("kind") == "SnippetsFilter"
-                   and (d.get("metadata") or {}).get("name") == allowlist for d in docs):
-            raise MigrationError(f"no SnippetsFilter {allowlist} in the file: the environment's allowlist comes first "
-                                 f"(or name it with --allowlist)")
-        index = root[0]
-        start, _ = rules.lc.item(index)
-        try:
-            new = _admin_rule_lines(lines, rules[index], start, allowlist)
-        except MigrationError as e:
-            raise MigrationError(f"HTTPRoute {name}: {e}") from None
-        ins.after(last_line(rules, doc["spec"].lc.key("rules")[0]), new)
-        added = copy.deepcopy(want_doc["spec"]["rules"][index])
-        added["matches"][0]["path"]["value"] = ADMIN_PATH
-        added["filters"].insert(0, _ref(allowlist))
-        want_doc["spec"]["rules"].append(added)
-        notes.append(f"{name}: {ADMIN_PATH} rule added")
+        for path_value in (ADMIN_PATH, *EXTRA_PATHS.get(app, ())):
+            guarded = [r for r in rules if _prefix(r) == path_value]
+            if any(not _has_ref(r, allowlist) for r in guarded):
+                raise MigrationError(f"HTTPRoute {name} has a {path_value} rule without {allowlist}; fix it by hand")
+            if guarded:
+                continue
+            if len(root) != 1:
+                raise MigrationError(f"HTTPRoute {name} has no single PathPrefix / rule; add the {path_value} rule "
+                                     f"by hand")
+            if not any(isinstance(d, dict) and d.get("kind") == "SnippetsFilter"
+                       and (d.get("metadata") or {}).get("name") == allowlist for d in docs):
+                raise MigrationError(f"no SnippetsFilter {allowlist} in the file: the environment's allowlist comes "
+                                     f"first (or name it with --allowlist)")
+            index = root[0]
+            start, _ = rules.lc.item(index)
+            try:
+                new = _guarded_rule_lines(lines, rules[index], start, path_value, allowlist)
+            except MigrationError as e:
+                raise MigrationError(f"HTTPRoute {name}: {e}") from None
+            ins.after(last_line(rules, doc["spec"].lc.key("rules")[0]), new)
+            added = copy.deepcopy(want_doc["spec"]["rules"][index])
+            added["matches"][0]["path"]["value"] = path_value
+            added["filters"].insert(0, _ref(allowlist))
+            want_doc["spec"]["rules"].append(added)
+            notes.append(f"{name}: {path_value} rule added")
     if not ins.ops:
         return text, notes
     out = "\n".join(ins.apply(lines))
