@@ -34,8 +34,13 @@ The SnippetsFilter adds Referrer-Policy, Permissions-Policy, X-Frame-Options
 and, on files only (not HTML pages), a Content-Security-Policy, each only where
 the app sent none, so an app's own policy always wins. X-Frame-Options is added
 only when the app sent neither X-Frame-Options nor any CSP. It also hides
-X-XSS-Protection, which browsers no longer use. NGF needs snippets enabled
-(--snippets, Helm value nginxGateway.snippets.enable).
+X-XSS-Protection, which browsers no longer use.
+
+NGF must run with snippets on (--snippets, Helm value
+nginxGateway.snippets.enable): without it every rule with the reference answers
+an error. The script adds the reference only when the file already has a
+SnippetsFilter or SnippetsPolicy, which works only with snippets on, or with
+--snippets-confirmed. Otherwise it changes nothing and reports an error.
 
 Per rule:
   - no ResponseHeaderModifier yet: the filter above is added after the rule's
@@ -70,6 +75,7 @@ Usage:
   python3 migrate-gateway-security-headers.py --dry-run --gemeenten-dir <repo>/applications/gemeenten
   python3 migrate-gateway-security-headers.py --gemeenten-dir <repo>/applications/gemeenten
   python3 migrate-gateway-security-headers.py --check --gemeenten-dir <repo>/applications/gemeenten
+  python3 migrate-gateway-security-headers.py --snippets-confirmed path/to/ssl-gateway.yml
   python3 migrate-gateway-security-headers.py path/to/ssl-gateway.yml ...
 """
 
@@ -193,6 +199,10 @@ def _office_addin(route: CommentedMap) -> bool:
     return any(str(ref.get("name", "")).startswith(OFFICE_ADDIN_PREFIX)
                for rule in rules if isinstance(rule, dict)
                for ref in rule.get("backendRefs") or [] if isinstance(ref, dict))
+
+
+def _uses_snippets(docs: list) -> bool:
+    return any(isinstance(d, dict) and d.get("kind") in {"SnippetsFilter", "SnippetsPolicy"} for d in docs)
 
 
 def _defaults_doc(namespace: str | None) -> str:
@@ -336,7 +346,8 @@ def _add_defaults_doc(docs: list, want: list, namespaces: set, notes: list[str])
     return text
 
 
-def migrate_text(text: str, hsts_max_age: int = DEFAULT_HSTS_MAX_AGE) -> tuple[str, list[str]]:
+def migrate_text(text: str, hsts_max_age: int = DEFAULT_HSTS_MAX_AGE,
+                 snippets_confirmed: bool = False) -> tuple[str, list[str]]:
     """Return (new_text, notes). Raises MigrationError."""
     docs = load_rt_all(text)
     want = load_safe_all(text)
@@ -344,6 +355,7 @@ def migrate_text(text: str, hsts_max_age: int = DEFAULT_HSTS_MAX_AGE) -> tuple[s
     ins = Inserts()
     notes: list[str] = []
     namespaces: set = set()
+    refs_added = False
     for doc, want_doc in zip(docs, want):
         if not isinstance(doc, CommentedMap) or doc.get("kind") != "HTTPRoute":
             continue
@@ -367,6 +379,7 @@ def migrate_text(text: str, hsts_max_age: int = DEFAULT_HSTS_MAX_AGE) -> tuple[s
             except MigrationError as e:
                 raise MigrationError(f"HTTPRoute {name} rule {index + 1}: {e}") from None
             notes.extend(f"{WARNING}{name} rule {index + 1} {w}; kept" for w in weak)
+        refs_added |= any("defaults added" in (r or "") for r in results)
         served = any(not (r or "").startswith("skipped") for r in results)
         if served and defaults:
             namespaces.add((doc.get("metadata") or {}).get("namespace"))
@@ -381,6 +394,10 @@ def migrate_text(text: str, hsts_max_age: int = DEFAULT_HSTS_MAX_AGE) -> tuple[s
             notes.append(f"{name}: " + ", ".join(f"rule {i + 1} {r}" for i, r in enumerate(results) if r))
 
     doc_text = _add_defaults_doc(docs, want, namespaces, notes)
+    if (refs_added or doc_text is not None) and not snippets_confirmed and not _uses_snippets(docs):
+        raise MigrationError(f"no SnippetsFilter or SnippetsPolicy in the file shows that NGF runs with snippets on; "
+                             f"without them every route with {DEFAULTS_FILTER} answers an error. Check NGF's "
+                             f"--snippets, then run again with --snippets-confirmed")
     if not ins.ops and doc_text is None:
         return text, notes
     out = "\n".join(ins.apply(text.split("\n")))
@@ -410,10 +427,15 @@ def _add_arguments(parser: argparse.ArgumentParser) -> None:
         default=DEFAULT_HSTS_MAX_AGE,
         help=f"HSTS max-age in seconds (default {DEFAULT_HSTS_MAX_AGE}, one year)",
     )
+    parser.add_argument(
+        "--snippets-confirmed",
+        action="store_true",
+        help="NGF runs with snippets on; needed when the file has no SnippetsFilter or SnippetsPolicy yet",
+    )
 
 
 def _migrate(text: str, args: argparse.Namespace) -> tuple[str, list[str]]:
-    return migrate_text(text, args.hsts_max_age)
+    return migrate_text(text, args.hsts_max_age, args.snippets_confirmed)
 
 
 def _warned(_counts: dict[str, int], notes: list[list[str]]) -> str:

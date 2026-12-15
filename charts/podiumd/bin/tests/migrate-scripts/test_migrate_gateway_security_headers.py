@@ -46,24 +46,27 @@ def test_adds_headers_reference_and_filter_once(gateway: ModuleType):
     after = route("zac", "zac", "ingress-basic", f"      filters:\n{HEADERS}{DEFAULTS_REF}")
     expected = after + defaults_doc(gateway, "ingress-basic")
     notes = ["zac: headers added, defaults added", "SnippetsFilter security-header-defaults: added"]
-    assert gateway.migrate_text(before) == (expected, notes)
-    assert gateway.migrate_text(expected) == (expected, [])
+    assert gateway.migrate_text(before, snippets_confirmed=True) == (expected, notes)
+    assert gateway.migrate_text(expected, snippets_confirmed=True) == (expected, [])
 
 
 def test_completes_a_route_that_has_the_headers(gateway: ModuleType):
     before = route("zac", "zac", filters=f"      filters:\n{HEADERS}")
     expected = route("zac", "zac", filters=f"      filters:\n{HEADERS}{DEFAULTS_REF}") + defaults_doc(gateway, None)
     notes = ["zac: defaults added", "SnippetsFilter security-header-defaults: added"]
-    assert gateway.migrate_text(before) == (expected, notes)
+    assert gateway.migrate_text(before, snippets_confirmed=True) == (expected, notes)
 
 
 def test_office_addin_gets_headers_without_defaults(gateway: ModuleType):
     before = route("hr-office-addin", "zgw-office-addin-frontend")
     expected = route("hr-office-addin", "zgw-office-addin-frontend", filters=f"      filters:\n{HEADERS}")
     skipped = f"hr-office-addin: {gateway.DEFAULTS_SKIPPED}"
-    assert gateway.migrate_text(before) == (expected, [skipped, "hr-office-addin: headers added"])
+    assert gateway.migrate_text(before, snippets_confirmed=True) == (
+        expected,
+        [skipped, "hr-office-addin: headers added"],
+    )
     # Every run names the route, so --check shows it too.
-    assert gateway.migrate_text(expected) == (expected, [skipped])
+    assert gateway.migrate_text(expected, snippets_confirmed=True) == (expected, [skipped])
 
 
 def test_keeps_an_own_filter_and_warns_when_it_differs(gateway: ModuleType):
@@ -76,4 +79,19 @@ def test_keeps_an_own_filter_and_warns_when_it_differs(gateway: ModuleType):
 def test_refuses_routes_in_more_than_one_namespace(gateway: ModuleType):
     text = f"{route('zac', 'zac', 'a')}---\n{route('kiss', 'kiss', 'b')}"
     with pytest.raises(gateway.MigrationError, match="more than one namespace"):
-        gateway.migrate_text(text)
+        gateway.migrate_text(text, snippets_confirmed=True)
+
+
+def test_refuses_without_snippets_evidence(gateway: ModuleType):
+    with pytest.raises(gateway.MigrationError, match="--snippets-confirmed"):
+        gateway.migrate_text(route("zac", "zac"))
+
+
+def test_an_existing_snippets_filter_is_evidence(gateway: ModuleType):
+    allowlist = (
+        "---\napiVersion: gateway.nginx.org/v1alpha1\nkind: SnippetsFilter\nmetadata:\n  name: admin-allowlist\n"
+    )
+    before = route("zac", "zac") + allowlist
+    migrated, _notes = gateway.migrate_text(before)
+    assert migrated == gateway.migrate_text(before, snippets_confirmed=True)[0]
+    assert gateway.migrate_text(migrated) == (migrated, [])
