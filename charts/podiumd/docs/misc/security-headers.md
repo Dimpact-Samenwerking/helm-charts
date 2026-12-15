@@ -50,7 +50,13 @@ task pane, so a `SAMEORIGIN` default would break it inside Word.
 [`migrate-gateway-security-headers.py`](../../scripts/migrate-gateway-security-headers.py)
 adds the references and the `SnippetsFilter`, in the routes' namespace (NGF
 resolves an `ExtensionRef` there). NGF must run with snippets on:
-`nginxGateway.snippets.enable: true` in its Helm values. See the
+`nginxGateway.snippets.enable: true` in its Helm values, `--snippets` in the
+`nginx-gateway` container's args. Without it, NGF cannot resolve the
+reference, and the Gateway API answers every rule that carries it with an
+error (a 500). Apply the `SnippetsFilter` first and check that its status has
+the condition `Accepted` before the routes. Where the gateway file has no
+`SnippetsFilter` or `SnippetsPolicy` yet, the script changes nothing until it
+runs with `--snippets-confirmed`. See the
 [4.11.0 upgrade guide](../_UPGRADE_PATHS/4.10.3-to-4.11.0-upgrade.md#b1-hand-edits).
 
 ## What the apps send themselves
