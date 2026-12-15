@@ -411,8 +411,9 @@ def migrate_text(text: str, hsts_max_age: int = DEFAULT_HSTS_MAX_AGE,
     doc_text = _add_defaults_doc(docs, want, namespaces, notes)
     if (refs_added or doc_text is not None) and not snippets_confirmed and not _uses_snippets(docs):
         raise MigrationError(f"no SnippetsFilter or SnippetsPolicy in the file shows that NGF runs with snippets on; "
-                             f"without them every route with {DEFAULTS_FILTER} answers an error. Check NGF's "
-                             f"--snippets, then run again with --snippets-confirmed")
+                             f"without them every route with {DEFAULTS_FILTER} answers an error. Ask SSC to run the "
+                             f"Haven pipeline with enableSnippetsFilter on, check --snippets in NGF's args, then "
+                             f"run again with --snippets-confirmed")
     if not ins.ops and doc_text is None:
         return text, notes
     out = "\n".join(ins.apply(text.split("\n")))
