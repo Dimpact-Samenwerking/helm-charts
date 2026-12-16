@@ -748,12 +748,8 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
-                "value": 0
-              },
-              {
                 "color": "red",
-                "value": 80
+                "value": 0
               }
             ]
           },
@@ -814,12 +810,8 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
-                "value": 0
-              },
-              {
                 "color": "red",
-                "value": 80
+                "value": 0
               }
             ]
           }
@@ -868,6 +860,70 @@
         "type": "loki",
         "uid": "loki"
       },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 3,
+        "w": 3,
+        "x": 6,
+        "y": 8
+      },
+      "id": 136,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "percentChangeColorMode": "standard",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showPercentChange": false,
+        "textMode": "auto",
+        "wideLayout": true
+      },
+      "pluginVersion": "12.3.0-17814087142",
+      "targets": [
+        {
+          "direction": "backward",
+          "editorMode": "code",
+          "expr": "count(\n  sum by (submission_uuid) (\n    count_over_time(\n      {app=\"openformulieren-worker\"}\n      |~ \"skipped_registration|completed\"\n      | json event, action, reason, submission_uuid\n      | __error__=\"\"\n      | submission_uuid!=\"\"\n      | (event=\"completed\" and action=\"registrations.pre_registration\")\n        or\n        (event=\"skipped_registration\" and action=\"registrations.main_registration\"\n        and reason=~\"payment_not_received|cosign_required\")\n      [$__range]\n    )\n  )\n  unless on (submission_uuid)\n  sum by (submission_uuid) (\n    count_over_time(\n      {app=\"openformulieren-worker\"}\n      |~ \"registration_start|registration_success|registration_failure|registration_completed|pre_registration_failure\"\n      | json event, action, submission_uuid\n      | __error__=\"\"\n      | submission_uuid!=\"\"\n      | (action=\"registrations.main_registration\"\n        and event=~\"registration_start|registration_success|registration_failure|registration_completed\")\n        or\n        (action=\"registrations.pre_registration\" and event=\"pre_registration_failure\")\n      [$__range]\n    )\n  )\n) or vector(0)",
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "title": "OF Submissions pending",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
       "description": "with retries",
       "fieldConfig": {
         "defaults": {
@@ -890,8 +946,8 @@
       "gridPos": {
         "h": 3,
         "w": 3,
-        "x": 6,
-        "y": 8
+        "x": 0,
+        "y": 11
       },
       "id": 135,
       "options": {
@@ -930,7 +986,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 11
+        "y": 14
       },
       "id": 102,
       "panels": [],
@@ -1030,7 +1086,7 @@
         "h": 9,
         "w": 10,
         "x": 0,
-        "y": 12
+        "y": 15
       },
       "id": 99,
       "options": {
@@ -1134,7 +1190,7 @@
         "h": 9,
         "w": 14,
         "x": 10,
-        "y": 12
+        "y": 15
       },
       "id": 122,
       "options": {
@@ -1257,7 +1313,7 @@
         "h": 8,
         "w": 24,
         "x": 0,
-        "y": 21
+        "y": 24
       },
       "id": 104,
       "options": {
@@ -1306,12 +1362,12 @@
       "type": "barchart"
     },
     {
-      "collapsed": true,
+      "collapsed": false,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 29
+        "y": 32
       },
       "id": 69,
       "panels": [],
@@ -1369,10 +1425,10 @@
         ]
       },
       "gridPos": {
-        "h": 5,
+        "h": 9,
         "w": 24,
         "x": 0,
-        "y": 30
+        "y": 33
       },
       "id": 61,
       "options": {
@@ -1518,7 +1574,7 @@
         "h": 6,
         "w": 24,
         "x": 0,
-        "y": 35
+        "y": 42
       },
       "id": 89,
       "options": {
@@ -1692,10 +1748,10 @@
         "overrides": []
       },
       "gridPos": {
-        "h": 9,
+        "h": 7,
         "w": 24,
         "x": 0,
-        "y": 41
+        "y": 48
       },
       "id": 133,
       "options": {
@@ -1818,12 +1874,89 @@
       "type": "table"
     },
     {
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "footer": {
+              "reducers": []
+            },
+            "inspect": false
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 24,
+        "x": 0,
+        "y": 55
+      },
+      "id": 137,
+      "options": {
+        "cellHeight": "sm",
+        "showHeader": true
+      },
+      "pluginVersion": "12.3.0-17814087142",
+      "targets": [
+        {
+          "direction": "backward",
+          "editorMode": "code",
+          "expr": "sum by (submission_uuid, public_reference) (\n  count_over_time(\n    {app=\"openformulieren-worker\"}\n    |~ \"skipped_registration|completed\"\n    | json event, action, reason, submission_uuid, public_reference\n    | __error__=\"\"\n    | submission_uuid!=\"\"\n    | (event=\"completed\" and action=\"registrations.pre_registration\")\n      or\n      (event=\"skipped_registration\" and action=\"registrations.main_registration\"\n      and reason=~\"payment_not_received|cosign_required\")\n    [$__range]\n  )\n)\nunless on (submission_uuid)\nsum by (submission_uuid) (\n  count_over_time(\n    {app=\"openformulieren-worker\"}\n    |~ \"registration_start|registration_success|registration_failure|registration_completed|pre_registration_failure\"\n    | json event, action, submission_uuid\n    | __error__=\"\"\n    | submission_uuid!=\"\"\n    | (action=\"registrations.main_registration\"\n      and event=~\"registration_start|registration_success|registration_failure|registration_completed\")\n      or\n      (action=\"registrations.pre_registration\" and event=\"pre_registration_failure\")\n    [$__range]\n  )\n)",
+          "queryType": "instant",
+          "refId": "A"
+        }
+      ],
+      "title": "Pending submissions",
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Value #A": true
+            },
+            "includeByName": {},
+            "indexByName": {},
+            "renameByName": {
+              "public_reference": "Public reference",
+              "submission_uuid": "Submission UUID"
+            }
+          }
+        }
+      ],
+      "type": "table"
+    },
+    {
       "collapsed": true,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 50
+        "y": 60
       },
       "id": 81,
       "panels": [
@@ -1868,7 +2001,7 @@
             "h": 6,
             "w": 24,
             "x": 0,
-            "y": 114
+            "y": 123
           },
           "id": 85,
           "options": {
@@ -2020,7 +2153,7 @@
             "h": 9,
             "w": 24,
             "x": 0,
-            "y": 120
+            "y": 129
           },
           "id": 90,
           "options": {
@@ -2171,7 +2304,7 @@
             "h": 8,
             "w": 24,
             "x": 0,
-            "y": 129
+            "y": 138
           },
           "id": 127,
           "options": {
@@ -2282,12 +2415,12 @@
       "type": "row"
     },
     {
-      "collapsed": true,
+      "collapsed": false,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 51
+        "y": 61
       },
       "id": 82,
       "panels": [],
@@ -2335,7 +2468,7 @@
         "h": 5,
         "w": 24,
         "x": 0,
-        "y": 52
+        "y": 62
       },
       "id": 98,
       "options": {
@@ -2443,7 +2576,7 @@
         "h": 4,
         "w": 24,
         "x": 0,
-        "y": 57
+        "y": 67
       },
       "id": 97,
       "options": {
@@ -2540,12 +2673,12 @@
       "type": "table"
     },
     {
-      "collapsed": false,
+      "collapsed": true,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 52
+        "y": 71
       },
       "id": 94,
       "panels": [
@@ -2591,7 +2724,7 @@
             "h": 7,
             "w": 24,
             "x": 0,
-            "y": 53
+            "y": 62
           },
           "id": 75,
           "options": {
@@ -2690,7 +2823,7 @@
             "h": 5,
             "w": 24,
             "x": 0,
-            "y": 60
+            "y": 69
           },
           "id": 91,
           "options": {
@@ -2783,12 +2916,12 @@
       "type": "row"
     },
     {
-      "collapsed": false,
+      "collapsed": true,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 53
+        "y": 72
       },
       "id": 130,
       "panels": [
@@ -2833,7 +2966,7 @@
             "h": 7,
             "w": 24,
             "x": 0,
-            "y": 54
+            "y": 63
           },
           "id": 131,
           "options": {
@@ -2929,7 +3062,7 @@
             "h": 7,
             "w": 24,
             "x": 0,
-            "y": 61
+            "y": 70
           },
           "id": 132,
           "options": {
