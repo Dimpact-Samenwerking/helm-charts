@@ -310,4 +310,5 @@ spec:
           configMap:
             name: zac-resultaattype-backup
         - name: work
-          emptyDir: {}
+          emptyDir:
+            sizeLimit: 64Mi
