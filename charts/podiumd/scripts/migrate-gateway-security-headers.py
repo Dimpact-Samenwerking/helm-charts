@@ -31,8 +31,9 @@ routes' namespace:
       name: security-header-defaults
 
 The SnippetsFilter adds Referrer-Policy, Permissions-Policy, X-Frame-Options
-and, on files only (not HTML pages), a Content-Security-Policy, each only where
-the app sent none, so an app's own policy always wins. X-Frame-Options is added
+and, on files only (a 200 or 206 that is not an HTML page or a script), a
+Content-Security-Policy, each only where the app sent none, so an app's own
+policy always wins. A 304 gets none of them. X-Frame-Options is added
 only when the app sent neither X-Frame-Options nor any CSP. It also hides
 X-XSS-Protection, which browsers no longer use.
 
@@ -107,7 +108,8 @@ DEFAULTS_REF = {
 }
 OFFICE_ADDIN_PREFIX = "zgw-office-addin"
 DEFAULTS_SKIPPED = f"no {DEFAULTS_FILTER} (Office on the web frames the Office add-in)"
-# nginx adds no header whose value is empty, so each map yields "" where the app sent its own.
+# nginx adds no header whose value is empty, so each map yields "" where the app sent its own. A 304 gets
+# none: apps (Django among them) leave their policy headers off a 304, whose headers update the cached 200.
 DEFAULTS_DOC = """\
 apiVersion: gateway.nginx.org/v1alpha1
 kind: SnippetsFilter
@@ -117,23 +119,26 @@ metadata:
   snippets:
     - context: http
       value: |
-        map $upstream_http_referrer_policy $podiumd_referrer_policy {{
-          "" "strict-origin-when-cross-origin";
+        map "$status|$upstream_http_referrer_policy" $podiumd_referrer_policy {{
+          "~^304\\|" "";
+          "~\\|$" "strict-origin-when-cross-origin";
           default "";
         }}
-        map $upstream_http_permissions_policy $podiumd_permissions_policy {{
-          "" "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()";
+        map "$status|$upstream_http_permissions_policy" $podiumd_permissions_policy {{
+          "~^304\\|" "";
+          "~\\|$" "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()";
           default "";
         }}
         # An app with its own CSP decided about framing (Keycloak frames its own pages cross-origin).
-        map "$upstream_http_x_frame_options|$upstream_http_content_security_policy" $podiumd_frame_options {{
-          "|" "SAMEORIGIN";
+        map "$status|$upstream_http_x_frame_options|$upstream_http_content_security_policy" $podiumd_frame_options {{
+          "~^304\\|" "";
+          "~\\|\\|$" "SAMEORIGIN";
           default "";
         }}
-        # Files only: an HTML page's policy is the app's.
-        map "$upstream_http_content_security_policy|$upstream_http_content_type" $podiumd_file_csp {{
-          "~^\\|text/html" "";
-          "~^\\|" "default-src 'none'; frame-ancestors 'none'";
+        # Files only: an HTML page's policy is the app's, and a script's CSP would bind the worker it starts.
+        map "$status|$upstream_http_content_security_policy|$upstream_http_content_type" $podiumd_file_csp {{
+          "~*^20[06]\\|\\|(text/html|(text|application)/(x-)?(java|ecma)script)" "";
+          "~^20[06]\\|\\|" "default-src 'none'; frame-ancestors 'none'";
           default "";
         }}
     - context: http.server.location
@@ -337,7 +342,7 @@ def _add_defaults_doc(docs: list, want: list, namespaces: set, notes: list[str])
     for doc, want_doc in zip(docs, want):
         if (isinstance(doc, CommentedMap) and doc.get("kind") == "SnippetsFilter"
                 and (doc.get("metadata") or {}).get("name") == DEFAULTS_FILTER
-                and (doc.get("metadata") or {}).get("namespace") == namespace):
+                and (namespace is None or (doc.get("metadata") or {}).get("namespace") == namespace)):
             if want_doc.get("spec") != ours["spec"]:
                 notes.append(f"{WARNING}SnippetsFilter {DEFAULTS_FILTER} differs from the script's; kept")
             return None
