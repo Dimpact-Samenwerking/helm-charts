@@ -54,8 +54,8 @@
 
 - name: keycloak/keycloak-operator
   url: quay.io/keycloak/keycloak-operator
-  version: "26.8.2"
-  digest: "sha256:7ba23aab4239e2f272e32cae7068f83c755e949339e7fd4fdada3a701f4379c1"
+  version: "26.8.3"
+  digest: "sha256:911d7a9f5616f9a5556fe61eb43e99f7de67159eafae849830827b73882f7906"
 
 - name: library/python
   url: docker.io/library/python
