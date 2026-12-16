@@ -1035,7 +1035,7 @@ PodiumD Helm chart
 | openinwoner.eck-operator.enabled | bool | `false` |  |
 | openinwoner.extraEnvVars | list | `[{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"}]` | UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it, see openzaak.extraEnvVars. |
 | openinwoner.fullnameOverride | string | `"openinwoner"` |  |
-| openinwoner.image.tag | string | `"2.5.1@sha256:588a0535be79165564ff1fe5f36f4912bc0ce62840afbd7d1caeca1e138e2183"` |  |
+| openinwoner.image.tag | string | `"2.5.2@sha256:e4e79a260a628517bd7f3654eed76e7fe76d59715a79aebfee0ad65863f34bef"` |  |
 | openinwoner.kvk.apiKey | string | `""` | KvK API key. Empty when a proxy adds the key; when set, the chart stores it in the Secret `openinwoner-kvk`. With apiRoot set, the Job writes this value, also when empty. |
 | openinwoner.kvk.apiRoot | string | `""` | KvK API root without version or endpoint, e.g. `http://api-proxy.podiumd.svc.cluster.local/api/` (a dotted host name or localhost: Django's URLField rejects `http://api-proxy/api/`). Empty: the chart leaves KvKConfig alone (configure it in the admin). |
 | openinwoner.kvk.existingSecret | string | `""` | Existing Secret with the API key, instead of apiKey. Rename the Secret or the key to re-run the Job after rotating it. |
@@ -1052,6 +1052,20 @@ PodiumD Helm chart
 | openinwoner.nginx.config.basicAuth.enabled | bool | `false` |  |
 | openinwoner.nginx.config.basicAuth.users | string | `""` |  |
 | openinwoner.nginx.config.clientMaxBodySize | string | `"100M"` |  |
+| openinwoner.nginx.config.securityHeaders.mediaContentSecurityPolicy | string | `"default-src 'none'; img-src 'self' data:; media-src 'self'; frame-ancestors 'none'; sandbox"` |  |
+| openinwoner.nginx.config.securityHeaders.mediaDownloadExtensions[0] | string | `"html"` |  |
+| openinwoner.nginx.config.securityHeaders.mediaDownloadExtensions[1] | string | `"htm"` |  |
+| openinwoner.nginx.config.securityHeaders.mediaDownloadExtensions[2] | string | `"xhtml"` |  |
+| openinwoner.nginx.config.securityHeaders.mediaDownloadExtensions[3] | string | `"xml"` |  |
+| openinwoner.nginx.config.securityHeaders.mediaDownloadExtensions[4] | string | `"svg"` |  |
+| openinwoner.nginx.config.securityHeaders.mediaEnabled | bool | `true` |  |
+| openinwoner.nginx.config.securityHeaders.permissionsPolicy | string | `"accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()"` |  |
+| openinwoner.nginx.config.securityHeaders.referrerPolicy | string | `"same-origin"` |  |
+| openinwoner.nginx.config.securityHeaders.staticContentSecurityPolicy | string | `"default-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none';"` |  |
+| openinwoner.nginx.config.securityHeaders.staticEnabled | bool | `true` |  |
+| openinwoner.nginx.config.securityHeaders.strictTransportSecurity | string | `"max-age=31536000"` |  |
+| openinwoner.nginx.config.securityHeaders.xContentTypeOptions | string | `"nosniff"` |  |
+| openinwoner.nginx.config.securityHeaders.xFrameOptions | string | `"DENY"` |  |
 | openinwoner.nginx.image.pullPolicy | string | `"IfNotPresent"` |  |
 | openinwoner.nginx.image.repository | string | `"nginx/nginx-unprivileged"` |  |
 | openinwoner.nginx.image.tag | string | `"1.31.10@sha256:f30fa1c708f5fda1e0b0c273494ba5d9112deb63b9986c100eb2eb5f9a44cfdc"` |  |

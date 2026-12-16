@@ -1,0 +1,17 @@
+# Baseline: podiumd 4.10.3. Re-verify before release.
+#
+# Images new or changed in podiumd 4.10.4 vs 4.10.3.
+#
+# Changes:
+#   1. openinwoner 2.5.1 -> 2.5.2 (chart 2.7.0 -> 2.8.2).
+#
+# See docs/_UPGRADE_PATHS/4.10.3-to-4.10.4-upgrade.md for the operator upgrade notes.
+#
+# Digests are the OCI image index (multi-arch manifest) digest as returned in
+# the Docker-Content-Digest response header from the source registry.
+
+# openinwoner 2.5.1 -> 2.5.2
+- name: maykinmedia/open-inwoner
+  url: docker.io/maykinmedia/open-inwoner
+  version: "2.5.2"
+  digest: "sha256:e4e79a260a628517bd7f3654eed76e7fe76d59715a79aebfee0ad65863f34bef"
