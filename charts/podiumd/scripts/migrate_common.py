@@ -15,6 +15,7 @@ import argparse
 import copy
 import difflib
 import glob
+import io
 import os
 import re
 import sys
@@ -58,6 +59,25 @@ def load_rt_all(text: str) -> list:
 
 def load_safe_all(text: str) -> list:
     return list(YAML(typ="safe", pure=True).load_all(text))
+
+
+def dump_block(node, indent: int, seq_offset: int) -> str:
+    """node as block YAML, every line indented by `indent`; lists indent "- " by seq_offset under their key."""
+    y = rt_yaml(width=4096)
+    y.indent(mapping=2, sequence=seq_offset + 2, offset=seq_offset)
+    buf = io.StringIO()
+    y.dump(node, buf)
+    return "".join(" " * indent + ln if ln.strip() else ln for ln in buf.getvalue().splitlines(True))
+
+
+# No backend answers a rule that redirects.
+NO_BACKEND_FILTERS = frozenset({"RequestRedirect"})
+
+
+def serves_backend(rule) -> bool:
+    """Whether an HTTPRoute rule sends requests to a backend: it has backendRefs and does not redirect."""
+    types = {f.get("type") for f in rule.get("filters") or [] if isinstance(f, dict)}
+    return not NO_BACKEND_FILTERS & types and bool(rule.get("backendRefs"))
 
 
 def plain_scalar(value) -> str:

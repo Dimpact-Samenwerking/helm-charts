@@ -67,15 +67,16 @@ from __future__ import annotations
 
 import argparse
 import copy
-import io
 import sys
 
 from migrate_common import MigrationError
+from migrate_common import dump_block
 from migrate_common import line_indent
 from migrate_common import literal_block
 from migrate_common import load_safe
 from migrate_common import rt_yaml
 from migrate_common import run
+from migrate_common import seq_offset
 from ruamel.yaml.comments import CommentedMap
 from ruamel.yaml.comments import CommentedSeq
 
@@ -173,16 +174,7 @@ def migrate_block(block) -> tuple[object, list[str]]:
 
 def _plain(node):
     """Round-trip data as plain Python (for comparing)."""
-    return load_safe(_dump(node, 0, 2))
-
-
-def _dump(node, indent: int, seq_offset: int) -> str:
-    y = rt_yaml()
-    y.indent(mapping=2, sequence=seq_offset + 2, offset=seq_offset)
-    y.width = 4096
-    buf = io.StringIO()
-    y.dump(node, buf)
-    return "".join(" " * indent + ln if ln.strip() else ln for ln in buf.getvalue().splitlines(True))
+    return load_safe(dump_block(node, 0, 2))
 
 
 def _value_end(lines: list[str], start: int, end: int) -> int:
@@ -194,14 +186,6 @@ def _value_end(lines: list[str], start: int, end: int) -> int:
     while j > start + 1 and not lines[j - 1].strip():  # trailing blank lines belong to what follows
         j -= 1
     return j
-
-
-def _seq_offset(block_rt, key_col: int) -> int:
-    """How far this file indents "- " under its key, from the block's items list."""
-    items = block_rt.get("items")
-    if isinstance(items, CommentedSeq) and items:
-        return max(0, items.lc.item(0)[1] - 2 - (key_col + 2))
-    return 2
 
 
 def migrate_text(text: str, _args: argparse.Namespace | None = None) -> tuple[str, list[str]]:
@@ -232,7 +216,8 @@ def migrate_text(text: str, _args: argparse.Namespace | None = None) -> tuple[st
     abs_key = start + key_line
     end = _value_end(lines, abs_key, len(lines))
     migrated, notes = migrate_block(inner_rt[KEY])
-    body = _dump(CommentedMap([(KEY, migrated)]), block_indent + key_col, _seq_offset(inner_rt[KEY], key_col))
+    offset = seq_offset(inner_rt[KEY].get("items"), key_col + 2, 2)
+    body = dump_block(CommentedMap([(KEY, migrated)]), block_indent + key_col, offset)
     new = "".join(lines[:abs_key]) + body + "".join(lines[end:])
 
     expected = copy.deepcopy(doc)
@@ -255,7 +240,8 @@ def _migrate_data_file(text: str, doc: dict) -> tuple[str, list[str]]:
     key_line, key_col = rt.lc.key(KEY)
     end = _value_end(lines, key_line, len(lines))
     migrated, notes = migrate_block(rt[KEY])
-    body = _dump(CommentedMap([(KEY, migrated)]), key_col, _seq_offset(rt[KEY], key_col))
+    offset = seq_offset(rt[KEY].get("items"), key_col + 2, 2)
+    body = dump_block(CommentedMap([(KEY, migrated)]), key_col, offset)
     new = "".join(lines[:key_line]) + body + "".join(lines[end:])
     expected = copy.deepcopy(doc)
     expected[KEY] = _plain(migrate_block(doc[KEY])[0])
