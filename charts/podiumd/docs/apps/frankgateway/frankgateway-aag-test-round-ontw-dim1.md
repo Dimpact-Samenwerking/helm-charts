@@ -39,7 +39,7 @@ Related: [`frankgateway-routes.md`](frankgateway-routes.md#consumer-identities-f
   the CA, not the validity period, not the key usage (B2, B3, B10). The
   inway's fingerprint list is the only gate. For the validity period that is
   not enough, so the inway gets a check of its own (decided on IN-3411,
-  built on IN-3445 for PodiumD 4.10.2).
+  built on IN-3445 for PodiumD 4.11.0).
 - **Not run**, accepted when the round was closed on 2026-11-05 (IN-3410):
   the registration half of B3 (moves to IN-3445), the register and remove
   cycle of B11 with the revoked leaf (the mechanism is the one B15 proves),
@@ -387,7 +387,7 @@ refer to.
 
 | Decision | Input | Outcome |
 |---|---|---|
-| B3: does the inway check `notAfter` of the forwarded certificate? Without it an expired certificate stays valid until its fingerprint is removed from OpenBao | the AAG forwards an expired certificate like any other (B3, 2026-11-04) | yes: the inway gets a validity check of its own (IN-3411, built on IN-3445 for PodiumD 4.10.2); until it is released an expired but registered certificate is admitted |
+| B3: does the inway check `notAfter` of the forwarded certificate? Without it an expired certificate stays valid until its fingerprint is removed from OpenBao | the AAG forwards an expired certificate like any other (B3, 2026-11-04) | yes: the inway gets a validity check of its own (IN-3411, built on IN-3445 for PodiumD 4.11.0); until it is released an expired but registered certificate is admitted |
 | B10: is an EKU check wanted anywhere? | the AAG **forwards** a `serverAuth`-only certificate (B10, 2026-11-04); only the fingerprint list keeps it out | no check; registering such a certificate is the registrar's decision |
 | B18: re-encrypt NGF to inway on dim1? | B18 state, SSC's open point on DS-6618 | open, on DS-6618 |
 

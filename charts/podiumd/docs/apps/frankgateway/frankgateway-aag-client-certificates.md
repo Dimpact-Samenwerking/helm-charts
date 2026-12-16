@@ -50,7 +50,7 @@ The exact format of the headers as the inway receives them is in
 |---|---|---|
 | The caller holds the private key of the certificate | AAG, TLS handshake | a certificate with the wrong key never completes the handshake |
 | Issuing CA and chain | nowhere, by design | any CA is forwarded; the fingerprint list decides |
-| Validity period | nowhere on chart 4.10.x | the AAG forwards an expired certificate; the inway gets its own check with IN-3445 (PodiumD 4.10.2, decided on IN-3411). Until then an expired but registered certificate is admitted |
+| Validity period | nowhere on chart 4.10.x | the AAG forwards an expired certificate; the inway gets its own check with IN-3445 (PodiumD 4.11.0, decided on IN-3411). Until then an expired but registered certificate is admitted |
 | Key usage (EKU) | nowhere | a server-only certificate is forwarded; registering one is the registrar's decision |
 | Revocation | inway, by removal | there is no CRL or OCSP on the path; removing the fingerprint from OpenBao is the revocation |
 | Which consumer this is | inway | fingerprint against `frankgateway/consumers` in OpenBao |
@@ -122,5 +122,5 @@ The path was exercised on ontw-dim1 with a test PKI; the matrix and the
 results are in
 [`frankgateway-aag-test-round-ontw-dim1.md`](frankgateway-aag-test-round-ontw-dim1.md).
 It has not run for a gemeente yet. Still to come: the validity check in the
-inway (IN-3445, PodiumD 4.10.2) and the roll-out to the test and acceptance environments of
+inway (IN-3445, PodiumD 4.11.0) and the roll-out to the test and acceptance environments of
 Enschede (IN-3428).
