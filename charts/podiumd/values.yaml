@@ -3974,7 +3974,7 @@ zac:
   securityContext:
     runAsNonRoot: true
     runAsUser: 1001
-    # null cancels the zac chart's runAsGroup 10001 (1.0.354 and later): the images run with their own group, as tested with ZAC 5.9.1.
+    # null cancels the zac chart's runAsGroup 10001 (1.0.354 and later): the images run with their own group, as tested with ZAC 5.9.1 and 5.13.0.
     runAsGroup: null
   # Every "changeme"/"dummy" credential below is a placeholder: the render fails
   # (templates/validations.yaml) until each one is set per environment.
@@ -4078,7 +4078,7 @@ zac:
     securityContext:
       runAsNonRoot: true
       runAsUser: 100
-      # null cancels the zac chart's runAsGroup 10001 (1.0.354 and later): the images run with their own group, as tested with ZAC 5.9.1.
+      # null cancels the zac chart's runAsGroup 10001 (1.0.354 and later): the images run with their own group, as tested with ZAC 5.9.1 and 5.13.0.
       runAsGroup: null
     enabled: true
     resources:
@@ -4130,7 +4130,7 @@ zac:
     securityContext:
       runAsNonRoot: true
       runAsUser: 1001
-      # null cancels the zac chart's runAsGroup 10001 (1.0.354 and later): the images run with their own group, as tested with ZAC 5.9.1.
+      # null cancels the zac chart's runAsGroup 10001 (1.0.354 and later): the images run with their own group, as tested with ZAC 5.9.1 and 5.13.0.
       runAsGroup: null
     # -- Basic auth user shared by ZAC and its office converter (Gotenberg). Override per environment: the converter Service is reachable from any pod in the cluster.
     username: "dummy"
@@ -4159,7 +4159,7 @@ zac:
     securityContext:
       runAsNonRoot: true
       runAsUser: 1000
-      # null cancels the zac chart's runAsGroup 10001 (1.0.354 and later): the images run with their own group, as tested with ZAC 5.9.1.
+      # null cancels the zac chart's runAsGroup 10001 (1.0.354 and later): the images run with their own group, as tested with ZAC 5.9.1 and 5.13.0.
       runAsGroup: null
     sidecar: true
     # openpolicyagent/opa:1.23.0-static@sha256:5eda3af02ff7b2c5f12bbf893a5bdebfde3adb8d6338e7fcf1f37d90b819e88d
