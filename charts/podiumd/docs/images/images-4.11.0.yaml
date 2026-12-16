@@ -5,24 +5,25 @@
 # Changes:
 #   1. nginx-unprivileged 1.31.10 -> 1.31.11.
 #   2. curl 8.23.0 -> 8.24.0.
-#   3. postgres 16.16-alpine (digest changed).
-#   4. k8s 1.37.2 -> 1.37.4.
-#   5. keycloak.image 26.8.2 -> 26.8.3.
-#   6. keycloak-operator 26.8.2 -> 26.8.3.
-#   7. keycloak-operator - python 3.15.2-slim -> 3.15.3-slim.
-#   8. redis-operator - redis-sentinel v8.10.1 (new).
-#   9. openzaak 1.29.3 -> 1.31.1 (chart 1.14.2 -> 1.16.0).
-#   10. openarchiefbeheer 2.0.0 -> 2.2.0.
-#   11. openklant 2.15.0 -> 2.19.2 (chart 1.11.0 -> 1.14.2).
-#   12. openinwoner 2.5.1 -> 2.5.2.
-#   13. openinwoner - elasticsearch 9.2.0 (digest pinned).
-#   14. zac 5.9.1 -> 5.13.0 (chart 1.0.355 -> 1.0.409).
-#   15. zac - gotenberg 8.38.1 -> 9.10.2.
-#   16. zac - opa 1.21.3-static -> 1.23.0-static.
-#   17. zac - opentelemetry-collector-contrib 0.161.0 -> 0.166.0.
-#   18. zac - solr 9.11.0-slim (digest changed).
-#   19. clamav 1.5.5 (digest changed).
-#   20. omc 2.3.1 -> 2.4.3 (chart 0.17.4 -> 0.18.3).
+#   3. busybox 1.38.0-glibc (digest changed).
+#   4. postgres 16.16-alpine (digest changed).
+#   5. k8s 1.37.2 -> 1.37.4.
+#   6. keycloak.image 26.8.2 -> 26.8.3.
+#   7. keycloak-operator 26.8.2 -> 26.8.3.
+#   8. keycloak-operator - python 3.15.2-slim -> 3.15.3-slim.
+#   9. redis-operator - redis-sentinel v8.10.1 (new).
+#   10. openzaak 1.29.3 -> 1.31.1 (chart 1.14.2 -> 1.16.0).
+#   11. openarchiefbeheer 2.0.0 -> 2.2.0.
+#   12. openklant 2.15.0 -> 2.19.2 (chart 1.11.0 -> 1.14.2).
+#   13. openinwoner 2.5.1 -> 2.5.2.
+#   14. openinwoner - elasticsearch 9.2.0 (digest pinned).
+#   15. zac 5.9.1 -> 5.13.0 (chart 1.0.355 -> 1.0.409).
+#   16. zac - gotenberg 8.38.1 -> 9.10.2.
+#   17. zac - opa 1.21.3-static -> 1.23.0-static.
+#   18. zac - opentelemetry-collector-contrib 0.161.0 -> 0.166.0.
+#   19. zac - solr 9.11.0-slim (digest changed).
+#   20. clamav 1.5.5 (digest changed).
+#   21. omc 2.3.1 -> 2.4.3 (chart 0.17.4 -> 0.18.3).
 #
 # See docs/_UPGRADE_PATHS/4.10.3-to-4.11.0-upgrade.md for the operator upgrade notes.
 #
@@ -39,11 +40,16 @@
   url: docker.io/curlimages/curl
   version: "8.24.0"
   digest: "sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c"
+# busybox 1.38.0-glibc (digest changed)
+- name: library/busybox
+  url: docker.io/library/busybox
+  version: "1.38.0-glibc"
+  digest: "sha256:e4d2621adcb9d3faccbe09f959971a16c1b34e1fdeafa8b62d37f8b139abf67b"
 # postgres 16.16-alpine (digest changed)
 - name: library/postgres
   url: docker.io/library/postgres
   version: "16.16-alpine"
-  digest: "sha256:a0aa83bb6b608d6d3471e79745b6be0fd25f09d1ae6a2ad87bb4b0074816ffbf"
+  digest: "sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585"
 # k8s 1.37.2 -> 1.37.4
 - name: alpine/k8s
   url: docker.io/alpine/k8s
@@ -126,13 +132,13 @@
 - name: library/solr
   url: docker.io/library/solr
   version: "9.11.0-slim"
-  digest: "sha256:763ed9713f5a7d344c213e9e32c423823eb40406528c57a329b37240321914b5"
+  digest: "sha256:ad318c4407aef2f1a860b5886026818ca86ade57f99536bb87c15564a0aa77de"
 
 # clamav 1.5.5 (digest changed)
 - name: clamav/clamav
   url: docker.io/clamav/clamav
   version: "1.5.5"
-  digest: "sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56"
+  digest: "sha256:46eb6eaa5c37f92e472b9347090a5bb09f6d2ed57a0fce36af0843ddea98eddd"
 
 # omc 2.3.1 -> 2.4.3
 - name: worthnl/notifynl-omc
