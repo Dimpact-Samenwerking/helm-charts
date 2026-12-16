@@ -353,8 +353,8 @@ PodiumD Helm chart
 | keycloak-operator.operator.config.keycloakImage.sha | string | `"d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222"` |  |
 | keycloak-operator.operator.config.keycloakImage.tag | string | `"26.8.3"` |  |
 | keycloak-operator.operator.image.repository | string | `"quay.io/keycloak/keycloak-operator"` |  |
-| keycloak-operator.operator.image.sha | string | `"f9b9a2be5db09d988c3706a6685763de1a3ac2b2f61315b21539cb99d0594efb"` |  |
-| keycloak-operator.operator.image.tag | string | `"26.8.2"` |  |
+| keycloak-operator.operator.image.sha | string | `"911d7a9f5616f9a5556fe61eb43e99f7de67159eafae849830827b73882f7906"` |  |
+| keycloak-operator.operator.image.tag | string | `"26.8.3"` |  |
 | keycloak-operator.operator.resources.limits.cpu | string | `"500m"` |  |
 | keycloak-operator.operator.resources.limits.memory | string | `"768Mi"` |  |
 | keycloak-operator.operator.resources.requests.cpu | string | `"100m"` |  |

@@ -7,8 +7,9 @@
 #   2. curl 8.23.0 -> 8.24.0.
 #   3. k8s 1.37.2 -> 1.37.4.
 #   4. keycloak.image 26.8.2 -> 26.8.3.
-#   5. keycloak-operator - python 3.15.2-slim -> 3.15.3-slim.
-#   6. openinwoner 2.5.1 -> 2.5.2 (chart 2.7.0 -> 2.8.2).
+#   5. keycloak-operator 26.8.2 -> 26.8.3.
+#   6. keycloak-operator - python 3.15.2-slim -> 3.15.3-slim.
+#   7. openinwoner 2.5.1 -> 2.5.2 (chart 2.7.0 -> 2.8.2).
 #
 # See docs/_UPGRADE_PATHS/4.10.3-to-4.10.4-upgrade.md for the operator upgrade notes.
 #
@@ -37,6 +38,11 @@
   version: "26.8.3"
   digest: "sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222"
 
+# keycloak-operator 26.8.2 -> 26.8.3
+- name: keycloak/keycloak-operator
+  url: quay.io/keycloak/keycloak-operator
+  version: "26.8.3"
+  digest: "sha256:911d7a9f5616f9a5556fe61eb43e99f7de67159eafae849830827b73882f7906"
 #   sidecar: keycloak-operator - python 3.15.2-slim -> 3.15.3-slim
 - name: library/python
   url: docker.io/library/python
