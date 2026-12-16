@@ -3,10 +3,15 @@
 # Images new or changed in podiumd 4.10.4 vs 4.10.3.
 #
 # Changes:
+#   1. curl 8.23.0 -> 8.24.0.
 #
 # See docs/_UPGRADE_PATHS/4.10.3-to-4.10.4-upgrade.md for the operator upgrade notes.
 #
 # Digests are the OCI image index (multi-arch manifest) digest as returned in
 # the Docker-Content-Digest response header from the source registry.
 
-[]
+# curl 8.23.0 -> 8.24.0
+- name: curlimages/curl
+  url: docker.io/curlimages/curl
+  version: "8.24.0"
+  digest: "sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c"
