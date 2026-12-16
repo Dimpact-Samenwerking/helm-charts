@@ -136,8 +136,9 @@ spec:
                   --timeout="${LEFT}s" || give_up "job/$JOB did not complete within ${TIMEOUT}s"
               done
               [ -n "$FOUND" ] || { echo "None of the Jobs ran in this release: nothing to do"; exit 0; }
-              # shellcheck disable=SC2086 # FOUND is a space-separated list of names
-              DONE=$(kubectl get job $FOUND -n "$NAMESPACE" -o jsonpath='{range .items[*]}{.status.completionTime}{"\n"}{end}' | sort | tail -n 1)
+              # One name at a time: for a single name kubectl returns the Job itself, not a List.
+              DONE=$(for JOB in $FOUND; do kubectl get job "$JOB" -n "$NAMESPACE" -o jsonpath='{.status.completionTime}'; echo; done | sort | tail -n 1)
+              [ -n "$DONE" ] || give_up "no completion time for $FOUND"
               echo "Open Zaak has ZAC's client and catalogus since $DONE"
               # A zac container that started before then may have read the catalogus too early. On an
               # upgrade it may also still be starting normally (the Jobs rerun with a client that already
