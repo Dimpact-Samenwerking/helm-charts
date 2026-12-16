@@ -54,7 +54,9 @@ Applies to `charts/podiumd/bin/` (scripts, `lib/`, tests) and
 - Run `./run_python_checks` as its own command and read its exit code. Commit
   in a separate command, only after exit 0; never chain a commit after the
   checks with `;`.
-- Ask the user before every commit and every push, on every branch.
+- Ask the user before every commit and every push, on every branch. The one
+  exception is the push of a combined branch `verify/combined-*`: see
+  `CLAUDE.md` § Combined branch per working release.
 - Never write "pre-existing failure" in a PR description without re-running
   that check first.
 - Before `git reset --hard`, `git checkout -- <path>`, `git clean` or a
