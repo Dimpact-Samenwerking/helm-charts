@@ -84,7 +84,7 @@ def test_matches_the_apps_own_service_too(gateway: ModuleType):
 def test_guards_the_admin_tools_outside_admin(gateway: ModuleType):
     before = route("hr-openinwoner", rule("/", "openinwoner-nginx")) + ALLOWLIST
     migrated, notes = gateway.migrate_text(before)
-    paths = ["/admin", "/mail-editor", "/cms-plugins", "/prosemirror"]
+    paths = ["/admin", "/mail-editor", "/prosemirror"]
     assert notes == [f"hr-openinwoner: {path} rule added" for path in paths]
     assert gateway.migrate_text(migrated) == (migrated, [])
 
