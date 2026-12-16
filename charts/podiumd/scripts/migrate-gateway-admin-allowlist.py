@@ -10,24 +10,29 @@ For every HTTPRoute whose backend is a Django app's Service or its nginx
 (<app> or <app>-nginx; Objecten, Objecttypen, Open Archiefbeheer, Open Beheer,
 Open Formulieren, Open Inwoner, Open Klant, Open Notificaties, Open VTB, Open
 Zaak, Referentielijsten), the script adds a rule for PathPrefix /admin: a copy
-of the route's PathPrefix / rule, with an ExtensionRef to the allowlist before
-its other filters. Open Inwoner's /mail-editor, /cms-plugins and /prosemirror
-and Open Zaak's /view-config, admin tools outside /admin, get such a rule too.
-The longest matching prefix wins, so only these paths are restricted; the rest
-of the host stays open. A path that already has its rule with the reference,
-or a route whose / rule already carries it (the whole host behind the
-allowlist), is left alone. Such a rule without the reference is refused: fix
-it by hand.
+of the route's PathPrefix / rule (a rule without matches counts as one), with
+an ExtensionRef to the allowlist before its other filters. Open Inwoner's
+/mail-editor, /cms-plugins and /prosemirror and Open Zaak's /view-config,
+admin tools outside /admin, get such a rule too. The longest matching prefix
+wins, so only these paths are restricted; the rest of the host stays open.
 
-The allowlist itself belongs to the environment: a file without the
-SnippetsFilter is refused, and the script never writes CIDRs.
+Left alone: a path that already has a PathPrefix rule with the reference, a
+route whose / rule carries it (the whole host behind the allowlist), and a
+route whose / rule redirects or has no backendRefs (no backend answers it).
 
-The file is edited line by line: the new rule is the / rule's own lines with
-the path and the reference changed, appended after the route's last rule, so
-comments, quoting and the file's layout stay as they are. Before writing, the
-script checks that the edited file parses to exactly the original documents
-plus the additions; it refuses to write a file that does not. Running it twice
-is safe: the second run changes nothing.
+Refused, to fix by hand (nothing in the file is written):
+  - a rule with a match on such a path or below it (PathPrefix or Exact, with
+    or without a trailing slash) without the reference;
+  - a RegularExpression match, or a route without exactly one / rule;
+  - a file without the SnippetsFilter, or a route in another namespace than
+    the SnippetsFilter (an ExtensionRef resolves in the route's namespace).
+The script never writes CIDRs: the allowlist belongs to the environment.
+
+The new rules are appended after the route's last rule; the rest of the file
+keeps its comments, quoting and layout. Before writing, the script checks that
+the edited file parses to exactly the original documents plus the additions;
+it refuses to write a file that does not. Running it twice is safe: the second
+run changes nothing.
 
 Usage:
   pip install ruamel.yaml
@@ -45,14 +50,19 @@ import sys
 
 from migrate_common import Inserts
 from migrate_common import MigrationError
+from migrate_common import dump_block
 from migrate_common import last_line
 from migrate_common import load_rt_all
 from migrate_common import load_safe_all
 from migrate_common import run
+from migrate_common import seq_offset
+from migrate_common import serves_backend
 from ruamel.yaml.comments import CommentedMap
 
 DEFAULT_ALLOWLIST = "keycloak-admin-allowlist"
 ADMIN_PATH = "/admin"
+ROOT_PATH = "/"
+PATH_TYPES = ("PathPrefix", "Exact")
 # The Django apps' Services: a route points at the app's nginx where the chart runs one, else at the app itself.
 DJANGO_APPS = (
     "objecten",
@@ -83,13 +93,19 @@ def _has_ref(rule, name: str) -> bool:
                and (f.get("extensionRef") or {}).get("name") == name for f in rule.get("filters") or [])
 
 
-def _prefix(rule) -> str | None:
-    """The rule's path when it has exactly one match, a PathPrefix; else None."""
-    matches = rule.get("matches") or []
-    if len(matches) != 1 or not isinstance(matches[0], dict):
-        return None
-    path = matches[0].get("path") or {}
-    return path.get("value") if path.get("type") == "PathPrefix" else None
+def _path(match) -> tuple[str, str]:
+    """(type, value) of a match's path, without a trailing slash; a match without a path is PathPrefix /."""
+    path = (match.get("path") if isinstance(match, dict) else None) or {}
+    return str(path.get("type", "PathPrefix")), str(path.get("value", ROOT_PATH)).rstrip("/") or ROOT_PATH
+
+
+def _paths(rule) -> list[tuple[str, str]]:
+    """The rule's match paths; Gateway API reads a rule without matches as PathPrefix /."""
+    return [_path(match) for match in rule.get("matches") or [{}]]
+
+
+def _under(value: str, path: str) -> bool:
+    return value == path or value.startswith(f"{path}/")
 
 
 def _app(route) -> str | None:
@@ -102,33 +118,53 @@ def _app(route) -> str | None:
     return None
 
 
-def _guarded_rule_lines(lines: list[str], rule: CommentedMap, start: int, path_value: str,
-                        allowlist: str) -> list[str]:
-    """The / rule's own lines, with the path path_value and the reference first among its filters."""
-    end = last_line(rule, start)
-    out = lines[start:end + 1]
-    path = rule["matches"][0]["path"]
-    value_line, value_col = path.lc.value("value")
-    old = out[value_line - start]
-    if old[value_col:].split("#")[0].strip().strip("\"'") != "/":
-        raise MigrationError(f"the / path is not a plain scalar on its own line; add the {path_value} rule by hand")
-    out[value_line - start] = old[:value_col] + path_value
-    filters = rule.get("filters")
-    if not filters or filters.fa.flow_style():
-        raise MigrationError(f"the / rule has no block list of filters; add the {path_value} rule by hand")
-    dash_col = lines[filters.lc.item(0)[0]].index("-")
-    ref = [" " * dash_col + "- type: ExtensionRef", " " * (dash_col + 2) + "extensionRef:",
-           *(" " * (dash_col + 4) + f"{k}: {v}" for k, v in _ref(allowlist)["extensionRef"].items())]
-    # Right after `filters:`, so a comment above the first filter stays with it.
-    at = rule.lc.key("filters")[0] + 1 - start
-    return [*out[:at], *ref, *out[at:]]
+def _namespace(doc) -> str | None:
+    return (doc.get("metadata") or {}).get("namespace")
+
+
+def _check_allowlist(docs: list, route, allowlist: str) -> None:
+    """Refuse a route that cannot refer to the allowlist: none in the file, or none in the route's namespace."""
+    found = [d for d in docs if isinstance(d, dict) and d.get("kind") == "SnippetsFilter"
+             and (d.get("metadata") or {}).get("name") == allowlist]
+    if not found:
+        raise MigrationError(f"no SnippetsFilter {allowlist} in the file: the environment's allowlist comes first "
+                             f"(or name it with --allowlist)")
+    namespace = _namespace(route)
+    if namespace and all(_namespace(d) not in (None, namespace) for d in found):
+        raise MigrationError(f"HTTPRoute {route['metadata']['name']} is in namespace {namespace}, SnippetsFilter "
+                             f"{allowlist} is not; an ExtensionRef resolves only in the route's namespace")
+
+
+def _guarded_rule(root_rule: dict, path_value: str, allowlist: str) -> dict:
+    """The / rule for path_value, with the reference first among its filters."""
+    match = next((m for m in root_rule.get("matches") or [] if _path(m) == ("PathPrefix", ROOT_PATH)), {})
+    match = {**copy.deepcopy(match), "path": {"type": "PathPrefix", "value": path_value}}
+    rest = {k: copy.deepcopy(v) for k, v in root_rule.items() if k not in ("matches", "filters")}
+    return {"matches": [match], "filters": [_ref(allowlist), *copy.deepcopy(root_rule.get("filters") or [])], **rest}
+
+
+def _missing_paths(name: str, rules, app: str, allowlist: str) -> list[str]:
+    """The admin paths without a guarded PathPrefix rule; refuses a rule that answers one unguarded."""
+    missing = []
+    for path_value in (ADMIN_PATH, *EXTRA_PATHS.get(app, ())):
+        covered = False
+        for rule in rules:
+            for kind, value in _paths(rule):
+                if not _under(value, path_value):
+                    continue
+                if not _has_ref(rule, allowlist):
+                    raise MigrationError(f"HTTPRoute {name} has a {kind} {value} rule without {allowlist}; "
+                                         f"fix it by hand")
+                covered = covered or (kind, value) == ("PathPrefix", path_value)
+        if not covered:
+            missing.append(path_value)
+    return missing
 
 
 def migrate_text(text: str, allowlist: str = DEFAULT_ALLOWLIST) -> tuple[str, list[str]]:
     """Return (new_text, notes). Raises MigrationError."""
     docs = load_rt_all(text)
     want = load_safe_all(text)
-    lines = text.split("\n")
     ins = Inserts()
     notes: list[str] = []
     for doc, want_doc in zip(docs, want):
@@ -137,37 +173,32 @@ def migrate_text(text: str, allowlist: str = DEFAULT_ALLOWLIST) -> tuple[str, li
             continue
         name = (doc.get("metadata") or {}).get("name", "?")
         rules = doc["spec"]["rules"]
-        root = [i for i, r in enumerate(rules) if _prefix(r) == "/"]
-        if root and _has_ref(rules[root[0]], allowlist):
+        other = {kind for rule in rules for kind, _ in _paths(rule)} - set(PATH_TYPES)
+        if other:
+            raise MigrationError(f"HTTPRoute {name} has a {sorted(other)[0]} match; guard its admin paths by hand")
+        root = [i for i, rule in enumerate(rules) if ("PathPrefix", ROOT_PATH) in _paths(rule)]
+        if root and all(_has_ref(rules[i], allowlist) for i in root):
             continue
-        for path_value in (ADMIN_PATH, *EXTRA_PATHS.get(app, ())):
-            guarded = [r for r in rules if _prefix(r) == path_value]
-            if any(not _has_ref(r, allowlist) for r in guarded):
-                raise MigrationError(f"HTTPRoute {name} has a {path_value} rule without {allowlist}; fix it by hand")
-            if guarded:
-                continue
-            if len(root) != 1:
-                raise MigrationError(f"HTTPRoute {name} has no single PathPrefix / rule; add the {path_value} rule "
-                                     f"by hand")
-            if not any(isinstance(d, dict) and d.get("kind") == "SnippetsFilter"
-                       and (d.get("metadata") or {}).get("name") == allowlist for d in docs):
-                raise MigrationError(f"no SnippetsFilter {allowlist} in the file: the environment's allowlist comes "
-                                     f"first (or name it with --allowlist)")
-            index = root[0]
-            start, _ = rules.lc.item(index)
-            try:
-                new = _guarded_rule_lines(lines, rules[index], start, path_value, allowlist)
-            except MigrationError as e:
-                raise MigrationError(f"HTTPRoute {name}: {e}") from None
-            ins.after(last_line(rules, doc["spec"].lc.key("rules")[0]), new)
-            added = copy.deepcopy(want_doc["spec"]["rules"][index])
-            added["matches"][0]["path"]["value"] = path_value
-            added["filters"].insert(0, _ref(allowlist))
-            want_doc["spec"]["rules"].append(added)
-            notes.append(f"{name}: {path_value} rule added")
+        missing = _missing_paths(name, rules, app, allowlist)
+        if not missing:
+            continue
+        if len(root) != 1:
+            raise MigrationError(f"HTTPRoute {name} has no single PathPrefix / rule; add the {missing[0]} rule "
+                                 f"by hand")
+        if not serves_backend(rules[root[0]]):
+            notes.append(f"{name}: skipped (the / rule redirects or has no backendRefs)")
+            continue
+        _check_allowlist(docs, doc, allowlist)
+        rules_line, rules_col = doc["spec"].lc.key("rules")
+        offset = seq_offset(rules, rules_col, 2)
+        added = [_guarded_rule(want_doc["spec"]["rules"][root[0]], path_value, allowlist) for path_value in missing]
+        new = dump_block(added, rules.lc.item(0)[1] - 2 - offset, offset).rstrip("\n").split("\n")
+        ins.after(last_line(rules, rules_line), new)
+        want_doc["spec"]["rules"].extend(copy.deepcopy(added))
+        notes.extend(f"{name}: {path_value} rule added" for path_value in missing)
     if not ins.ops:
         return text, notes
-    out = "\n".join(ins.apply(lines))
+    out = "\n".join(ins.apply(text.split("\n")))
     if load_safe_all(out) != want:
         raise MigrationError("self-check failed: the edited file does not match the intended routes; nothing written")
     return out, notes
@@ -185,5 +216,9 @@ def _migrate(text: str, args: argparse.Namespace) -> tuple[str, list[str]]:
     return migrate_text(text, args.allowlist)
 
 
+def main() -> int:
+    return run(__doc__, _migrate, file_name="ssl-gateway.yml", add_arguments=_add_arguments)
+
+
 if __name__ == "__main__":
-    sys.exit(run(__doc__, _migrate, file_name="ssl-gateway.yml", add_arguments=_add_arguments))
+    sys.exit(main())
