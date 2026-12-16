@@ -161,4 +161,5 @@ spec:
           configMap:
             name: zac-resultaattype-remove-tmp-table
         - name: work
-          emptyDir: {}
+          emptyDir:
+            sizeLimit: 64Mi

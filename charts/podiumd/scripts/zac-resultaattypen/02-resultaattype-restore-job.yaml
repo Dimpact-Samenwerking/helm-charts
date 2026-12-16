@@ -238,4 +238,5 @@ spec:
           configMap:
             name: zac-resultaattype-restore
         - name: work
-          emptyDir: {}
+          emptyDir:
+            sizeLimit: 64Mi
