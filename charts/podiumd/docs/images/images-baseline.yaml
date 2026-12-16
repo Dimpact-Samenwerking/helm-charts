@@ -19,8 +19,8 @@
 
 - name: nginx/nginx-unprivileged
   url: docker.io/nginx/nginx-unprivileged
-  version: "1.31.10"
-  digest: "sha256:a3ee8631f59c109deead35eef91f428233151b50ed5ee433057f3a93ca570c2c"
+  version: "1.31.11"
+  digest: "sha256:87cd6e890c9addbe788e5d6ca2eeef0d7eef4ae287a26ed8e7c0dce5e8e32087"
 
 - name: curlimages/curl
   url: docker.io/curlimages/curl
