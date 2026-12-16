@@ -12,8 +12,8 @@ Open Formulieren, Open Inwoner, Open Klant, Open Notificaties, Open VTB, Open
 Zaak, Referentielijsten), the script adds a rule for PathPrefix /admin: a copy
 of the route's PathPrefix / rule (a rule without matches counts as one), with
 an ExtensionRef to the allowlist before its other filters. Open Inwoner's
-/mail-editor, /cms-plugins and /prosemirror and Open Zaak's /view-config,
-admin tools outside /admin, get such a rule too. The longest matching prefix
+/mail-editor and /prosemirror and Open Zaak's /view-config, admin tools
+outside /admin, get such a rule too. The longest matching prefix
 wins, so only these paths are restricted; the rest of the host stays open.
 
 Left alone: a path that already has a PathPrefix rule with the reference, a
@@ -77,9 +77,10 @@ DJANGO_APPS = (
     "openzaak",
     "referentielijsten",
 )
-# Admin tools outside /admin: Open Inwoner's CMS and mail template editors, Open Zaak's configuration view.
+# Admin tools outside /admin: Open Inwoner's mail template and CMS image editors, Open Zaak's configuration view.
+# Not /cms-plugins: Open Inwoner's Zaken plugin loads a citizen's cases from there on public pages.
 EXTRA_PATHS = {
-    "openinwoner": ("/mail-editor", "/cms-plugins", "/prosemirror"),
+    "openinwoner": ("/mail-editor", "/prosemirror"),
     "openzaak": ("/view-config",),
 }
 
