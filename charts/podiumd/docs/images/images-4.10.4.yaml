@@ -4,6 +4,7 @@
 #
 # Changes:
 #   1. keycloak.image 26.8.2 -> 26.8.3.
+#   2. keycloak-operator 26.8.2 -> 26.8.3.
 #
 # See docs/_UPGRADE_PATHS/4.10.3-to-4.10.4-upgrade.md for the operator upgrade notes.
 #
@@ -15,3 +16,9 @@
   url: quay.io/keycloak/keycloak
   version: "26.8.3"
   digest: "sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222"
+
+# keycloak-operator 26.8.2 -> 26.8.3
+- name: keycloak/keycloak-operator
+  url: quay.io/keycloak/keycloak-operator
+  version: "26.8.3"
+  digest: "sha256:911d7a9f5616f9a5556fe61eb43e99f7de67159eafae849830827b73882f7906"

@@ -326,12 +326,12 @@ keycloak-operator:
   # Adfinis Helm chart wrapping the official Keycloak Operator manifests.
   # Chart: https://charts.adfinis.com / adfinis/keycloak-operator (chart 1.13.1, appVersion 26.7.4)
   # Note: it appears that the podname automatically appends -operator.
-  # Official operator image: quay.io/keycloak/keycloak-operator:26.8.2
+  # Official operator image: quay.io/keycloak/keycloak-operator:26.8.3
   # Note: images are deliberately AHEAD of the chart line here — adfinis
   # hasn't published a chart targeting 26.8.x yet (still 1.13.1 / appVersion
-  # 26.7.4 as of 2026-10-14). Operator + server image pinned to 26.8.2 below
-  # for the security fixes in 26.7.5 to 26.8.2; the operator CRDs come
-  # from upstream 26.8.2 (scripts/install-keycloak-operator-crds.sh), not from
+  # 26.7.4 as of 2026-10-14). Operator + server image pinned to 26.8.3 below
+  # for the security fixes in 26.7.5 to 26.8.3; the operator CRDs come
+  # from upstream 26.8.3 (scripts/install-keycloak-operator-crds.sh), not from
   # the chart. Bump the chart dependency again once adfinis catches up.
   # -- Render the write Role and RoleBinding the Keycloak operator needs to manage the
   # ServiceMonitor for Keycloak metrics (templates/keycloak-operator-servicemonitor-rbac.yaml).
@@ -355,16 +355,16 @@ keycloak-operator:
       # `keycloak.image` (which uses the podiumd.image helper, repository:tag),
       # the adfinis subchart appends its own digest from a SEPARATE `operator.image.sha`
       # field: `repository:tag@sha256:{{ .sha }}`. Putting @sha256 in the tag
-      # produces an invalid DOUBLE digest (…:26.8.2@sha256:xxx@sha256:xxx).
+      # produces an invalid DOUBLE digest (…:26.8.3@sha256:xxx@sha256:xxx).
       # The chart's bundled default operator.image.sha for 1.13.1 is stale
-      # (doesn't match any manifest under the 26.8.2 tag — it doesn't even
+      # (doesn't match any manifest under the 26.8.3 tag — it doesn't even
       # know this tag exists yet), so it's overridden explicitly below with
       # the real registry digest. To DISABLE digest pinning (e.g. on aks-blue
       # / ACR-mirror envs where the mirrored digest differs), set
       # `operator.image.sha: ""`. See
       # docs/_UPGRADE_PATHS/4.7.3-to-4.7.4-upgrade.md.
-      tag: "26.8.2"
-      sha: "f9b9a2be5db09d988c3706a6685763de1a3ac2b2f61315b21539cb99d0594efb"
+      tag: "26.8.3"
+      sha: "911d7a9f5616f9a5556fe61eb43e99f7de67159eafae849830827b73882f7906"
     resources:
       requests:
         cpu: 100m
