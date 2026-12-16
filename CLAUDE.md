@@ -36,11 +36,17 @@ in, drafts and stacked PRs included. Tests of the release as a whole run from
 it.
 
 - Keep it current without being asked: update it in the same turn as any PR
-  push, new PR, merge, closed PR (rebuild without it) or release branch move.
-- Push it as soon as its checks pass, and tell podiumd-tests the commit and
-  what it contains. Never report it updated while it is only local.
-- At the start of a session and on every status question, check that each
-  open PR head is in it: `git merge-base --is-ancestor <head> <combined>`.
+  push, new PR, merge, closed PR (see "A closed PR" below) or release branch
+  move.
+- Push it as soon as its checks pass, without asking: this is the one
+  exception to "ask before every push" in
+  [release-tooling-rules.md](.claude/memory/release-tooling-rules.md). Then
+  send the podiumd-tests Claude session a message (SendMessage) with the
+  commit and what it contains. Never report it updated while it is only
+  local.
+- At the start of a session and on every question about a release's status,
+  check that each open PR head is in it:
+  `git merge-base --is-ancestor <head> <combined>`.
 - It is never merged anywhere and never gets its own PR.
 - When two releases are in progress, the later one is rebased onto the earlier
   one (for example a minor onto the patch that ships first). So the later
@@ -65,7 +71,8 @@ Conflicts in a combined branch:
 - Code that two PRs both change: apply each PR's change to the merged code
   (for example a helper one PR moves to a shared module and another PR
   calls), so the result runs and has no copies.
-- A closed PR: apply its own diff in reverse, resolve as above, then search
+- A closed PR: apply its own diff in reverse (the only way to take a PR
+  out), resolve as above, then search
   for its leftover text (values, README rows, checklist clauses, docs).
 - Afterwards: every open PR head is an ancestor of the combined branch; a
   diff against each PR head shows only other PRs' changes; then the checks
