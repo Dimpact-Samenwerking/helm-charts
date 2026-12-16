@@ -50,6 +50,29 @@ it.
   after that merge. A change to the earlier combined branch updates the later
   one in the same turn.
 
+Conflicts in a combined branch:
+
+- Chart version (`Chart.yaml` `version`, `appVersion`) and
+  `etc/release-baseline.yaml`: keep the combined branch's own release.
+- `README.md`: never merge by hand; regenerate it with `fix-helm-doc`.
+- Generated doc parts (component rows, `# Changes:` items, images manifests,
+  `images-baseline.yaml`): regenerate them with `fix-doc-consistency`.
+- Hand-written text (upgrade guide rows, checklist clauses, sections): keep
+  the lines of both sides. Never resolve a whole file with `-X ours`,
+  `-X theirs` or `checkout --ours/--theirs` unless one side already holds both.
+- A rebased (force-pushed) PR conflicts with its own earlier merge. Keep the
+  side that already has this PR's new version plus the other PRs' changes.
+- Code that two PRs both change: apply each PR's change to the merged code
+  (for example a helper one PR moves to a shared module and another PR
+  calls), so the result runs and has no copies.
+- A closed PR: apply its own diff in reverse, resolve as above, then search
+  for its leftover text (values, README rows, checklist clauses, docs).
+- Afterwards: every open PR head is an ancestor of the combined branch; a
+  diff against each PR head shows only other PRs' changes; then the checks
+  (`./run_python_checks` when `charts/podiumd/bin/` or `scripts/` changed,
+  `verify-podiumd` with at least helm-doc, markdown, doc-consistency,
+  helm-lint and full-render).
+
 ## PR descriptions
 
 Follow [`.github/pull_request_template.md`](.github/pull_request_template.md). Its Authors section replaces Claude Code's PR footer: never add `🤖 Generated with [Claude Code](…)` at the end.
