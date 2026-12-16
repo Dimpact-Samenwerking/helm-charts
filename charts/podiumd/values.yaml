@@ -2443,7 +2443,7 @@ openinwoner:
     volumeAttributeShareName: openinwoner
     storageClassName: podiumd-standard
   image:
-    tag: "2.5.1@sha256:588a0535be79165564ff1fe5f36f4912bc0ce62840afbd7d1caeca1e138e2183"
+    tag: "2.5.2@sha256:e4e79a260a628517bd7f3654eed76e7fe76d59715a79aebfee0ad65863f34bef"
   resources:
     requests:
       cpu: 200m
@@ -2492,6 +2492,28 @@ openinwoner:
         # Security review 4.10.0 SD-19: no example credential ships by default.
         users: ""
       clientMaxBodySize: 100M
+      # Security headers on the files nginx serves itself, which never pass Django's middleware
+      # (chart 2.8.0 and later, podiumd-chart-70). The values are the chart's defaults, set here so
+      # an environment sees what it can change. An empty string omits that header.
+      securityHeaders:
+        # /static: Open Inwoner's own headers there are replaced by these, and X-XSS-Protection is removed.
+        staticEnabled: true
+        staticContentSecurityPolicy: "default-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none';"
+        # /media holds files citizens and editors upload: sandbox stops an uploaded HTML or SVG file from running scripts.
+        mediaEnabled: true
+        mediaContentSecurityPolicy: "default-src 'none'; img-src 'self' data:; media-src 'self'; frame-ancestors 'none'; sandbox"
+        # Sent as a download (Content-Disposition: attachment) instead of opened in the browser; needs mediaEnabled.
+        mediaDownloadExtensions:
+          - html
+          - htm
+          - xhtml
+          - xml
+          - svg
+        xFrameOptions: DENY
+        permissionsPolicy: "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()"
+        xContentTypeOptions: nosniff
+        referrerPolicy: same-origin
+        strictTransportSecurity: "max-age=31536000"
     resources:
       requests:
         cpu: 30m
