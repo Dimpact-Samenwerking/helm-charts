@@ -1117,6 +1117,8 @@ opentelemetry-collector:
 # Keep this the only monitor on Traefik: a second ServiceMonitor or PodMonitor on
 # the same pods (such as the Traefik chart's own `metrics.prometheus.serviceMonitor`)
 # stores every Traefik series twice. Add labels with `metricRelabelings` instead.
+# The switch also picks the edge dashboard in PodiumD_Metrics: Traefik when on,
+# NGINX Gateway Fabric when off.
 traefikMonitor:
   enabled: false
   # -- Namespace where Traefik pods run. Leave empty to search all namespaces.

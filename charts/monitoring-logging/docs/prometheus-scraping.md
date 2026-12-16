@@ -69,6 +69,8 @@ The PodiumD edge is NGINX Gateway Fabric (NGF). Both the controller pods (`nginx
 
 Do not add a ServiceMonitor or PodMonitor on the NGF pods: the `kubernetes-pods` job already scrapes them, and a second monitor stores every series twice.
 
+The dashboard NGINX Gateway Fabric (folder PodiumD_Metrics) uses these metrics. It is provisioned while `traefikMonitor.enabled` is `false`, the default. The data plane is open-source NGINX, which exposes only request and connection counters (`nginx_http_requests_total`, `nginx_http_connections_total`, `nginx_http_connection_count_connections`), no status codes or latency. The control plane exposes `nginx_gateway_fabric_event_batch_processing_milliseconds`.
+
 ---
 
 ### Traefik (off by default)

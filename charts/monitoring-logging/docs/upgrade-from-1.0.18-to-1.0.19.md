@@ -114,7 +114,7 @@ gets these limits as well, and a request above the limit (for example a
 compactor `requests.memory: 2Gi`) makes Kubernetes reject the pod. Set
 `limits` next to such `requests`. The pods restart once.
 
-## Traefik PodMonitor off by default
+## Traefik PodMonitor and dashboard off by default, NGINX Gateway Fabric dashboard
 
 `traefikMonitor.enabled` now defaults to `false`. The PodiumD edge is NGINX
 Gateway Fabric, so the PodMonitor found no Traefik pods and left Prometheus
@@ -122,9 +122,24 @@ with an empty scrape pool (`podMonitor/<namespace>/<release>-traefik`). The
 `kubernetes-pods` job already scrapes NGF through its pod annotations (port
 9113). See `docs/prometheus-scraping.md` § NGINX Gateway Fabric.
 
-Action for an environment that still runs Traefik at the edge: set
-`traefikMonitor.enabled: true`, or the Traefik metrics and the Traefik
-dashboard stop receiving data.
+The same switch now picks the edge dashboard in folder PodiumD_Metrics:
+
+| `traefikMonitor.enabled` | Dashboard |
+|---|---|
+| `false` (default) | NGINX Gateway Fabric (new) |
+| `true` | Traefik Official Kubernetes Dashboard |
+
+The NGINX Gateway Fabric dashboard shows the data plane (requests per second,
+connections by state, dropped connections) and the control plane (time to turn
+Kubernetes changes into NGINX configuration). Open-source NGINX exposes no
+status codes or latency, so the dashboard has none.
+
+No action for an environment on NGINX Gateway Fabric: the Traefik dashboard
+disappears and the NGINX Gateway Fabric dashboard appears.
+
+Action for an environment that still runs Traefik at the edge, such as the
+podiumd-infra QA environments: set `traefikMonitor.enabled: true`, or the
+Traefik metrics stop and the Traefik dashboard disappears.
 
 ## Grafana relinks users whose Keycloak account was recreated
 
