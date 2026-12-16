@@ -3,10 +3,35 @@
 # Images new or changed in podiumd 4.10.4 vs 4.10.3.
 #
 # Changes:
+#   1. busybox 1.38.0-glibc (digest changed).
+#   2. postgres 16.16-alpine (digest changed).
+#   3. zac - solr 9.11.0-slim (digest changed).
+#   4. clamav 1.5.5 (digest changed).
 #
 # See docs/_UPGRADE_PATHS/4.10.3-to-4.10.4-upgrade.md for the operator upgrade notes.
 #
 # Digests are the OCI image index (multi-arch manifest) digest as returned in
 # the Docker-Content-Digest response header from the source registry.
 
-[]
+# busybox 1.38.0-glibc (digest changed)
+- name: library/busybox
+  url: docker.io/library/busybox
+  version: "1.38.0-glibc"
+  digest: "sha256:e4d2621adcb9d3faccbe09f959971a16c1b34e1fdeafa8b62d37f8b139abf67b"
+# postgres 16.16-alpine (digest changed)
+- name: library/postgres
+  url: docker.io/library/postgres
+  version: "16.16-alpine"
+  digest: "sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585"
+
+#   sidecar: zac - solr 9.11.0-slim (digest changed)
+- name: library/solr
+  url: docker.io/library/solr
+  version: "9.11.0-slim"
+  digest: "sha256:ad318c4407aef2f1a860b5886026818ca86ade57f99536bb87c15564a0aa77de"
+
+# clamav 1.5.5 (digest changed)
+- name: clamav/clamav
+  url: docker.io/clamav/clamav
+  version: "1.5.5"
+  digest: "sha256:46eb6eaa5c37f92e472b9347090a5bb09f6d2ed57a0fce36af0843ddea98eddd"
