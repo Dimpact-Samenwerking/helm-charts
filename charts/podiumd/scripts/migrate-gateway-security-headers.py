@@ -66,11 +66,11 @@ from migrate_common import load_safe_all
 from migrate_common import plain_scalar
 from migrate_common import run
 from migrate_common import seq_offset
+from migrate_common import serves_backend
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
 DEFAULT_HSTS_MAX_AGE = 31536000
 HEADER_FILTER = "ResponseHeaderModifier"
-NO_BACKEND_FILTERS = {"RequestRedirect"}
 WARNING = "warning: "
 
 
@@ -146,8 +146,7 @@ def _migrate_rule(rule: CommentedMap, rule_line: int, rule_col: int, want_rule: 
     A header the rule already sets weaker than wanted is appended to warnings; it is kept as it is.
     """
     filters = rule.get("filters")
-    types = [f.get("type") for f in filters or [] if isinstance(f, dict)]
-    if NO_BACKEND_FILTERS & set(types) or not rule.get("backendRefs"):
+    if not serves_backend(rule):
         return "skipped (redirect or no backendRefs)"
 
     if "filters" not in rule:
