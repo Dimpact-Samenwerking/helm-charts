@@ -1,3 +1,49 @@
+{{- define "podiumd.openzaak.createRequiredCatalogiJob.podTemplate" }}
+    spec:
+      containers:
+        - image: {{ include "podiumd.image" .Values.objecten.image }}
+          command: {{ include "podiumd.retryCommand" (list "/jobs/create-required-catalogi.py") }}
+          name: create-required-catalogi
+          resources:
+            {{- toYaml .Values.openzaak.create_required_catalogi_job.resources | nindent 12 }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          envFrom:
+            - configMapRef:
+                name: create-required-catalogi-configmap
+          env:
+            - name: SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: create-required-catalogi-secret
+                  key: secret
+          volumeMounts:
+            - mountPath: /jobs
+              name: jobs
+            - mountPath: /tmp
+              name: tmp
+      volumes:
+        - configMap:
+            defaultMode: 0755
+            name: create-required-catalogi-configmap
+          name: jobs
+        - name: tmp
+          emptyDir: {}
+      {{- with .Values.openzaak.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      restartPolicy: OnFailure
+  backoffLimit: {{ .Values.openzaak.create_required_catalogi_job.backoffLimit | default 10 }}
+  activeDeadlineSeconds: {{ .Values.openzaak.create_required_catalogi_job.activeDeadlineSeconds | default 900 }}
+{{- end }}
 {{- /* Renders exactly when the openzaak subchart does (podiumd.dependencyEnabled). */ -}}
 {{- if include "podiumd.dependencyEnabled" .Values.openzaak }}
 {{- if .Values.openzaak.configuration.enabled }}
@@ -450,59 +496,16 @@ data:
             print(f"notified zaaktype update: {response.status_code}")
 
 ---
+{{- $podTemplate := include "podiumd.openzaak.createRequiredCatalogiJob.podTemplate" . }}
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: create-required-catalogi-job
+  name: {{ include "podiumd.openzaak.createRequiredCatalogiJobName" . }}
   labels:
     {{- include "openzaak.configLabels" . | nindent 4 }}
 spec:
   ttlSecondsAfterFinished: 600
-  template:
-    spec:
-      containers:
-        - image: {{ include "podiumd.image" .Values.objecten.image }}
-          command: {{ include "podiumd.retryCommand" (list "/jobs/create-required-catalogi.py") }}
-          name: create-required-catalogi
-          resources:
-            {{- toYaml .Values.openzaak.create_required_catalogi_job.resources | nindent 12 }}
-          securityContext:
-            runAsNonRoot: true
-            runAsUser: 1000
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop: ["ALL"]
-            seccompProfile:
-              type: RuntimeDefault
-          envFrom:
-            - configMapRef:
-                name: create-required-catalogi-configmap
-          env:
-            - name: SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: create-required-catalogi-secret
-                  key: secret
-          volumeMounts:
-            - mountPath: /jobs
-              name: jobs
-            - mountPath: /tmp
-              name: tmp
-      volumes:
-        - configMap:
-            defaultMode: 0755
-            name: create-required-catalogi-configmap
-          name: jobs
-        - name: tmp
-          emptyDir: {}
-      {{- with .Values.openzaak.nodeSelector }}
-      nodeSelector:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
-      restartPolicy: OnFailure
-  backoffLimit: {{ .Values.openzaak.create_required_catalogi_job.backoffLimit | default 10 }}
-  activeDeadlineSeconds: {{ .Values.openzaak.create_required_catalogi_job.activeDeadlineSeconds | default 900 }}
+  template:{{ $podTemplate }}
 {{- end }}
 {{- end }}
 {{- end }}
