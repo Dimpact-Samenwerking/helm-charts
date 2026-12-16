@@ -1,35 +1,4 @@
-{{- $operatorJobs := (index .Values "keycloak-operator").jobs }}
-{{- $clientSecret := $operatorJobs.ensureOperatorSa.clientSecret }}
-{{- if and (index .Values "keycloak-operator").enabled $operatorJobs.ensureOperatorSa.enabled $clientSecret }}
----
-# Job: ensure the `keycloak-operator` service-account client exists in the Keycloak master realm
-# and has the admin role assigned, so the Keycloak Operator and the realm-import Jobs can manage
-# realms.
-#
-# A missing client is created by `kc.sh bootstrap-admin service`, run straight against the Keycloak
-# database, so it does not depend on the master realm's login flows: an estate whose direct grant
-# flow requires OTP cannot log podiumd-admin in with a password (podiumd-chart-55). Only a client
-# that exists with another secret falls back to podiumd-admin (password login) to set the secret;
-# when that login is refused for good, the Job fails at once with the reason.
-apiVersion: batch/v1
-kind: Job
-metadata:
-  name: ensure-keycloak-operator-sa
-  labels:
-    {{- include "podiumd.labels" . | nindent 4 }}
-    app.kubernetes.io/component: keycloak
-spec:
-  ttlSecondsAfterFinished: 600
-  backoffLimit: 10
-  # Exit code 3: a reason that a retry does not change; the log says what to fix.
-  podFailurePolicy:
-    rules:
-      - action: FailJob
-        onExitCodes:
-          containerName: ensure-operator-sa
-          operator: In
-          values: [3]
-  template:
+{{- define "podiumd.keycloak.ensureOperatorSaJob.podTemplate" }}
     metadata:
       labels:
         {{- include "podiumd.selectorLabels" . | nindent 8 }}
@@ -394,4 +363,39 @@ spec:
       - name: kc-data
         emptyDir:
           sizeLimit: 64Mi
+{{- end }}
+{{- $operatorJobs := (index .Values "keycloak-operator").jobs }}
+{{- $clientSecret := $operatorJobs.ensureOperatorSa.clientSecret }}
+{{- if and (index .Values "keycloak-operator").enabled $operatorJobs.ensureOperatorSa.enabled $clientSecret }}
+---
+# Job: ensure the `keycloak-operator` service-account client exists in the Keycloak master realm
+# and has the admin role assigned, so the Keycloak Operator and the realm-import Jobs can manage
+# realms.
+#
+# A missing client is created by `kc.sh bootstrap-admin service`, run straight against the Keycloak
+# database, so it does not depend on the master realm's login flows: an estate whose direct grant
+# flow requires OTP cannot log podiumd-admin in with a password (podiumd-chart-55). Only a client
+# that exists with another secret falls back to podiumd-admin (password login) to set the secret;
+# when that login is refused for good, the Job fails at once with the reason.
+{{- $podTemplate := include "podiumd.keycloak.ensureOperatorSaJob.podTemplate" . }}
+{{- $jobSuffix := $podTemplate | sha256sum | trunc 10 }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ensure-keycloak-operator-sa-{{ $jobSuffix }}
+  labels:
+    {{- include "podiumd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: keycloak
+spec:
+  ttlSecondsAfterFinished: 600
+  backoffLimit: 10
+  # Exit code 3: a reason that a retry does not change; the log says what to fix.
+  podFailurePolicy:
+    rules:
+      - action: FailJob
+        onExitCodes:
+          containerName: ensure-operator-sa
+          operator: In
+          values: [3]
+  template:{{ $podTemplate }}
 {{- end }}

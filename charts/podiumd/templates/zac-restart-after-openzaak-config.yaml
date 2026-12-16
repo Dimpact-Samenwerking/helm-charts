@@ -12,7 +12,7 @@
 {{- end }}
 {{- if .Values.openzaak.configuration.enabled }}
 {{- if .Values.openzaak.create_required_catalogi_job.enabled }}
-{{- $jobs = append $jobs "create-required-catalogi-job" }}
+{{- $jobs = append $jobs (include "podiumd.openzaak.createRequiredCatalogiJobName" .) }}
 {{- end }}
 {{- end }}
 {{- if $jobs }}

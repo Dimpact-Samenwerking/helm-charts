@@ -1,24 +1,5 @@
+{{- define "podiumd.keycloak.importPodiumdRealmJob.podTemplate" }}
 {{- $operatorJobs := (index .Values "keycloak-operator").jobs }}
-{{- if include "podiumd.keycloak.podiumdRealmImportEnabled" . }}
----
-# Job: import the podiumd realm config via keycloak-config-cli.
-# Uses the keycloak-operator client secret (stored by ensure-keycloak-operator-sa job)
-# to authenticate via client_credentials — no podiumd-admin or JWT key needed.
-#
-# External dependencies:
-#   ConfigMap: keycloak-podiumd-realm-config  key: podiumd.yaml
-#   Secret:    keycloak-operator-client-secret key: client-secret (written by ensure-keycloak-operator-sa)
-apiVersion: batch/v1
-kind: Job
-metadata:
-  name: {{ include "podiumd.keycloak.podiumdRealmImportJobName" . }}
-  labels:
-    {{- include "podiumd.labels" . | nindent 4 }}
-    app.kubernetes.io/component: keycloak
-spec:
-  ttlSecondsAfterFinished: 600
-  backoffLimit: 10
-  template:
     metadata:
       labels:
         {{- include "podiumd.selectorLabels" . | nindent 8 }}
@@ -254,4 +235,26 @@ spec:
           readOnly: true
         - name: tmp
           mountPath: /tmp
+{{- end }}
+{{- $operatorJobs := (index .Values "keycloak-operator").jobs }}
+{{- if include "podiumd.keycloak.podiumdRealmImportEnabled" . }}
+---
+# Job: import the podiumd realm config via keycloak-config-cli.
+# Uses the keycloak-operator client secret (stored by ensure-keycloak-operator-sa job)
+# to authenticate via client_credentials — no podiumd-admin or JWT key needed.
+#
+# External dependencies:
+#   ConfigMap: keycloak-podiumd-realm-config  key: podiumd.yaml
+#   Secret:    keycloak-operator-client-secret key: client-secret (written by ensure-keycloak-operator-sa)
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "podiumd.keycloak.podiumdRealmImportJobName" . }}
+  labels:
+    {{- include "podiumd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: keycloak
+spec:
+  ttlSecondsAfterFinished: 600
+  backoffLimit: 10
+  template:{{ include "podiumd.keycloak.importPodiumdRealmJob.podTemplate" . }}
 {{- end }}

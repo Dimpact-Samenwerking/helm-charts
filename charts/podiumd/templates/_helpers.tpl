@@ -1647,7 +1647,8 @@ Usage: {{ include "podiumd.maykinConfigJob" (dict "root" $ "alias" "openzaak") }
 
 {{/*
 Whether the Job that imports the podiumd realm is rendered, and its name. The name ends in a
-short checksum of the realm ConfigMap plus every resolved client secret
+short checksum of the realm ConfigMap, the Job's pod template (it cannot change while the
+previous run's Job exists) plus every resolved client secret
 (podiumd.keycloak.realmSecretsData, the same values the Secret holds, generated ones included), so
 the Job runs again on every realm change: identical values on re-apply give the same name, and a
 changed, rotated or newly generated secret a new Job, so Keycloak always gets the secret the
@@ -1665,7 +1666,7 @@ Usage: {{ include "podiumd.keycloak.podiumdRealmImportJobName" . }}
 
 {{- define "podiumd.keycloak.podiumdRealmImportJobName" -}}
 {{- $realmCfgTpl := include (print $.Template.BasePath "/keycloak-podiumd-realm-config.yaml") . -}}
-import-podiumd-realm-job-{{ printf "%s|%s" $realmCfgTpl (include "podiumd.keycloak.realmSecretsData" .) | sha256sum | trunc 10 }}
+import-podiumd-realm-job-{{ printf "%s|%s|%s" $realmCfgTpl (include "podiumd.keycloak.realmSecretsData" .) (include "podiumd.keycloak.importPodiumdRealmJob.podTemplate" .) | sha256sum | trunc 10 }}
 {{- end -}}
 
 {{/*
@@ -1681,4 +1682,16 @@ Usage: {{ if include "podiumd.redisHa.sentinel" . }}
 {{- if and $redisOperator.enabled $redisHa.enabled (gt (int $redisHa.replicaCount) 1) ($redisHa.sentinel | default dict).enabled -}}
 true
 {{- end -}}
+{{- end -}}
+
+{{/*
+Name of the create-required-catalogi Job: suffixed with a hash of its pod
+template, because a Job's pod template cannot change while the previous run's
+Job still exists (ttlSecondsAfterFinished). zac-restart-after-openzaak-config
+waits for this Job by name.
+
+Usage: {{ include "podiumd.openzaak.createRequiredCatalogiJobName" . }}
+*/}}
+{{- define "podiumd.openzaak.createRequiredCatalogiJobName" -}}
+create-required-catalogi-job-{{ include "podiumd.openzaak.createRequiredCatalogiJob.podTemplate" . | sha256sum | trunc 10 }}
 {{- end -}}
