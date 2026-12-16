@@ -7,6 +7,8 @@ import yaml
 
 from dep_helpers import make_dep
 
+from tests.fixture_data import write_chart_dependencies
+
 REAL_MANIFEST = """\
 # Baseline: podiumd 4.8.5 (origin/feature/podiumd-4.8.5 @ f27a008).
 #   git diff f27a008..HEAD -- charts/podiumd/Chart.yaml charts/podiumd/values.yaml
@@ -60,31 +62,6 @@ def test_parse_changes_block_no_changes_section(libupgradedoccomments: ModuleTyp
     assert libupgradedoccomments.parse_changes_block("# just a header\n# no changes block\n") == []
 
 
-# --- check_images_manifest_changes_numbering ---
-
-
-def test_changes_numbering_flags_a_gap(libimagesmanifest: ModuleType):
-    """A gap left by removing an item without renumbering the rest."""
-    text = "# Changes:\n#   1. zac 5.0.2 -> 5.4.3.\n#   3. openformulieren 3.4.10 -> 3.5.6.\n"
-    issues = libimagesmanifest.check_images_manifest_changes_numbering("images-4.9.0.yaml", text)
-    assert any("item numbered 3 should be 2" in i for i in issues)
-
-
-def test_changes_numbering_correct_sequence_is_clean(libimagesmanifest: ModuleType):
-    text = "# Changes:\n#   1. zac 5.0.2 -> 5.4.3.\n#   2. openformulieren 3.4.10 -> 3.5.6.\n"
-    assert libimagesmanifest.check_images_manifest_changes_numbering("images-4.9.0.yaml", text) == []
-
-
-def test_changes_numbering_flags_stale_count_word(libimagesmanifest: ModuleType):
-    text = "# Three changes:\n#   1. zac 5.0.2 -> 5.4.3.\n#   2. openformulieren 3.4.10 -> 3.5.6.\n"
-    issues = libimagesmanifest.check_images_manifest_changes_numbering("images-4.9.0.yaml", text)
-    assert any('header says "Three changes" but there are actually 2' in i for i in issues)
-
-
-def test_changes_numbering_no_header_is_clean(libimagesmanifest: ModuleType):
-    assert libimagesmanifest.check_images_manifest_changes_numbering("images-4.9.0.yaml", "some: yaml\n") == []
-
-
 # --- check_images_manifest_format ---
 
 DEPS = [
@@ -113,24 +90,6 @@ def test_images_manifest_format_passes_for_consistent_manifest(libimagesmanifest
         ),
     )
     assert issues == []
-
-
-def test_images_manifest_format_flags_a_numbering_gap(libimagesmanifest: ModuleType, tmp_path: Path):
-    """check_images_manifest_format reports a gap in the "# Changes:" numbering."""
-    text = REAL_MANIFEST.replace("#   2. ZGW Office Add-in", "#   3. ZGW Office Add-in")
-    images_path = tmp_path / "images-4.9.0.yaml"
-    images_path.write_text(text)
-    issues = libimagesmanifest.check_images_manifest_format(
-        images_path,
-        libimagesmanifest.ManifestCheckContext(
-            "4.8.5",
-            "4.9.0",
-            DEPS,
-            VALUES,
-            {},
-        ),
-    )
-    assert any("item numbered 3 should be 2" in i for i in issues)
 
 
 def test_images_manifest_format_missing_file(libimagesmanifest: ModuleType, tmp_path: Path):
@@ -177,24 +136,6 @@ def test_images_manifest_format_missing_required_keys(libimagesmanifest: ModuleT
         ),
     )
     assert any("missing key" in i for i in issues)
-
-
-def test_images_manifest_format_stale_baseline_header(libimagesmanifest: ModuleType, tmp_path: Path):
-    text = REAL_MANIFEST.replace("podiumd 4.8.5", "podiumd 4.8.2").replace("4.9.0 vs 4.8.5", "4.9.0 vs 4.8.2")
-    images_path = tmp_path / "images-4.9.0.yaml"
-    images_path.write_text(text)
-    issues = libimagesmanifest.check_images_manifest_format(
-        images_path,
-        libimagesmanifest.ManifestCheckContext(
-            "4.8.5",
-            "4.9.0",
-            DEPS,
-            VALUES,
-            {},
-        ),
-    )
-    assert any('baseline line says "4.8.2"' in i for i in issues)
-    assert any('"... vs ..." line says upgrade_docs_baseline "4.8.2"' in i for i in issues)
 
 
 def test_images_manifest_format_trailing_period_not_captured(libimagesmanifest: ModuleType, tmp_path: Path):
@@ -359,7 +300,7 @@ def test_images_manifest_format_source_vs_baseline(libimagesmanifest: ModuleType
 def test_images_manifest_format_source_vs_baseline_mismatch(libimagesmanifest: ModuleType, tmp_path: Path):
     # chart_dir resolves "openpolicyagent/opa" to its values-tree path.
     baseline_values = {"zac": {"opa": {"image": {"tag": "2.0.0-static@sha256:old"}}}}
-    (tmp_path / "Chart.yaml").write_text(yaml.safe_dump({"dependencies": DEPS}), encoding="utf-8")
+    write_chart_dependencies(tmp_path / "Chart.yaml", DEPS)
     (tmp_path / "values.yaml").write_text(yaml.safe_dump(VALUES), encoding="utf-8")
     images_path = tmp_path / "images-4.9.0.yaml"
     images_path.write_text(REAL_MANIFEST)
@@ -415,7 +356,7 @@ REDIS_OPERATOR_MANIFEST = """\
 def test_images_manifest_format_component_version_path_change_is_recognized(
     libimagesmanifest: ModuleType, tmp_path: Path
 ):
-    (tmp_path / "Chart.yaml").write_text(yaml.safe_dump({"dependencies": REDIS_OPERATOR_DEPS}), encoding="utf-8")
+    write_chart_dependencies(tmp_path / "Chart.yaml", REDIS_OPERATOR_DEPS)
     (tmp_path / "values.yaml").write_text(yaml.safe_dump(redis_operator_values("v0.26.0")), encoding="utf-8")
     images_path = tmp_path / "images-4.9.0.yaml"
     images_path.write_text(REDIS_OPERATOR_MANIFEST)
@@ -434,148 +375,6 @@ def test_images_manifest_format_component_version_path_change_is_recognized(
 
     assert not any("did not change" in i for i in issues)
     assert not any("has no entry" in i for i in issues)
-
-
-def make_nested_subchart_tgz(chart_dir, name, version, nested_charts):
-    """Minimal vendored <name>-<version>.tgz with a "<name>/charts/<nested>/values.yaml"
-    member per (nested name, values text) pair in `nested_charts`."""
-    import tarfile
-
-    from io import BytesIO
-
-    charts_dir = chart_dir / "charts"
-    charts_dir.mkdir(parents=True, exist_ok=True)
-    tgz_path = charts_dir / f"{name}-{version}.tgz"
-    with tarfile.open(tgz_path, "w:gz") as tar:
-        data = yaml.safe_dump({}).encode("utf-8")
-        info = tarfile.TarInfo(name=f"{name}/values.yaml")
-        info.size = len(data)
-        tar.addfile(info, BytesIO(data))
-        for nested_name, text in nested_charts.items():
-            raw = text.encode("utf-8")
-            raw_info = tarfile.TarInfo(name=f"{name}/charts/{nested_name}/values.yaml")
-            raw_info.size = len(raw)
-            tar.addfile(raw_info, BytesIO(raw))
-
-
-ECK_STACK_DEPS = [make_dep("eck-stack", "0.20.0", alias="kiss-eck")]
-
-ECK_STACK_MANIFEST = """\
-# Baseline: podiumd 4.8.5 (test @ 0000000).
-#
-# Images new or changed in podiumd 4.9.0 vs 4.8.5.
-#
-# Changes:
-#   1. eck-stack 8.19.3 -> 8.19.19 (chart 0.19.0 -> 0.20.0).
-#
-# See docs/_UPGRADE_PATHS/4.8.5-to-4.9.0-upgrade.md for the operator upgrade notes.
-
-# eck-stack — 8.19.3 -> 8.19.19
-- name: elasticsearch/elasticsearch
-  url: docker.elastic.co/elasticsearch/elasticsearch
-  version: "8.19.19"
-  digest: "sha256:aaa"
-- name: kibana/kibana
-  url: docker.elastic.co/kibana/kibana
-  version: "8.19.19"
-  digest: "sha256:bbb"
-- name: enterprise-search/enterprise-search
-  url: docker.elastic.co/enterprise-search/enterprise-search
-  version: "8.19.19"
-  digest: "sha256:ccc"
-"""
-
-
-def eck_stack_values(version):
-    return {
-        "kiss-eck": {
-            "eck-elasticsearch": {"version": version},
-            "eck-kibana": {"version": version},
-            "eck-enterprise-search": {"version": version},
-        }
-    }
-
-
-def test_images_manifest_format_sidecars_recognized_within_group_by_basename(
-    libimagesmanifest: ModuleType, tmp_path: Path
-):
-    """kibana/enterprise-search share elasticsearch's group header; component_of must
-    resolve all three via repo_map, not fuzzy header matching, so none lack a comment."""
-    (tmp_path / "Chart.yaml").write_text(yaml.safe_dump({"dependencies": ECK_STACK_DEPS}), encoding="utf-8")
-    (tmp_path / "values.yaml").write_text(yaml.safe_dump(eck_stack_values("8.19.19")), encoding="utf-8")
-    make_nested_subchart_tgz(
-        tmp_path,
-        "eck-stack",
-        "0.20.0",
-        {
-            "eck-elasticsearch": "# image: docker.elastic.co/elasticsearch/elasticsearch:9.5.0\n",
-            "eck-kibana": "# image: docker.elastic.co/kibana/kibana:9.5.0\n",
-            "eck-enterprise-search": "# image: docker.elastic.co/enterprise-search/enterprise-search:8.19.0\n",
-        },
-    )
-    images_path = tmp_path / "images-4.9.0.yaml"
-    images_path.write_text(ECK_STACK_MANIFEST)
-
-    issues = libimagesmanifest.check_images_manifest_format(
-        images_path,
-        libimagesmanifest.ManifestCheckContext(
-            "4.8.5",
-            "4.9.0",
-            ECK_STACK_DEPS,
-            eck_stack_values("8.19.19"),
-            eck_stack_values("8.19.3"),
-            chart_dir=tmp_path,
-        ),
-    )
-
-    assert not any("has no preceding comment" in i for i in issues)
-    assert not any("did not change" in i for i in issues)
-    assert not any("has no entry" in i for i in issues)
-
-
-def test_images_manifest_format_out_of_order_entries_are_flagged(libimagesmanifest: ModuleType, tmp_path: Path):
-    """Entries must follow values.yaml's top-level component order (images_manifest_entry_order_key)."""
-    deps = [
-        {"name": "redis-operator", "version": "1.0.0"},
-        {"name": "zaakafhandelcomponent", "alias": "zac", "version": "1.0.0"},
-    ]
-    values = {
-        "redis-operator": {"image": {"repository": "quay.io/opstree/redis-operator", "tag": "0.26.0@sha256:aaaa"}},
-        "zac": {"image": {"repository": "ghcr.io/infonl/zaakafhandelcomponent", "tag": "5.4.4@sha256:bbbb"}},
-    }
-    (tmp_path / "Chart.yaml").write_text(yaml.safe_dump({"dependencies": deps}, sort_keys=False), encoding="utf-8")
-    (tmp_path / "values.yaml").write_text(yaml.safe_dump(values, sort_keys=False), encoding="utf-8")
-    images_path = tmp_path / "images-4.9.0.yaml"
-    images_path.write_text(
-        "# Baseline: podiumd 4.8.5.\n#\n# podiumd 4.9.0 vs 4.8.5.\n\n"
-        "# zac 5.0.2 -> 5.4.4\n"
-        "- name: infonl/zaakafhandelcomponent\n"
-        "  url: ghcr.io/infonl/zaakafhandelcomponent\n"
-        '  version: "5.4.4"\n'
-        '  digest: "sha256:bbbb"\n\n'
-        "# redis-operator 0.25.0 -> 0.26.0\n"
-        "- name: opstree/redis-operator\n"
-        "  url: quay.io/opstree/redis-operator\n"
-        '  version: "0.26.0"\n'
-        '  digest: "sha256:aaaa"\n'
-    )
-
-    issues = libimagesmanifest.check_images_manifest_format(
-        images_path,
-        libimagesmanifest.ManifestCheckContext(
-            "4.8.5",
-            "4.9.0",
-            deps,
-            values,
-            {},
-            chart_dir=tmp_path,
-        ),
-    )
-
-    assert any(
-        'entry "redis-operator" is listed right after "zac"' in i and "values.yaml lists redis-operator before zac" in i
-        for i in issues
-    )
 
 
 def test_images_manifest_format_correctly_ordered_entries_are_not_flagged(
@@ -619,54 +418,6 @@ def test_images_manifest_format_correctly_ordered_entries_are_not_flagged(
     )
 
     assert not any("is listed right after" in i for i in issues)
-
-
-def test_images_manifest_format_changes_list_out_of_order_is_flagged(libimagesmanifest: ModuleType, tmp_path: Path):
-    """The "# Changes:" list must follow values.yaml order even when the entry list does."""
-    deps = [
-        {"name": "redis-operator", "version": "1.0.0"},
-        {"name": "zaakafhandelcomponent", "alias": "zac", "version": "1.0.0"},
-    ]
-    values = {
-        "redis-operator": {"image": {"repository": "quay.io/opstree/redis-operator", "tag": "0.26.0@sha256:aaaa"}},
-        "zac": {"image": {"repository": "ghcr.io/infonl/zaakafhandelcomponent", "tag": "5.4.4@sha256:bbbb"}},
-    }
-    (tmp_path / "Chart.yaml").write_text(yaml.safe_dump({"dependencies": deps}, sort_keys=False), encoding="utf-8")
-    (tmp_path / "values.yaml").write_text(yaml.safe_dump(values, sort_keys=False), encoding="utf-8")
-    images_path = tmp_path / "images-4.9.0.yaml"
-    images_path.write_text(
-        "# Baseline: podiumd 4.8.5.\n#\n# podiumd 4.9.0 vs 4.8.5.\n#\n"
-        "# Changes:\n"
-        "#   1. zac 5.0.2 -> 5.4.4.\n"
-        "#   2. redis-operator 0.25.0 -> 0.26.0.\n\n"
-        "# redis-operator 0.25.0 -> 0.26.0\n"
-        "- name: opstree/redis-operator\n"
-        "  url: quay.io/opstree/redis-operator\n"
-        '  version: "0.26.0"\n'
-        '  digest: "sha256:aaaa"\n\n'
-        "# zac 5.0.2 -> 5.4.4\n"
-        "- name: infonl/zaakafhandelcomponent\n"
-        "  url: ghcr.io/infonl/zaakafhandelcomponent\n"
-        '  version: "5.4.4"\n'
-        '  digest: "sha256:bbbb"\n'
-    )
-
-    issues = libimagesmanifest.check_images_manifest_format(
-        images_path,
-        libimagesmanifest.ManifestCheckContext(
-            "4.8.5",
-            "4.9.0",
-            deps,
-            values,
-            {},
-            chart_dir=tmp_path,
-        ),
-    )
-
-    assert any(
-        '"# Changes:" list has "redis-operator 0.25.0 -> 0.26.0." right after "zac 5.0.2 -> 5.4.4."' in i
-        for i in issues
-    )
 
 
 def test_images_manifest_format_changes_list_correct_order_is_not_flagged(
@@ -866,42 +617,6 @@ PYTHON_MANIFEST = """\
 """
 
 
-def test_images_manifest_format_plain_image_changes_item_matches_entry(libimagesmanifest: ModuleType, tmp_path: Path):
-    """A plain-image Changes item resolves against the manifest's "library/python" entry
-    and passes when target versions agree."""
-    images_path = tmp_path / "images-4.9.0.yaml"
-    images_path.write_text(PYTHON_MANIFEST)
-    issues = libimagesmanifest.check_images_manifest_format(
-        images_path,
-        libimagesmanifest.ManifestCheckContext(
-            "4.8.5",
-            "4.9.0",
-            DEPS,
-            VALUES,
-            {},
-        ),
-    )
-    assert issues == []
-
-
-def test_images_manifest_format_plain_image_changes_item_target_mismatch(libimagesmanifest: ModuleType, tmp_path: Path):
-    """Once resolved to its entry, a real mismatch must still be caught."""
-    text = PYTHON_MANIFEST.replace("3.14-slim -> 3.14.7-slim —", "3.14-slim -> 9.9.9 —")
-    images_path = tmp_path / "images-4.9.0.yaml"
-    images_path.write_text(text)
-    issues = libimagesmanifest.check_images_manifest_format(
-        images_path,
-        libimagesmanifest.ManifestCheckContext(
-            "4.8.5",
-            "4.9.0",
-            DEPS,
-            VALUES,
-            {},
-        ),
-    )
-    assert any("target app" in i and "9.9.9" in i for i in issues)
-
-
 def test_images_manifest_format_changes_item_matching_neither_dep_nor_entry_still_reported(
     libimagesmanifest: ModuleType, tmp_path: Path
 ):
@@ -1001,6 +716,92 @@ def test_images_manifest_format_changes_item_canonical_path_segment_target_misma
     assert any("target app" in i and "9.9.9" in i for i in issues), issues
 
 
+def test_images_manifest_format_native_item_resolves_to_own_image_before_sidecar(
+    libimagesmanifest: ModuleType, tmp_path: Path
+):
+    """Regression: "frankgateway.image" must check frankgateway.image's entry, not the
+    entry of a sidecar under frankgateway (the nginx-unprivileged shim) that comes first."""
+    values = {
+        "frankgateway": {
+            "image": {"repository": "ghcr.io/wearefrank/frank-gateway", "tag": "1.1.3"},
+            "dashboard": {
+                "auth": {"shim": {"image": {"repository": "docker.io/nginxinc/nginx-unprivileged", "tag": "1.31.6"}}}
+            },
+        }
+    }
+    (tmp_path / "Chart.yaml").write_text(yaml.safe_dump({"dependencies": []}, sort_keys=False), encoding="utf-8")
+    (tmp_path / "values.yaml").write_text(yaml.safe_dump(values, sort_keys=False), encoding="utf-8")
+    images_path = tmp_path / "images-4.10.0.yaml"
+    images_path.write_text(
+        "# Baseline: podiumd 4.9.4.\n#\n# podiumd 4.10.0 vs 4.9.4.\n\n"
+        "# Changes:\n"
+        "#   1. nginx-unprivileged 1.31.6 (digest changed).\n"
+        "#   2. frankgateway.image 1.1.0 -> 1.1.3.\n"
+        "#\n\n"
+        "# nginx-unprivileged 1.31.6 (digest changed)\n"
+        "- name: nginxinc/nginx-unprivileged\n"
+        "  url: docker.io/nginxinc/nginx-unprivileged\n"
+        '  version: "1.31.6"\n'
+        '  digest: "sha256:aaa"\n'
+        "# frankgateway.image 1.1.0 -> 1.1.3\n"
+        "- name: wearefrank/frank-gateway\n"
+        "  url: ghcr.io/wearefrank/frank-gateway\n"
+        '  version: "1.1.3"\n'
+        '  digest: "sha256:bbb"\n'
+    )
+
+    issues = libimagesmanifest.check_images_manifest_format(
+        images_path,
+        libimagesmanifest.ManifestCheckContext("4.9.4", "4.10.0", [], values, {}, chart_dir=tmp_path),
+    )
+
+    assert not any("frankgateway.image" in i for i in issues), issues
+
+
+def test_images_manifest_format_native_item_uses_its_registered_primary_pin(
+    libimagesmanifest: ModuleType, tmp_path: Path
+):
+    """A native component's item is checked against its registered primary pin
+    (pin_paths_for, as the writer's resolve_component_row reads it), not a hardcoded
+    <key>.image: here "gateway.image", with an unrelated "image" sidecar under the key."""
+    (tmp_path / "etc").mkdir()
+    (tmp_path / "etc" / "settings.yaml").write_text(
+        "component_resolution:\n"
+        "  native_components: [frankgateway]\n"
+        "  image_paths:\n"
+        '    frankgateway: ["gateway.image"]\n',
+        encoding="utf-8",
+    )
+    values = {
+        "frankgateway": {
+            "image": {"repository": "docker.io/nginxinc/nginx-unprivileged", "tag": "1.31.6"},
+            "gateway": {"image": {"repository": "ghcr.io/wearefrank/frank-gateway", "tag": "1.1.3"}},
+        }
+    }
+    (tmp_path / "Chart.yaml").write_text(yaml.safe_dump({"dependencies": []}, sort_keys=False), encoding="utf-8")
+    (tmp_path / "values.yaml").write_text(yaml.safe_dump(values, sort_keys=False), encoding="utf-8")
+    images_path = tmp_path / "images-4.10.0.yaml"
+    manifest = (
+        "# Baseline: podiumd 4.9.4.\n#\n# podiumd 4.10.0 vs 4.9.4.\n\n"
+        "# Changes:\n"
+        "#   1. frankgateway {app}.\n"
+        "#\n\n"
+        "# frankgateway\n"
+        "- name: wearefrank/frank-gateway\n"
+        "  url: ghcr.io/wearefrank/frank-gateway\n"
+        '  version: "1.1.3"\n'
+        '  digest: "sha256:bbb"\n'
+    )
+    context = libimagesmanifest.ManifestCheckContext("4.9.4", "4.10.0", [], values, {}, chart_dir=tmp_path)
+
+    images_path.write_text(manifest.format(app="1.1.0 -> 1.1.3"), encoding="utf-8")
+    assert not any("target app" in i for i in libimagesmanifest.check_images_manifest_format(images_path, context))
+
+    images_path.write_text(manifest.format(app="1.1.0 -> 1.31.6"), encoding="utf-8")
+    issues = libimagesmanifest.check_images_manifest_format(images_path, context)
+    assert any('target app "1.31.6" != values.yaml "1.1.3"' in i for i in issues), issues
+
+
 # --- exact-vs-fuzzy Changes item collision: "Kiss's ECK-managed ..." fuzzy-matches
 # "kiss" while an exact "KISS ..." item already claims it ---
 
@@ -1061,7 +862,7 @@ def test_images_manifest_format_new_component_image_already_in_historical_manife
     """A new dependency (no baseline key) whose exact version+digest is in an earlier
     docs/images/images-4.8.0.yaml must not be flagged as missing an entry."""
     (tmp_path / "docs" / "images").mkdir(parents=True)
-    (tmp_path / "Chart.yaml").write_text(yaml.safe_dump({"dependencies": NEW_DEP_DEPS}), encoding="utf-8")
+    write_chart_dependencies(tmp_path / "Chart.yaml", NEW_DEP_DEPS)
     (tmp_path / "values.yaml").write_text(yaml.safe_dump(NEW_DEP_VALUES), encoding="utf-8")
     (tmp_path / "docs" / "images" / "images-4.8.0.yaml").write_text(
         "- name: brp-api/personen-mock\n"
@@ -1091,7 +892,7 @@ def test_images_manifest_format_new_component_image_not_in_historical_manifest(
 ):
     """No historical manifest records the repository: flagged as missing."""
     (tmp_path / "docs" / "images").mkdir(parents=True)
-    (tmp_path / "Chart.yaml").write_text(yaml.safe_dump({"dependencies": NEW_DEP_DEPS}), encoding="utf-8")
+    write_chart_dependencies(tmp_path / "Chart.yaml", NEW_DEP_DEPS)
     (tmp_path / "values.yaml").write_text(yaml.safe_dump(NEW_DEP_VALUES), encoding="utf-8")
     (tmp_path / "docs" / "images" / "images-4.8.0.yaml").write_text(
         '- name: some-other/image\n  url: ghcr.io/some-other/image\n  version: "1.0.0"\n  digest: "sha256:cccc"\n',
@@ -1113,42 +914,9 @@ def test_images_manifest_format_new_component_image_not_in_historical_manifest(
     assert any('image "brppersonenmock" changed vs 4.8.5 but has no entry' in i for i in issues)
 
 
-def test_changes_items_out_of_order_ignores_a_free_form_item(libimagesmanifest: ModuleType):
-    """A free-form item that resolves to no display name and no entry
-    sorts last in the fixer, but is never reported as out of order
-    against the resolvable item after it."""
-    text = (
-        "# Changes:\n"
-        "#   1. Renovate-integrated bumps of several helper images.\n"
-        "#   2. zac 5.0.2 -> 5.4.4.\n"
-        "#   3. redis-operator 0.25.0 -> 0.26.0.\n"
-    )
-
-    pairs = libimagesmanifest.find_images_manifest_changes_items_out_of_order(
-        text, [], {"infonl/zaakafhandelcomponent": 0, "opstree/redis-operator": 1}, {"zac": 0, "redis-operator": 1}
-    )
-
-    assert pairs == []
-
-
-def test_changes_items_out_of_order_still_flags_two_resolved_items(libimagesmanifest: ModuleType):
-    text = (
-        "# Changes:\n"
-        "#   1. Renovate-integrated bumps of several helper images.\n"
-        "#   2. redis-operator 0.25.0 -> 0.26.0.\n"
-        "#   3. zac 5.0.2 -> 5.4.4.\n"
-    )
-
-    pairs = libimagesmanifest.find_images_manifest_changes_items_out_of_order(
-        text, [], {}, {"zac": 0, "redis-operator": 1}
-    )
-
-    assert pairs == [("redis-operator 0.25.0 -> 0.26.0.", "zac 5.0.2 -> 5.4.4.")]
-
-
 def test_images_manifest_format_reports_an_entry_count_mismatch(libimagesmanifest: ModuleType, tmp_path: Path):
-    """An entry whose "name:" is not its first key is valid YAML but not
-    matched by "^-\\s*name:", so entries and comments can not be paired:
+    r"""An entry whose "name:" is not its first key is valid YAML but not
+    matched by "^-\s*name:", so entries and comments can not be paired:
     one issue, never a zip(strict=True) crash."""
     text = REAL_MANIFEST.replace(
         "- name: openpolicyagent/opa\n  url: openpolicyagent/opa\n",

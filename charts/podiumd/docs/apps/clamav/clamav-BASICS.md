@@ -7,13 +7,13 @@ ClamAV is the virus scanner of the PodiumD stack. Files that residents upload �
 ## What it is
 
 - **Upstream:** [ClamAV](https://www.clamav.net/) — open-source antivirus engine (clamd daemon + freshclam signature updater).
-- **Image:** `clamav/clamav:1.5.2` (tag pinned in `values.yaml`; repository default from subchart).
-- **Chart:** wiremind `clamav` subchart **v3.7.1** (`@wiremind` in `Chart.yaml`), vendored as `charts/podiumd/charts/clamav-3.7.1.tgz`.
+- **Image:** `clamav/clamav:1.5.5` (tag pinned in `values.yaml`; repository default from subchart).
+- **Chart:** wiremind `clamav` subchart **v3.7.3** (`@wiremind` in `Chart.yaml`), vendored as `charts/podiumd/charts/clamav-3.7.3.tgz`.
 - **Role in PodiumD:** cluster-internal scan endpoint for file uploads. Open Formulieren is the primary consumer (virus scan of form attachments).
 - **Runtime components:**
-  - `clamav-0` — **StatefulSet, 1 replica**. One container running clamd (TCP 3310) with freshclam updating signatures in-place; config injected via `clamav.clamdConfig` and `clamav.freshclamConfig` in `values.yaml`.
+  - `clamav-0` — **StatefulSet, 1 replica by default** (the chart's HPA can scale it to 5). One container running clamd (TCP 3310) with freshclam updating signatures in-place; config injected via `clamav.clamdConfig` and `clamav.freshclamConfig` in `values.yaml`.
   - ClusterIP Service `clamav` (`fullnameOverride: clamav`), port **3310/TCP** (`tcp-clamav`) — clamd's own protocol, not HTTP.
-  - Optional metrics sidecar `docker.io/sergeymakinen/clamav_exporter:v2.1.8` + ServiceMonitor, off by default (`clamav.metrics.enabled` / `clamav.metrics.serviceMonitor.enabled`), enabled by the `values-enable-observability.yaml` overlay. ServiceMonitor requires the Prometheus Operator CRD.
+  - Optional metrics sidecar `docker.io/sergeymakinen/clamav_exporter:v2.1.14` + ServiceMonitor, off by default (`clamav.metrics.enabled` / `clamav.metrics.serviceMonitor.enabled`), enabled by the `values-enable-observability.yaml` overlay. ServiceMonitor requires the Prometheus Operator CRD.
 
 Notable clamd settings from `values.yaml`: `ConcurrentDatabaseReload no` (reload database sequentially to avoid double memory usage, ~1.2 GiB vs ~2.4 GiB; scans block briefly during reload), `MaxScanSize 150M`, `MaxFileSize 100M`, `StreamMaxLength 100M` (upload-size ceiling for stream scans), `MaxThreads 10`.
 
@@ -33,7 +33,7 @@ Yes — one PVC for the signature database:
 
 ### Routing / exposure (NGINX Gateway Fabric)
 
-**Cluster-internal only.** No HTTPRoute, no public hostname. Consumers reach it at `clamav.podiumd.svc.cluster.local:3310` (clamd TCP protocol).
+**Cluster-internal only.** No HTTPRoute, no public hostname. Consumers reach it at the bare service name `clamav:3310` (which resolves to `clamav.<namespace>.svc.cluster.local:3310`, clamd TCP protocol).
 
 ### Other dependencies
 
@@ -69,7 +69,7 @@ Startup: cold start loads ~3.2M signatures from disk; the startup probe allows u
 2. **Enable:** ClamAV is deployed by default — the chart defaults set no top-level `clamav.enabled` key, and Helm treats the Chart.yaml condition `clamav.enabled` as satisfied when the path is absent. Set `clamav.enabled: false` in gemeente values to opt out. Keep the image tag pinned (`clamav.image.tag`).
 3. **Storage:** nothing to pre-provision — the 2Gi `managed-csi` PVC is created by the chart (`clamav.persistentVolume`).
 4. **First boot:** expect a slow start on an empty volume — the entrypoint runs freshclam synchronously to download the full signature database before clamd starts, then signature loading takes minutes. Watch `kubectl logs -n podiumd clamav-0` for freshclam download progress and `clamd started`.
-5. **Wire up consumers:** point the consuming application at host `clamav` (or `clamav.podiumd.svc.cluster.local`), port `3310`. For Open Formulieren, either configure this manually in the admin interface (virus-scan / ClamAV settings) or set `openformulieren.clamavConfigJob.enabled: true` to have a Job do it declaratively (see `docs/apps/openforms/openforms-BASICS.md`). For Open Inwoner, set `openinwoner.clamavConfigJob.enabled: true` (see `docs/apps/openinwoner/openinwoner-BASICS.md`) — its own declarative `site_config:` step doesn't manage these fields.
+5. **Wire up consumers:** point the consuming application at host `clamav` (or `clamav.<namespace>.svc.cluster.local` from outside the release namespace), port `3310`. For Open Formulieren, either configure this manually in the admin interface (virus-scan / ClamAV settings) or set `openformulieren.clamavConfigJob.enabled: true` to have a Job do it declaratively (see `docs/apps/openforms/openforms-BASICS.md`). For Open Inwoner, set `openinwoner.clamavConfigJob.enabled: true` (see `docs/apps/openinwoner/openinwoner-BASICS.md`) — its own declarative `site_config:` step doesn't manage these fields.
 6. **Optional monitoring:** apply the `values-enable-observability.yaml` overlay (or set `clamav.metrics.enabled: true` and `clamav.metrics.serviceMonitor.enabled: true`) for the Prometheus exporter sidecar.
 7. **Verify:**
    - `kubectl get pods -n podiumd clamav-0` — Running and Ready (startup probe passed).

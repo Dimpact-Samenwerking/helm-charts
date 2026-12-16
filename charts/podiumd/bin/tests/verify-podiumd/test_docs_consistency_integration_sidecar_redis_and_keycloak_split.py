@@ -1,17 +1,20 @@
 """End-to-end check_docs_consistency on a small podiumd-like chart in a temp git repo:
 redis-operator sidecar and keycloak/keycloak-operator split tag/sha cases."""
 
-import subprocess
-
 from pathlib import Path
 from types import ModuleType
 
 import pytest
 
-
-def git(*args, cwd):
-    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True)
-
+from tests.chart_repo import GEMEENTE_DOC_PATH
+from tests.chart_repo import IMAGES_MANIFEST_PATH
+from tests.chart_repo import UPGRADE_DOC_PATH
+from tests.chart_repo import VALUES_DELTAS_PATH
+from tests.chart_repo import commit_hop
+from tests.chart_repo import commit_text_baseline
+from tests.fixture_data import HEX_C
+from tests.fixture_data import HEX_E
+from tests.fixture_data import SHA256_E
 
 # --- sidecar image (nested under a dependency, not its primary image): row named
 # "<values_key> - <image-basename>", as update-image-version writes it ---
@@ -36,6 +39,17 @@ REDIS_UPGRADE_DOC = """\
 | redis-operator - redis | {app_source} → {app_target} | - | ACR mirror only |
 
 See [`{baseline}-to-4.9.0-values-deltas.md`]({baseline}-to-4.9.0-values-deltas.md).
+
+## Changes
+
+### redis-operator - redis {app_source} → {app_target}
+
+PodiumD 4.9.0 upgrades the **redis-operator - redis** image to {app_target},
+pinned at:
+
+- `redis-operator.redis-ha.image.tag` `{app_source}` → `{app_target}`
+
+- Image / digest: see [`images-4.9.0.yaml`](../images/images-4.9.0.yaml).
 """
 REDIS_GEMEENTE_DOC = "# Gemeente-specific notes — PodiumD {baseline} → 4.9.0\n\nNone.\n"
 REDIS_VALUES_DELTAS_DOC = (
@@ -49,7 +63,7 @@ REDIS_IMAGES_MANIFEST = """\
 # Images new or changed in podiumd 4.9.0 vs {baseline}.
 #
 # Changes:
-#   1. redis-ha {app_source} -> {app_target}
+#   1. redis-operator - redis {app_source} -> {app_target}.
 #
 # See docs/_UPGRADE_PATHS/{baseline}-to-4.9.0-upgrade.md for the operator upgrade notes.
 
@@ -71,37 +85,23 @@ def redis_values(tag, digest="abc"):
 @pytest.fixture
 def redis_sidecar_chart_repo(tmp_path: Path):
     """redis-ha's image is a sidecar under "redis-operator" (no primary "image" key),
-    matched only via canonical_sidecar_row_names, never match_dependency."""
-    repo_root = tmp_path
-    chart_dir = repo_root / "charts" / "podiumd"
-    doc_dir = chart_dir / "docs" / "_UPGRADE_PATHS"
-    images_dir = chart_dir / "docs" / "images"
-    for d in (doc_dir, images_dir):
-        d.mkdir(parents=True)
-
-    git("init", "-q", cwd=repo_root)
-    git("config", "user.email", "test@example.com", cwd=repo_root)
-    git("config", "user.name", "Test", cwd=repo_root)
-
-    (chart_dir / "Chart.yaml").write_text(REDIS_CHART_YAML)
-    (chart_dir / "values.yaml").write_text(redis_values("8.6.2"))
-    git("add", "-A", cwd=repo_root)
-    git("commit", "-q", "-m", "baseline", cwd=repo_root)
-    git("tag", "podiumd-4.8.5", cwd=repo_root)
-
-    (chart_dir / "values.yaml").write_text(redis_values("8.6.6"))
-    (doc_dir / "4.8.5-to-4.9.0-upgrade.md").write_text(
-        REDIS_UPGRADE_DOC.format(baseline="4.8.5", app_source="8.6.2", app_target="8.6.6")
+    matched only via canonical_sidecar_row_names, never match_component."""
+    chart_dir = commit_text_baseline(tmp_path, REDIS_CHART_YAML, redis_values("8.6.2"))
+    commit_hop(
+        chart_dir,
+        "bump redis-ha's redis image, row uses canonical sidecar name",
+        {
+            "values.yaml": redis_values("8.6.6"),
+            UPGRADE_DOC_PATH: REDIS_UPGRADE_DOC.format(baseline="4.8.5", app_source="8.6.2", app_target="8.6.6"),
+            GEMEENTE_DOC_PATH: REDIS_GEMEENTE_DOC.format(baseline="4.8.5"),
+            VALUES_DELTAS_PATH: REDIS_VALUES_DELTAS_DOC.format(
+                baseline="4.8.5", app_source="8.6.2", app_target="8.6.6"
+            ),
+            IMAGES_MANIFEST_PATH: REDIS_IMAGES_MANIFEST.format(
+                baseline="4.8.5", app_source="8.6.2", app_target="8.6.6"
+            ),
+        },
     )
-    (doc_dir / "4.8.5-to-4.9.0-gemeente-specific.md").write_text(REDIS_GEMEENTE_DOC.format(baseline="4.8.5"))
-    (doc_dir / "4.8.5-to-4.9.0-values-deltas.md").write_text(
-        REDIS_VALUES_DELTAS_DOC.format(baseline="4.8.5", app_source="8.6.2", app_target="8.6.6")
-    )
-    (images_dir / "images-4.9.0.yaml").write_text(
-        REDIS_IMAGES_MANIFEST.format(baseline="4.8.5", app_source="8.6.2", app_target="8.6.6")
-    )
-    git("add", "-A", cwd=repo_root)
-    git("commit", "-q", "-m", "bump redis-ha's redis image, row uses canonical sidecar name", cwd=repo_root)
 
     return chart_dir
 
@@ -112,7 +112,7 @@ def test_sidecar_row_with_canonical_name_is_verified(vp: ModuleType, redis_sidec
 
 
 def test_sidecar_row_wrong_target_app_is_caught(
-    vp: ModuleType, redis_sidecar_chart_repo, capsys: pytest.CaptureFixture[str]
+    vp: ModuleType, assert_would_change, redis_sidecar_chart_repo, capsys: pytest.CaptureFixture[str]
 ):
     doc = redis_sidecar_chart_repo / "docs" / "_UPGRADE_PATHS" / "4.8.5-to-4.9.0-upgrade.md"
     doc.write_text(REDIS_UPGRADE_DOC.format(baseline="4.8.5", app_source="8.6.2", app_target="9.9.9"))
@@ -120,15 +120,11 @@ def test_sidecar_row_wrong_target_app_is_caught(
     ok, _detail = vp.check_docs_consistency(redis_sidecar_chart_repo, upgrade_docs_baseline="4.8.5")
 
     assert ok is False
-    out = capsys.readouterr().out
-    assert (
-        'redis-operator.redis-ha.image ("redis-operator - redis") target app: values.yaml image tag is '
-        '"8.6.6", 4.8.5-to-4.9.0-upgrade.md says "9.9.9"'
-    ) in out
+    assert_would_change(capsys.readouterr().out, "+| redis-operator - redis | 8.6.2 → 8.6.6 |")
 
 
 def test_sidecar_row_wrong_source_app_vs_baseline_is_caught(
-    vp: ModuleType, redis_sidecar_chart_repo, capsys: pytest.CaptureFixture[str]
+    vp: ModuleType, assert_would_change, redis_sidecar_chart_repo, capsys: pytest.CaptureFixture[str]
 ):
     doc = redis_sidecar_chart_repo / "docs" / "_UPGRADE_PATHS" / "4.8.5-to-4.9.0-upgrade.md"
     doc.write_text(REDIS_UPGRADE_DOC.format(baseline="4.8.5", app_source="1.1.1", app_target="8.6.6"))
@@ -136,11 +132,7 @@ def test_sidecar_row_wrong_source_app_vs_baseline_is_caught(
     ok, _detail = vp.check_docs_consistency(redis_sidecar_chart_repo, upgrade_docs_baseline="4.8.5")
 
     assert ok is False
-    out = capsys.readouterr().out
-    assert (
-        'redis-operator.redis-ha.image ("redis-operator - redis") source app: podiumd-4.8.5 has "8.6.2", '
-        '4.8.5-to-4.9.0-upgrade.md says "1.1.1"'
-    ) in out
+    assert_would_change(capsys.readouterr().out, "+| redis-operator - redis | 8.6.2 → 8.6.6 |")
 
 
 def test_sidecar_row_with_old_style_phrasing_is_flagged_as_wrong_phrasing(
@@ -162,62 +154,49 @@ def test_sidecar_row_with_old_style_phrasing_is_flagged_as_wrong_phrasing(
 
 
 def test_sidecar_digest_only_repin_is_not_flagged_as_changed(
-    vp: ModuleType, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    vp: ModuleType, assert_would_change, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ):
     """A digest-only re-pin (same version) must not be flagged in -upgrade.md, which
     documents version changes only.
 
     images-4.9.0.yaml compares digests too, so its missing entry IS flagged."""
-    repo_root = tmp_path
-    chart_dir = repo_root / "charts" / "podiumd"
-    doc_dir = chart_dir / "docs" / "_UPGRADE_PATHS"
-    images_dir = chart_dir / "docs" / "images"
-    for d in (doc_dir, images_dir):
-        d.mkdir(parents=True)
-
-    git("init", "-q", cwd=repo_root)
-    git("config", "user.email", "test@example.com", cwd=repo_root)
-    git("config", "user.name", "Test", cwd=repo_root)
-
-    (chart_dir / "Chart.yaml").write_text(REDIS_CHART_YAML)
-    (chart_dir / "values.yaml").write_text(redis_values("8.6.6", digest="a" * 64))
-    git("add", "-A", cwd=repo_root)
-    git("commit", "-q", "-m", "baseline", cwd=repo_root)
-    git("tag", "podiumd-4.8.5", cwd=repo_root)
-
-    # Same version (8.6.6), digest-only re-pin.
-    (chart_dir / "values.yaml").write_text(redis_values("8.6.6", digest="b" * 64))
-    (doc_dir / "4.8.5-to-4.9.0-upgrade.md").write_text(
-        "# Upgrade guide: PodiumD 4.8.5 → 4.9.0\n\n"
-        "## Component versions (4.9.0 vs 4.8.5)\n\n"
-        "| Component | App version | Helm chart | Notes |\n"
-        "| --- | --- | --- | --- |\n\n"
-        "See [`4.8.5-to-4.9.0-values-deltas.md`](4.8.5-to-4.9.0-values-deltas.md).\n"
+    chart_dir = commit_text_baseline(tmp_path, REDIS_CHART_YAML, redis_values("8.6.6", digest="a" * 64))
+    commit_hop(
+        chart_dir,
+        "digest-only re-pin, no version change",
+        {
+            # Same version (8.6.6), digest-only re-pin.
+            "values.yaml": redis_values("8.6.6", digest="b" * 64),
+            UPGRADE_DOC_PATH: (
+                "# Upgrade guide: PodiumD 4.8.5 → 4.9.0\n\n"
+                "## Component versions (4.9.0 vs 4.8.5)\n\n"
+                "| Component | App version | Helm chart | Notes |\n"
+                "| --- | --- | --- | --- |\n\n"
+                "See [`4.8.5-to-4.9.0-values-deltas.md`](4.8.5-to-4.9.0-values-deltas.md).\n"
+            ),
+            GEMEENTE_DOC_PATH: REDIS_GEMEENTE_DOC.format(baseline="4.8.5"),
+            VALUES_DELTAS_PATH: (
+                "# Values deltas — PodiumD 4.8.5 → 4.9.0\n\nNo gemeente podiumd.yml changes are required for this hop.\n"
+            ),
+            IMAGES_MANIFEST_PATH: (
+                "# Baseline: podiumd 4.8.5 (test @ 0000000).\n"
+                "#\n"
+                "# Images new or changed in podiumd 4.9.0 vs 4.8.5.\n"
+                "#\n"
+                "# Changes:\n"
+                "#\n"
+                "# See docs/_UPGRADE_PATHS/4.8.5-to-4.9.0-upgrade.md for the operator upgrade notes.\n\n"
+                "[]\n"
+            ),
+        },
     )
-    (doc_dir / "4.8.5-to-4.9.0-gemeente-specific.md").write_text(REDIS_GEMEENTE_DOC.format(baseline="4.8.5"))
-    (doc_dir / "4.8.5-to-4.9.0-values-deltas.md").write_text(
-        "# Values deltas — PodiumD 4.8.5 → 4.9.0\n\nNo gemeente podiumd.yml changes are required for this hop.\n"
-    )
-    (images_dir / "images-4.9.0.yaml").write_text(
-        "# Baseline: podiumd 4.8.5 (test @ 0000000).\n"
-        "#\n"
-        "# Images new or changed in podiumd 4.9.0 vs 4.8.5.\n"
-        "#\n"
-        "# Changes:\n"
-        "#\n"
-        "# See docs/_UPGRADE_PATHS/4.8.5-to-4.9.0-upgrade.md for the operator upgrade notes.\n\n"
-        "[]\n"
-    )
-    git("add", "-A", cwd=repo_root)
-    git("commit", "-q", "-m", "digest-only re-pin, no version change", cwd=repo_root)
 
     ok, detail = vp.check_docs_consistency(chart_dir, upgrade_docs_baseline="4.8.5")
 
     assert ok is False, detail
     out = capsys.readouterr().out
-    assert 'sidecar/shared image "redis-operator - redis" changed' not in out
-    assert 'redis-operator - redis" but has no row in the "Component versions" table' not in out
-    assert 'image "redis-operator - redis" changed vs 4.8.5 but has no entry' in out
+    assert_would_change(out, "images/images-4.9.0.yaml (changed", "+- name: opstree/redis")
+    assert "4.8.5-to-4.9.0-upgrade.md (changed" not in out
 
 
 KEYCLOAK_SPLIT_CHART_YAML = """\
@@ -241,6 +220,24 @@ KEYCLOAK_SPLIT_UPGRADE_DOC = """\
 | keycloak-operator | {op_source} → {op_target} | 1.13.0 (unchanged) | - |
 
 See [`{baseline}-to-4.9.0-values-deltas.md`]({baseline}-to-4.9.0-values-deltas.md).
+
+## Changes
+
+### keycloak {app_source} → {app_target}
+
+The keycloak server image the operator deploys.
+
+- Image / digest: see [`images-4.9.0.yaml`](../images/images-4.9.0.yaml).
+
+### keycloak-operator {op_source} → {op_target} (chart 1.13.0, unchanged)
+
+PodiumD 4.9.0 upgrades **keycloak-operator** from app version {op_source}
+to {op_target}.
+
+- Image tag pin `keycloak-operator.operator.image.tag` `{op_source}` → `{op_target}` in
+  `charts/podiumd/values.yaml`.
+
+- Image / digest: see [`images-4.9.0.yaml`](../images/images-4.9.0.yaml).
 """
 KEYCLOAK_SPLIT_GEMEENTE_DOC = "# Gemeente-specific notes — PodiumD {baseline} → 4.9.0\n\nNone.\n"
 KEYCLOAK_SPLIT_VALUES_DELTAS_DOC = (
@@ -252,18 +249,19 @@ KEYCLOAK_SPLIT_IMAGES_MANIFEST = """\
 # Images new or changed in podiumd 4.9.0 vs {baseline}.
 #
 # Changes:
-#   1. keycloak {app_source} -> {app_target}.
-#   2. keycloak-operator {op_source} -> {op_target}.
+#   1. keycloak-operator {op_source} -> {op_target}.
+#   2. keycloak {app_source} -> {app_target}.
 #
 
 # keycloak {app_source} -> {app_target}
 - name: keycloak/keycloak
-  url: keycloak/keycloak
+  url: quay.io/keycloak/keycloak
   version: "{app_target}"
   digest: "sha256:{app_digest}"
+
 # keycloak-operator {op_source} -> {op_target}
 - name: keycloak/keycloak-operator
-  url: keycloak/keycloak-operator
+  url: quay.io/keycloak/keycloak-operator
   version: "{op_target}"
   digest: "sha256:{op_digest}"
 """
@@ -296,44 +294,30 @@ def keycloak_split_values(app_tag, app_digest, op_tag, op_digest):
 def keycloak_split_chart_repo(tmp_path: Path):
     """Chart whose digests live in a sibling "sha:" field, so the per-entry check must
     resolve the split pin (resolved_digest_pin) instead of comparing the bare tag."""
-    repo_root = tmp_path
-    chart_dir = repo_root / "charts" / "podiumd"
-    doc_dir = chart_dir / "docs" / "_UPGRADE_PATHS"
-    images_dir = chart_dir / "docs" / "images"
-    for d in (doc_dir, images_dir):
-        d.mkdir(parents=True)
-
-    git("init", "-q", cwd=repo_root)
-    git("config", "user.email", "test@example.com", cwd=repo_root)
-    git("config", "user.name", "Test", cwd=repo_root)
-
-    (chart_dir / "Chart.yaml").write_text(KEYCLOAK_SPLIT_CHART_YAML)
-    (chart_dir / "values.yaml").write_text(keycloak_split_values("26.7.2", "a" * 64, "26.6.4", "b" * 64))
-    git("add", "-A", cwd=repo_root)
-    git("commit", "-q", "-m", "baseline", cwd=repo_root)
-    git("tag", "podiumd-4.8.5", cwd=repo_root)
-
-    (chart_dir / "values.yaml").write_text(keycloak_split_values("26.7.3", "c" * 64, "26.7.3", "d" * 64))
-    (doc_dir / "4.8.5-to-4.9.0-upgrade.md").write_text(
-        KEYCLOAK_SPLIT_UPGRADE_DOC.format(
-            baseline="4.8.5", app_source="26.7.2", app_target="26.7.3", op_source="26.6.4", op_target="26.7.3"
-        )
+    chart_dir = commit_text_baseline(
+        tmp_path, KEYCLOAK_SPLIT_CHART_YAML, keycloak_split_values("26.7.2", "a" * 64, "26.6.4", "b" * 64)
     )
-    (doc_dir / "4.8.5-to-4.9.0-gemeente-specific.md").write_text(KEYCLOAK_SPLIT_GEMEENTE_DOC.format(baseline="4.8.5"))
-    (doc_dir / "4.8.5-to-4.9.0-values-deltas.md").write_text(KEYCLOAK_SPLIT_VALUES_DELTAS_DOC.format(baseline="4.8.5"))
-    (images_dir / "images-4.9.0.yaml").write_text(
-        KEYCLOAK_SPLIT_IMAGES_MANIFEST.format(
-            baseline="4.8.5",
-            app_source="26.7.2",
-            app_target="26.7.3",
-            app_digest="c" * 64,
-            op_source="26.6.4",
-            op_target="26.7.3",
-            op_digest="d" * 64,
-        )
+    commit_hop(
+        chart_dir,
+        "bump keycloak's and keycloak-operator's split tag/sha images",
+        {
+            "values.yaml": keycloak_split_values("26.7.3", "c" * 64, "26.7.3", "d" * 64),
+            UPGRADE_DOC_PATH: KEYCLOAK_SPLIT_UPGRADE_DOC.format(
+                baseline="4.8.5", app_source="26.7.2", app_target="26.7.3", op_source="26.6.4", op_target="26.7.3"
+            ),
+            GEMEENTE_DOC_PATH: KEYCLOAK_SPLIT_GEMEENTE_DOC.format(baseline="4.8.5"),
+            VALUES_DELTAS_PATH: KEYCLOAK_SPLIT_VALUES_DELTAS_DOC.format(baseline="4.8.5"),
+            IMAGES_MANIFEST_PATH: KEYCLOAK_SPLIT_IMAGES_MANIFEST.format(
+                baseline="4.8.5",
+                app_source="26.7.2",
+                app_target="26.7.3",
+                app_digest="c" * 64,
+                op_source="26.6.4",
+                op_target="26.7.3",
+                op_digest="d" * 64,
+            ),
+        },
     )
-    git("add", "-A", cwd=repo_root)
-    git("commit", "-q", "-m", "bump keycloak's and keycloak-operator's split tag/sha images", cwd=repo_root)
 
     return chart_dir
 
@@ -379,21 +363,21 @@ def test_unresolvable_entry_names_the_manifest_file_its_own_message(
 
 
 def test_split_tag_sha_path_real_mismatch_is_still_caught(
-    vp: ModuleType, keycloak_split_chart_repo, capsys: pytest.CaptureFixture[str]
+    vp: ModuleType, assert_would_change, keycloak_split_chart_repo, capsys: pytest.CaptureFixture[str]
 ):
     """A real digest mismatch on a resolved sha: field must still be caught."""
     values_path = keycloak_split_chart_repo / "values.yaml"
-    values_path.write_text(values_path.read_text().replace('"' + "c" * 64 + '"', '"' + "e" * 64 + '"'))
+    values_path.write_text(values_path.read_text().replace(f'"{HEX_C}"', f'"{HEX_E}"'))
 
     ok, _detail = vp.check_docs_consistency(keycloak_split_chart_repo, upgrade_docs_baseline="4.8.5")
     out = capsys.readouterr().out
 
     assert ok is False
-    assert 'keycloak/keycloak: values.yaml tag is "26.7.3@sha256:' + "e" * 64 in out
+    assert_would_change(out, f'+  digest: "{SHA256_E}')
 
 
 def test_sidecar_with_no_row_at_all_is_caught_as_missing(
-    vp: ModuleType, redis_sidecar_chart_repo, capsys: pytest.CaptureFixture[str]
+    vp: ModuleType, assert_would_change, redis_sidecar_chart_repo, capsys: pytest.CaptureFixture[str]
 ):
     """A changed sidecar with no row at all must be flagged: the "component changed but
     has no row" check only tracks top-level keys, so this needs a per-sidecar check."""
@@ -409,15 +393,11 @@ def test_sidecar_with_no_row_at_all_is_caught_as_missing(
     ok, _detail = vp.check_docs_consistency(redis_sidecar_chart_repo, upgrade_docs_baseline="4.8.5")
 
     assert ok is False
-    out = capsys.readouterr().out
-    assert (
-        '4.8.5-to-4.9.0-upgrade.md: sidecar/shared image "redis-operator - redis" changed vs '
-        'podiumd-4.8.5 but has no row in the "Component versions" table'
-    ) in out
+    assert_would_change(capsys.readouterr().out, "+| redis-operator - redis | 8.6.2 → 8.6.6 |")
 
 
 def test_sidecar_missing_from_images_manifest_uses_canonical_name(
-    vp: ModuleType, redis_sidecar_chart_repo, capsys: pytest.CaptureFixture[str]
+    vp: ModuleType, assert_would_change, redis_sidecar_chart_repo, capsys: pytest.CaptureFixture[str]
 ):
     """A sidecar missing from images-manifest is reported by its canonical
     "<values_key> - <image-basename>" name, not the dotted values path."""
@@ -437,7 +417,7 @@ def test_sidecar_missing_from_images_manifest_uses_canonical_name(
 
     assert ok is False
     out = capsys.readouterr().out
-    assert 'image "redis-operator - redis" changed vs 4.8.5 but has no entry' in out
+    assert_would_change(out, "+#   1. redis-operator - redis 8.6.2 -> 8.6.6.")
     assert "redis-operator.redis-ha.image" not in out
 
 

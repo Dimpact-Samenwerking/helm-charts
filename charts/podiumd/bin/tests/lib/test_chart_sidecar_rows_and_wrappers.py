@@ -50,7 +50,7 @@ def test_canonical_sidecar_row_names_dependency_sidecar(tmp_path: Path, libchart
     values = {"redis-operator": {"redis-ha": {"image": {"repository": "quay.io/opstree/redis"}}}}
     paths = [("redis-operator", "redis-ha", "image")]
 
-    names = libchartrepoandpathresolution.canonical_sidecar_row_names(tmp_path, [dep], values, paths, allow_pull=False)
+    names = libchartrepoandpathresolution.canonical_sidecar_row_names(tmp_path, [dep], values, paths)
 
     assert names == {"redis-operator - redis": ("redis-operator", "redis-ha", "image")}
 
@@ -62,7 +62,7 @@ def test_canonical_sidecar_row_names_native_component_sidecar(
     values = {"frankgateway": {"etcd": {"image": {"repository": "quay.io/coreos/etcd"}}}}
     paths = [("frankgateway", "etcd", "image")]
 
-    names = libchartrepoandpathresolution.canonical_sidecar_row_names(tmp_path, [], values, paths, allow_pull=False)
+    names = libchartrepoandpathresolution.canonical_sidecar_row_names(tmp_path, [], values, paths)
 
     assert names == {"frankgateway - etcd": ("frankgateway", "etcd", "image")}
 
@@ -74,7 +74,7 @@ def test_canonical_sidecar_row_names_excludes_native_components_own_primary_imag
     values = {"frankgateway": {"image": {"repository": "ghcr.io/wearefrank/frank-gateway"}}}
     paths = [("frankgateway", "image")]
 
-    names = libchartrepoandpathresolution.canonical_sidecar_row_names(tmp_path, [], values, paths, allow_pull=False)
+    names = libchartrepoandpathresolution.canonical_sidecar_row_names(tmp_path, [], values, paths)
 
     assert names == {}
 
@@ -82,12 +82,12 @@ def test_canonical_sidecar_row_names_excludes_native_components_own_primary_imag
 def test_canonical_sidecar_row_names_excludes_dependencys_own_primary_image(
     tmp_path: Path, libchartrepoandpathresolution: ModuleType
 ):
-    """A dependency's primary image is not a sidecar; match_dependency already covers it."""
+    """A dependency's primary image is not a sidecar; match_component already covers it."""
     dep = {"name": "zaakafhandelcomponent", "alias": "zac", "version": "1.0.297"}
     values = {"zac": {"image": {"repository": "ghcr.io/infonl/zaakafhandelcomponent"}}}
     paths = [("zac", "image")]
 
-    names = libchartrepoandpathresolution.canonical_sidecar_row_names(tmp_path, [dep], values, paths, allow_pull=False)
+    names = libchartrepoandpathresolution.canonical_sidecar_row_names(tmp_path, [dep], values, paths)
 
     assert names == {}
 
@@ -103,7 +103,7 @@ def test_canonical_sidecar_row_names_self_referential_basename_falls_back_to_pat
     values = {"redis-operator": {"redisOperator": {"image": {"repository": "quay.io/opstree/redis-operator"}}}}
     paths = [("redis-operator", "redisOperator", "image")]
 
-    names = libchartrepoandpathresolution.canonical_sidecar_row_names(tmp_path, [dep], values, paths, allow_pull=False)
+    names = libchartrepoandpathresolution.canonical_sidecar_row_names(tmp_path, [dep], values, paths)
 
     assert names == {"redis-operator - redisOperator": ("redis-operator", "redisOperator", "image")}
 
@@ -128,11 +128,9 @@ def test_canonical_sidecar_row_names_excludes_sidecar_aliasing_an_owners_primary
         ("keycloak-operator", "operator", "config", "keycloakImage"),
     ]
 
-    names = libchartrepoandpathresolution.canonical_sidecar_row_names(tmp_path, [dep], values, paths, allow_pull=False)
-    row_names = [libchartrepoandpathresolution.doc_row_name(tmp_path, [dep], values, p, paths) for p in paths]
+    names = libchartrepoandpathresolution.canonical_sidecar_row_names(tmp_path, [dep], values, paths)
 
     assert names == {}
-    assert row_names == ["keycloak", "keycloak-operator", "keycloak"]
 
 
 def test_canonical_sidecar_row_names_self_referential_basename_no_fallback_segment_is_excluded(
@@ -143,7 +141,7 @@ def test_canonical_sidecar_row_names_self_referential_basename_no_fallback_segme
     values = {"keycloak-operator": {"image": {"repository": "quay.io/keycloak/keycloak-operator"}}}
     paths = [("keycloak-operator", "image")]
 
-    names = libchartrepoandpathresolution.canonical_sidecar_row_names(tmp_path, [dep], values, paths, allow_pull=False)
+    names = libchartrepoandpathresolution.canonical_sidecar_row_names(tmp_path, [dep], values, paths)
 
     assert names == {}
 
@@ -153,7 +151,7 @@ def test_canonical_sidecar_row_names_global_shared_image(tmp_path: Path, libchar
     values = {"global": {"images": {"nginx": {"image": {"repository": "docker.io/nginxinc/nginx-unprivileged"}}}}}
     paths = [("global", "images", "nginx", "image")]
 
-    names = libchartrepoandpathresolution.canonical_sidecar_row_names(tmp_path, [], values, paths, allow_pull=False)
+    names = libchartrepoandpathresolution.canonical_sidecar_row_names(tmp_path, [], values, paths)
 
     assert names == {"nginx-unprivileged": ("global", "images", "nginx", "image")}
 
@@ -180,7 +178,7 @@ def test_canonical_sidecar_row_names_excludes_sidecar_sharing_a_global_repositor
         ("frankgateway", "dashboard", "auth", "shim", "image"),
     ]
 
-    names = libchartrepoandpathresolution.canonical_sidecar_row_names(tmp_path, deps, values, paths, allow_pull=False)
+    names = libchartrepoandpathresolution.canonical_sidecar_row_names(tmp_path, deps, values, paths)
 
     assert names == {"nginx-unprivileged": ("global", "images", "nginx")}
 
@@ -197,7 +195,7 @@ def test_canonical_sidecar_row_names_multiple_sidecars_stay_distinct(
     dep = {"name": "redis-operator", "alias": "", "version": "0.26.0"}
     paths = [("redis-operator", "redis-ha", "image"), ("redis-operator", "redis-exporter", "image")]
 
-    names = libchartrepoandpathresolution.canonical_sidecar_row_names(tmp_path, [dep], values, paths, allow_pull=False)
+    names = libchartrepoandpathresolution.canonical_sidecar_row_names(tmp_path, [dep], values, paths)
 
     assert names == {
         "redis-operator - redis": ("redis-operator", "redis-ha", "image"),
@@ -241,25 +239,19 @@ def test_subchart_template_text_no_templates_dir_returns_none(
     assert libchartrepoandpathresolution.subchart_template_text(tmp_path, dep) is None
 
 
-# --- subchart_default_repository ---
+# --- RepositoryResolver: vendored subchart default tier ---
 
 
-def test_subchart_default_repository_resolves_via_alias(tmp_path: Path, libchartrepoandpathresolution: ModuleType):
+def test_repository_resolver_subchart_default_via_alias(tmp_path: Path, libchartrepoandpathresolution: ModuleType):
     """The .tgz is keyed by the real chart name (openforms), not the alias."""
     make_tgz(tmp_path / "charts", "openforms", "1.12.0", {"image": {"repository": "openformulieren/open-forms"}})
     deps = [{"name": "openforms", "alias": "openformulieren", "version": "1.12.0"}]
-    lines = [
-        "openformulieren:",
-        "  image:",
-        '    tag: "3.4.10@sha256:aaaa"',
-    ]
-    assert (
-        libchartrepoandpathresolution.subchart_default_repository(tmp_path, lines, 3, deps)
-        == "openformulieren/open-forms"
-    )
+    values = {"openformulieren": {"image": {"tag": "3.4.10"}}}
+    resolver = libchartrepoandpathresolution.RepositoryResolver(tmp_path, deps, values)
+    assert resolver.full_repository(("openformulieren", "image")) == "docker.io/openformulieren/open-forms"
 
 
-def test_subchart_default_repository_nested_subpath(tmp_path: Path, libchartrepoandpathresolution: ModuleType):
+def test_repository_resolver_subchart_default_nested_subpath(tmp_path: Path, libchartrepoandpathresolution: ModuleType):
     make_tgz(
         tmp_path / "charts",
         "zgw-office-addin",
@@ -269,42 +261,31 @@ def test_subchart_default_repository_nested_subpath(tmp_path: Path, libchartrepo
         },
     )
     deps = [{"name": "zgw-office-addin", "version": "0.9.352"}]
-    lines = [
-        "zgw-office-addin:",
-        "  frontend:",
-        "    image:",
-        '      tag: "v0.9.352@sha256:aaaa"',
-    ]
-    assert libchartrepoandpathresolution.subchart_default_repository(tmp_path, lines, 4, deps) == "example/frontend"
+    values = {"zgw-office-addin": {"frontend": {"image": {"tag": "v0.9.352"}}}}
+    resolver = libchartrepoandpathresolution.RepositoryResolver(tmp_path, deps, values)
+    assert resolver.full_repository(("zgw-office-addin", "frontend", "image")) == "docker.io/example/frontend"
 
 
-def test_subchart_default_repository_unknown_component_returns_none(
-    tmp_path: Path, libchartrepoandpathresolution: ModuleType
-):
-    lines = ["a:", "  image:", '    tag: "1.0.0@sha256:aaaa"']
-    assert libchartrepoandpathresolution.subchart_default_repository(tmp_path, lines, 3, []) is None
+def test_repository_resolver_unknown_component_returns_none(tmp_path: Path, libchartrepoandpathresolution: ModuleType):
+    values = {"a": {"image": {"tag": "1.0.0"}}}
+    assert (
+        libchartrepoandpathresolution.RepositoryResolver(tmp_path, [], values).full_repository(("a", "image")) is None
+    )
 
 
-def test_subchart_default_repository_too_shallow_path_returns_none(
-    tmp_path: Path, libchartrepoandpathresolution: ModuleType
-):
-    lines = ['tag: "1.0.0@sha256:aaaa"']
-    assert libchartrepoandpathresolution.subchart_default_repository(tmp_path, lines, 1, [{"name": "a"}]) is None
-
-
-def test_subchart_default_repository_subchart_has_no_repository_at_path(
+def test_repository_resolver_subchart_has_no_repository_at_path(
     tmp_path: Path, libchartrepoandpathresolution: ModuleType
 ):
     make_tgz(tmp_path / "charts", "openzaak", "1.14.2", {"image": {}})
     deps = [{"name": "openzaak", "version": "1.14.2"}]
-    lines = ["openzaak:", "  image:", '    tag: "1.27.4@sha256:aaaa"']
-    assert libchartrepoandpathresolution.subchart_default_repository(tmp_path, lines, 3, deps) is None
+    values = {"openzaak": {"image": {"tag": "1.27.4"}}}
+    resolver = libchartrepoandpathresolution.RepositoryResolver(tmp_path, deps, values)
+    assert resolver.full_repository(("openzaak", "image")) is None
 
 
-def test_subchart_default_repository_caches_across_calls(
+def test_repository_resolver_reads_each_subchart_once(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    libchartpullandsubchartresolution: ModuleType,
     libchartrepoandpathresolution: ModuleType,
 ):
     make_tgz(
@@ -317,41 +298,40 @@ def test_subchart_default_repository_caches_across_calls(
         },
     )
     deps = [{"name": "openzaak", "version": "1.14.2"}]
-    lines = [
-        "openzaak:",
-        "  image:",
-        '    tag: "1.27.4@sha256:aaaa"',
-        "  worker:",
-        "    image:",
-        '      tag: "1.27.4@sha256:bbbb"',
-    ]
+    values = {"openzaak": {"image": {"tag": "1.27.4"}, "worker": {"image": {"tag": "1.27.4"}}}}
     calls = []
-    real_subchart_values = libchartpullandsubchartresolution.subchart_values
+    real_resolve_chart_values = libchartrepoandpathresolution.resolve_chart_values
 
-    def spy(chart_dir, dep):
+    def spy(chart_dir, dep, version, *, allow_pull):
         calls.append(dep["name"])
-        return real_subchart_values(chart_dir, dep)
+        return real_resolve_chart_values(chart_dir, dep, version, allow_pull=allow_pull)
 
-    monkeypatch.setattr(libchartrepoandpathresolution, "subchart_values", spy)
-    cache = {}
-    assert (
-        libchartrepoandpathresolution.subchart_default_repository(tmp_path, lines, 3, deps, cache)
-        == "openzaak/open-zaak"
-    )
-    assert (
-        libchartrepoandpathresolution.subchart_default_repository(tmp_path, lines, 6, deps, cache)
-        == "openzaak/open-zaak-worker"
-    )
-    assert calls == ["openzaak"]  # second lookup served from cache, .tgz read only once
+    monkeypatch.setattr(libchartrepoandpathresolution, "resolve_chart_values", spy)
+    resolver = libchartrepoandpathresolution.RepositoryResolver(tmp_path, deps, values)
+    assert resolver.full_repository(("openzaak", "image")) == "docker.io/openzaak/open-zaak"
+    assert resolver.full_repository(("openzaak", "worker", "image")) == "docker.io/openzaak/open-zaak-worker"
+    assert calls == ["openzaak"]  # second lookup served from the resolver's cache, .tgz read only once
 
 
-# --- chart_version_lockstep_components (self-resolving wrapper) ---
+# --- subchart_needs_vendoring ---
+
+
+def test_subchart_needs_vendoring_only_for_a_missing_tgz(tmp_path: Path, libchartrepoandpathresolution: ModuleType):
+    deps = [{"name": "openforms", "alias": "openformulieren", "version": "1.12.0"}]
+    needs = libchartrepoandpathresolution.subchart_needs_vendoring
+    assert needs(tmp_path, deps, ("openformulieren", "image")) is True
+    make_tgz(tmp_path / "charts", "openforms", "1.12.0", {})
+    assert needs(tmp_path, deps, ("openformulieren", "image")) is False
+    assert needs(tmp_path, deps, ("apiproxy", "image")) is False
+
+
+# --- chart_lockstep_components (self-resolving wrapper) ---
 
 
 def test_chart_version_lockstep_components_self_resolves_against_real_chart_dir(libchartregisteredpaths: ModuleType):
     """Without an override, chart_dir self-resolves and the real etc/settings.yaml is read."""
-    assert libchartregisteredpaths.chart_version_lockstep_components() == frozenset(
-        {"kiss-chart", "pabc", "eck-operator", "internetaakafhandeling"}
+    assert libchartregisteredpaths.chart_lockstep_components() == frozenset(
+        ("kiss-chart", "pabc", "eck-operator", "internetaakafhandeling")
     )
 
 
@@ -361,10 +341,10 @@ def test_chart_version_lockstep_components_explicit_override(libchartregisteredp
         'component_resolution:\n  chart_version_lockstep_components: ["only-this-one"]\n',
         encoding="utf-8",
     )
-    assert libchartregisteredpaths.chart_version_lockstep_components(tmp_path) == frozenset({"only-this-one"})
+    assert libchartregisteredpaths.chart_lockstep_components(tmp_path) == frozenset(("only-this-one",))
 
 
-# --- version_repository_path_for / nested_subchart_name_for / nested_subchart_registered_paths ---
+# --- version_repository_path_for ---
 
 
 def test_version_repository_path_for_default(libchartnestedsubchartidentity: ModuleType, tmp_path: Path):
@@ -389,62 +369,6 @@ def test_version_repository_path_for_none_chart_dir_returns_none(libchartnesteds
     assert libchartnestedsubchartidentity.version_repository_path_for("redis-operator", None) is None
 
 
-def test_nested_subchart_name_for_default(libchartnestedsubchartidentity: ModuleType, tmp_path: Path):
-    assert (
-        libchartnestedsubchartidentity.nested_subchart_name_for("eck-stack", "eck-elasticsearch.version", tmp_path)
-        == "eck-elasticsearch"
-    )
-    assert (
-        libchartnestedsubchartidentity.nested_subchart_name_for("eck-stack", "unregistered.version", tmp_path) is None
-    )
-
-
-def test_nested_subchart_name_for_explicit_override(libchartnestedsubchartidentity: ModuleType, tmp_path: Path):
-    (tmp_path / "etc").mkdir()
-    (tmp_path / "etc" / "settings.yaml").write_text(
-        "component_resolution:\n"
-        "  version_path_nested_subcharts:\n"
-        "    eck-stack:\n"
-        "      eck-elasticsearch.version: only-this-one\n",
-        encoding="utf-8",
-    )
-    assert (
-        libchartnestedsubchartidentity.nested_subchart_name_for("eck-stack", "eck-elasticsearch.version", tmp_path)
-        == "only-this-one"
-    )
-    assert libchartnestedsubchartidentity.nested_subchart_name_for("eck-stack", "eck-kibana.version", tmp_path) is None
-
-
-def test_nested_subchart_name_for_none_chart_dir_returns_none(libchartnestedsubchartidentity: ModuleType):
-    assert (
-        libchartnestedsubchartidentity.nested_subchart_name_for("eck-stack", "eck-elasticsearch.version", None) is None
-    )
-
-
-def test_nested_subchart_registered_paths_self_resolves_against_real_chart_dir(
-    libchartnestedsubchartidentity: ModuleType,
-):
-    """Without an override, chart_dir self-resolves and the real etc/settings.yaml is read."""
-    assert sorted(libchartnestedsubchartidentity.nested_subchart_registered_paths("eck-stack")) == sorted(
-        ["eck-elasticsearch.version", "eck-kibana.version", "eck-enterprise-search.version"]
-    )
-    assert libchartnestedsubchartidentity.nested_subchart_registered_paths("unregistered") == []
-
-
-def test_nested_subchart_registered_paths_explicit_override(libchartnestedsubchartidentity: ModuleType, tmp_path: Path):
-    (tmp_path / "etc").mkdir()
-    (tmp_path / "etc" / "settings.yaml").write_text(
-        "component_resolution:\n"
-        "  version_path_nested_subcharts:\n"
-        "    eck-stack:\n"
-        "      eck-elasticsearch.version: eck-elasticsearch\n",
-        encoding="utf-8",
-    )
-    assert libchartnestedsubchartidentity.nested_subchart_registered_paths("eck-stack", tmp_path) == [
-        "eck-elasticsearch.version"
-    ]
-
-
 # --- component_image_paths / image_paths_for (self-resolving wrappers) ---
 
 
@@ -458,6 +382,7 @@ def test_component_image_paths_self_resolves_against_real_chart_dir(libchartregi
         "kiss-chart": ["image", "settings.syncJobs.image"],
         "pabc": ["image", "migrations.image"],
         "eck-operator": ["image"],
+        "kiss-eck": ["eck-elasticsearch.image", "eck-kibana.image", "eck-enterprise-search.image"],
     }
 
 
@@ -495,8 +420,8 @@ def test_image_paths_for_explicit_override(libchartregisteredpaths: ModuleType, 
 def test_component_version_paths_self_resolves_against_real_chart_dir(libchartregisteredpaths: ModuleType):
     """Self-resolving default for the bare-version-field registry."""
     assert libchartregisteredpaths.component_version_paths() == {
-        "eck-stack": ["eck-elasticsearch.version", "eck-kibana.version"],
-        "redis-operator": ["redisOperator.imageTag"],
+        "eck-stack": ["eck-elasticsearch.version", "eck-kibana.version", "eck-enterprise-search.version"],
+        "redis-operator": ["redisOperator.imageTag", "redisOperator.initContainerImageTag"],
     }
 
 
@@ -510,7 +435,11 @@ def test_component_version_paths_explicit_override(libchartregisteredpaths: Modu
 
 
 def test_version_paths_for_self_resolves_against_real_chart_dir(libchartregisteredpaths: ModuleType):
-    assert libchartregisteredpaths.version_paths_for("eck-stack") == ["eck-elasticsearch.version", "eck-kibana.version"]
+    assert libchartregisteredpaths.version_paths_for("eck-stack") == [
+        "eck-elasticsearch.version",
+        "eck-kibana.version",
+        "eck-enterprise-search.version",
+    ]
     assert libchartregisteredpaths.version_paths_for("unregistered") == []
 
 
@@ -524,71 +453,8 @@ def test_version_paths_for_explicit_override(libchartregisteredpaths: ModuleType
     assert libchartregisteredpaths.version_paths_for("redis-operator", tmp_path) == []
 
 
-# --- doc_row_name ---
-
-
-def test_doc_row_name_dependency_primary_image_is_its_values_key(
-    tmp_path: Path, libchartrepoandpathresolution: ModuleType
-) -> None:
-    dep = {"name": "zaakafhandelcomponent", "alias": "zac", "version": "1.0.297"}
-    values = {"zac": {"image": {"repository": "ghcr.io/infonl/zaakafhandelcomponent"}}}
-    paths = [("zac", "image")]
-
-    name = libchartrepoandpathresolution.doc_row_name(tmp_path, [dep], values, ("zac", "image"), paths)
-
-    assert name == "zac"
-
-
-def test_doc_row_name_sidecar_is_its_canonical_name(tmp_path: Path, libchartrepoandpathresolution: ModuleType) -> None:
-    dep = {"name": "redis-operator", "version": "0.26.1"}
-    values = {"redis-operator": {"redis-ha": {"image": {"repository": "quay.io/opstree/redis"}}}}
-    paths = [("redis-operator", "redis-ha", "image")]
-
-    name = libchartrepoandpathresolution.doc_row_name(tmp_path, [dep], values, paths[0], paths)
-
-    assert name == "redis-operator - redis"
-
-
-def test_doc_row_name_second_path_of_a_repository_gets_the_same_name(
-    tmp_path: Path, libchartrepoandpathresolution: ModuleType
-) -> None:
-    """Two paths pinning one repository share the canonical name that
-    canonical_sidecar_row_names registers for one of them."""
-    dep = {"name": "redis-operator", "version": "0.26.1"}
-    k8s = {"image": {"repository": "docker.io/alpine/k8s"}}
-    values = {"redis-operator": {"redis-ha": {"labelMasterCronJob": k8s, "preDeleteJob": k8s}}}
-    paths = [
-        ("redis-operator", "redis-ha", "labelMasterCronJob", "image"),
-        ("redis-operator", "redis-ha", "preDeleteJob", "image"),
-    ]
-
-    names = [libchartrepoandpathresolution.doc_row_name(tmp_path, [dep], values, p, paths) for p in paths]
-
-    assert names == ["redis-operator - k8s", "redis-operator - k8s"]
-
-
-def test_doc_row_name_global_image_is_its_repository_basename(
-    tmp_path: Path, libchartrepoandpathresolution: ModuleType
-) -> None:
-    values = {"global": {"images": {"nginx": {"repository": "docker.io/nginxinc/nginx-unprivileged"}}}}
-    paths = [("global", "images", "nginx")]
-
-    name = libchartrepoandpathresolution.doc_row_name(tmp_path, [], values, paths[0], paths)
-
-    assert name == "nginx-unprivileged"
-
-
-def test_doc_row_name_native_component_primary_and_sidecar(
-    tmp_path: Path, libchartrepoandpathresolution: ModuleType
-) -> None:
-    values = {
-        "frankgateway": {
-            "image": {"repository": "ghcr.io/wearefrank/frank-gateway"},
-            "etcd": {"image": {"repository": "quay.io/coreos/etcd"}},
-        }
+def test_split_version_fields_maps_redis_operator_tags_to_image_name(libchartregisteredpaths: ModuleType):
+    assert libchartregisteredpaths.split_version_fields() == {
+        "imageTag": "imageName",
+        "initContainerImageTag": "imageName",
     }
-    paths = [("frankgateway", "image"), ("frankgateway", "etcd", "image")]
-
-    names = [libchartrepoandpathresolution.doc_row_name(tmp_path, [], values, p, paths) for p in paths]
-
-    assert names == ["frankgateway", "frankgateway - etcd"]

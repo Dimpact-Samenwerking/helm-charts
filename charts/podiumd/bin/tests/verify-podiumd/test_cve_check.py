@@ -5,15 +5,20 @@ treatment; `run` is mocked throughout, so no docker/trivy/registry call happens.
 The image-upgrade cache is read (read-only) to annotate "upgradable" findings."""
 
 import json
+import urllib.error
 
+from datetime import UTC
 from datetime import datetime
 from datetime import timedelta
-from datetime import timezone
 from pathlib import Path
 from types import ModuleType
 from types import SimpleNamespace
 
 import pytest
+
+from tests.fixture_data import SHA256_B
+from tests.fixture_data import SHA256_E
+from tests.fixture_data import raising
 
 
 def trivy_result(returncode=0, stdout="", stderr=""):
@@ -147,6 +152,117 @@ def test_run_trivy_trims_vulnerabilities_to_reporting_fields(libcvecheck: Module
     assert libcvecheck.run_trivy("org/repo:1.0.0") == [trimmed(raw)]
 
 
+def test_run_trivy_uses_the_host_network_and_the_shared_database_cache(
+    libcvecheck: ModuleType, monkeypatch: pytest.MonkeyPatch
+):
+    """No bridge veth per scan (ERR_NETWORK_CHANGED in local browsers), and one database download for all scans."""
+    commands = []
+
+    def run(cmd, **kwargs):
+        commands.append(cmd)
+        return trivy_result(stdout="{}")
+
+    monkeypatch.setattr(libcvecheck, "run", run)
+    monkeypatch.setattr(libcvecheck.shutil, "which", lambda name: f"/usr/bin/{name}")
+    libcvecheck.run_trivy("org/repo:1.0.0")
+    assert len(commands) == 1
+    cmd = commands[0]
+    docker_args = cmd[: cmd.index(libcvecheck.TRIVY_IMAGE)]
+    assert docker_args[docker_args.index("--network") + 1] == "host"
+    assert docker_args[docker_args.index("--volume") + 1] == "trivy-cache:/root/.cache/trivy"
+    assert cmd[cmd.index("--cache-backend") + 1] == "memory"
+    assert cmd[-1] == "org/repo:1.0.0"
+
+
+def test_run_trivy_without_docker_uses_the_installed_trivy(libcvecheck: ModuleType, monkeypatch: pytest.MonkeyPatch):
+    """No docker: trivy itself pulls the image from the registry, with the same scan options."""
+    commands = []
+
+    def run(cmd, **kwargs):
+        commands.append(cmd)
+        return trivy_result(stdout="{}")
+
+    monkeypatch.setattr(libcvecheck, "run", run)
+    monkeypatch.setattr(libcvecheck.shutil, "which", lambda name: "/usr/bin/trivy" if name == "trivy" else None)
+    assert libcvecheck.run_trivy("org/repo:1.0.0") == []
+    cmd = commands[0]
+    assert cmd[:4] == ["trivy", "image", "--image-src", "remote"]
+    assert "docker" not in cmd
+    assert "--ignore-unfixed" in cmd
+    assert cmd[cmd.index("--cache-backend") + 1] == "memory"
+    assert cmd[-1] == "org/repo:1.0.0"
+
+
+@pytest.mark.parametrize(
+    ("installed", "runner"),
+    [({"docker", "trivy"}, "docker"), ({"docker"}, "docker"), ({"trivy"}, "trivy"), (set(), None)],
+)
+def test_trivy_runner_prefers_docker_then_an_installed_trivy(
+    libcvecheck: ModuleType, monkeypatch: pytest.MonkeyPatch, installed: set[str], runner: str | None
+):
+    monkeypatch.setattr(libcvecheck.shutil, "which", lambda name: f"/usr/bin/{name}" if name in installed else None)
+    assert libcvecheck.trivy_runner() == runner
+
+
+@pytest.mark.parametrize(("installed", "runner"), [({"docker", "trivy"}, "trivy"), ({"docker"}, None)])
+def test_trivy_runner_skips_a_docker_whose_daemon_does_not_answer(
+    libcvecheck: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    real_is_docker_running,
+    installed: set[str],
+    runner: str | None,
+):
+    """A docker CLI with the daemon stopped (Colima off) can scan nothing: an installed trivy takes over."""
+    commands = []
+
+    def run(cmd, **kwargs):
+        commands.append(cmd)
+        return trivy_result(returncode=1, stderr="Cannot connect to the Docker daemon")
+
+    monkeypatch.setattr(libcvecheck, "is_docker_running", real_is_docker_running)
+    monkeypatch.setattr(libcvecheck, "run", run)
+    monkeypatch.setattr(libcvecheck.shutil, "which", lambda name: f"/usr/bin/{name}" if name in installed else None)
+    assert libcvecheck.trivy_runner() == runner
+    assert commands == [["docker", "info"]]
+
+
+def test_trivy_runner_asks_docker_once_per_run(
+    libcvecheck: ModuleType, monkeypatch: pytest.MonkeyPatch, real_is_docker_running
+):
+    commands = []
+
+    def run(cmd, **kwargs):
+        commands.append(cmd)
+        return trivy_result()
+
+    monkeypatch.setattr(libcvecheck, "is_docker_running", real_is_docker_running)
+    monkeypatch.setattr(libcvecheck, "run", run)
+    monkeypatch.setattr(libcvecheck.shutil, "which", lambda name: f"/usr/bin/{name}")
+    assert [libcvecheck.trivy_runner() for _ in range(3)] == ["docker"] * 3
+    assert commands == [["docker", "info"]]
+
+
+def test_is_docker_running_without_the_cli_starts_no_process(
+    libcvecheck: ModuleType, monkeypatch: pytest.MonkeyPatch, real_is_docker_running
+):
+    commands = []
+    monkeypatch.setattr(libcvecheck, "run", lambda cmd, **kw: commands.append(cmd))
+    monkeypatch.setattr(libcvecheck.shutil, "which", lambda name: None)
+    assert real_is_docker_running() is False
+    assert not commands
+
+
+def test_run_trivy_without_a_runner_fails_without_starting_a_process(
+    libcvecheck: ModuleType, monkeypatch: pytest.MonkeyPatch
+):
+    """With neither tool it must not build a docker command: that raised FileNotFoundError."""
+    commands = []
+    monkeypatch.setattr(libcvecheck, "run", lambda cmd, **kw: commands.append(cmd))
+    monkeypatch.setattr(libcvecheck.shutil, "which", lambda name: None)
+    assert libcvecheck.run_trivy("org/repo:1.0.0") is None
+    assert not commands
+
+
 def test_run_trivy_handles_missing_results_and_vulnerabilities_keys(
     libcvecheck: ModuleType, monkeypatch: pytest.MonkeyPatch
 ):
@@ -169,11 +285,11 @@ def test_run_trivy_nonzero_exit_with_parseable_output_returns_none(
 
 
 def test_digest_ref_uses_the_pinned_digest(libcvecheck: ModuleType):
-    assert libcvecheck._digest_ref("org/repo", DIGEST_A) == f"docker.io/org/repo@sha256:{DIGEST_A}"
+    assert libcvecheck.digest_ref("org/repo", DIGEST_A) == f"docker.io/org/repo@sha256:{DIGEST_A}"
 
 
 def test_digest_ref_without_a_digest_is_none(libcvecheck: ModuleType):
-    assert libcvecheck._digest_ref("org/repo", "") is None
+    assert libcvecheck.digest_ref("org/repo", "") is None
 
 
 # --- scan_cached (shared by check_cves and lib.checks.cve_diff) ---
@@ -184,7 +300,7 @@ def test_scan_cached_reports_a_hit_and_never_calls_run_trivy(
 ):
     key = libcvecheck.cache_key("org/repo", DIGEST_A)
     cached_entry = {
-        "scanned_at": datetime.now(timezone.utc).isoformat(),
+        "scanned_at": datetime.now(UTC).isoformat(),
         "vulnerabilities": [trimmed(vuln("CRITICAL", cve="CVE-CACHED"))],
     }
     old_cache = {key: cached_entry}
@@ -218,6 +334,7 @@ def test_scan_cached_reports_a_fresh_scan_and_writes_the_cache(
     new_cache = {}
     fresh_vulns = [trimmed(vuln("HIGH", cve="CVE-FRESH"))]
     monkeypatch.setattr(libcvecheck, "run_trivy", lambda ref: fresh_vulns)
+    monkeypatch.setattr(libcvecheck.shutil, "which", lambda name: f"/usr/bin/{name}")
 
     vulns, was_cached = libcvecheck.scan_cached(
         tmp_path,
@@ -233,12 +350,12 @@ def test_scan_cached_reports_a_fresh_scan_and_writes_the_cache(
     assert new_cache[key]["vulnerabilities"] == fresh_vulns
     assert libcvecheck.load_cache(tmp_path)[key]["vulnerabilities"] == fresh_vulns  # persisted, not just in-memory
     out = capsys.readouterr().out
-    assert "proposed: scanning fresh (docker pull + trivy) — org/repo:1.0.0..." in out
+    assert "proposed: scanning fresh (trivy in docker) — org/repo:1.0.0..." in out
 
 
 def test_scan_cached_stale_entry_is_not_used(libcvecheck: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     key = libcvecheck.cache_key("org/repo", DIGEST_A)
-    stale = datetime.now(timezone.utc) - timedelta(days=CVE_CACHE_TTL_DAYS + 1)
+    stale = datetime.now(UTC) - timedelta(days=CVE_CACHE_TTL_DAYS + 1)
     old_cache = {key: {"scanned_at": stale.isoformat(), "vulnerabilities": [trimmed(vuln("CRITICAL"))]}}
     fresh_vulns = [trimmed(vuln("HIGH", cve="CVE-FRESH"))]
     monkeypatch.setattr(libcvecheck, "run_trivy", lambda ref: fresh_vulns)
@@ -312,7 +429,7 @@ def test_scan_cached_default_label_is_this_image(
 
 def test_open_cache_session_new_cache_is_a_separate_copy(libcvecheck: ModuleType, tmp_path: Path):
     key = libcvecheck.cache_key("org/repo", DIGEST_A)
-    entry = {"scanned_at": datetime.now(timezone.utc).isoformat(), "vulnerabilities": []}
+    entry = {"scanned_at": datetime.now(UTC).isoformat(), "vulnerabilities": []}
     libcvecheck.save_cache(tmp_path, {key: entry})
 
     old_cache, new_cache = libcvecheck.open_cache_session(tmp_path)
@@ -321,8 +438,8 @@ def test_open_cache_session_new_cache_is_a_separate_copy(libcvecheck: ModuleType
     assert new_cache == old_cache
     assert new_cache is not old_cache  # mutating one must never affect the other
 
-    new_cache["org/other@sha256:" + "b" * 64] = {"vulnerabilities": []}
-    assert "org/other@sha256:" + "b" * 64 not in old_cache
+    new_cache[f"org/other@{SHA256_B}"] = {"vulnerabilities": []}
+    assert f"org/other@{SHA256_B}" not in old_cache
 
 
 def test_open_cache_session_empty_when_no_cache_file_exists(libcvecheck: ModuleType, tmp_path: Path):
@@ -417,7 +534,7 @@ def test_render_image_labels_own_wins_over_other_sources(libcvecheck: ModuleType
         f"spec:\n  containers:\n    - name: b\n      image: shared/img:1.0@sha256:{DIGEST_A}\n"
     )
     labels = libcvecheck.render_image_labels(rendered, {})
-    assert labels[("shared/img", "1.0", DIGEST_A)] == "own"
+    assert labels[("docker.io/shared/img", "1.0", DIGEST_A)] == "own"
 
 
 # --- per-package grouping/summarization ---
@@ -478,7 +595,23 @@ def test_check_cves_no_docker_passes_and_skips(vp: ModuleType, tmp_path: Path, m
     monkeypatch.setattr(vp.shutil, "which", lambda name: None)
     ok, detail = vp.check_cves(chart_dir, [])
     assert ok is True
-    assert "not installed" in detail
+    assert "skipped" in detail
+
+
+def test_check_cves_without_docker_scans_with_an_installed_trivy(
+    vp: ModuleType,
+    libcvecheck: ModuleType,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    chart_dir = make_chart_dir(tmp_path)
+    monkeypatch.setattr(vp.shutil, "which", lambda name: "/usr/bin/trivy" if name == "trivy" else None)
+    monkeypatch.setattr(libcvecheck, "run", sequenced_run())
+    ok, detail = vp.check_cves(chart_dir, [])
+    assert ok is True
+    assert "skipped" not in detail
+    assert "scanning fresh (trivy)" in capsys.readouterr().out
 
 
 def test_check_cves_render_failure_fails(
@@ -533,7 +666,8 @@ def test_check_cves_splits_own_partner_other_and_never_fails(
     out = capsys.readouterr().out
     assert "--- Own images ---" in out
     assert "1 CRIT, 1 LOW CVE(s)" in out  # own: per-image totals only by default, same as partner
-    assert "CVE-OWN-1" not in out and "CVE-OWN-2" not in out
+    assert "CVE-OWN-1" not in out
+    assert "CVE-OWN-2" not in out
 
     assert "--- Partner-vendor images ---" in out
     assert "[Maykin]" in out
@@ -545,7 +679,7 @@ def test_check_cves_splits_own_partner_other_and_never_fails(
     assert "CVE-OTHER-1" not in out  # totals only by default, no individual CVE IDs
 
     # a per-image progress line per uncached scan, so a slow trivy pull doesn't look hung
-    scan_lines = [line for line in out.splitlines() if "scanning fresh" in line and "docker pull + trivy" in line]
+    scan_lines = [line for line in out.splitlines() if "scanning fresh" in line and "trivy in docker" in line]
     assert len(scan_lines) == 3
     assert any(line.startswith("  [1/3] this image: scanning fresh ") for line in scan_lines)
     assert any(line.startswith("  [3/3] this image: scanning fresh ") for line in scan_lines)
@@ -568,8 +702,8 @@ def test_check_cves_marks_upgradable_from_image_upgrade_cache(
         chart_dir,
         {
             libimageupgradecache.cache_key("ghcr.io/wearefrank/frank-gateway", "104"): {
-                "checked_at": datetime.now(timezone.utc).isoformat(),
-                "newest": "105",
+                "checked_at": datetime.now(UTC).isoformat(),
+                "newer": ["105"],
             },
         },
     )
@@ -604,13 +738,13 @@ def test_check_cves_stale_upgrade_cache_entry_not_marked_upgradable(
     chart_dir = make_chart_dir(tmp_path)
     monkeypatch.setattr(vp.shutil, "which", lambda name: "/usr/bin/docker")
 
-    stale = datetime.now(timezone.utc) - timedelta(days=1 + 1)
+    stale = datetime.now(UTC) - timedelta(days=1 + 1)
     libimageupgradecache.save_cache(
         chart_dir,
         {
             libimageupgradecache.cache_key("ghcr.io/wearefrank/frank-gateway", "104"): {
                 "checked_at": stale.isoformat(),
-                "newest": "105",
+                "newer": ["105"],
             },
         },
     )
@@ -736,7 +870,9 @@ def test_print_bucket_report_totals_mode_never_itemizes_even_high_severity(
     assert "docker.io/maykinmedia/objects-api:1.0.0 [Maykin]\n" in out
     assert "upgradable" not in out
     assert "1 CRIT, 1 HIGH, 1 MEDIUM CVE(s)" in out
-    assert "CVE-1" not in out and "CVE-2" not in out and "CVE-3" not in out
+    assert "CVE-1" not in out
+    assert "CVE-2" not in out
+    assert "CVE-3" not in out
     assert "openssl" not in out
 
 
@@ -843,7 +979,7 @@ def test_check_cves_cache_hit_skips_scanning(
         chart_dir,
         {
             key: {
-                "scanned_at": datetime.now(timezone.utc).isoformat(),
+                "scanned_at": datetime.now(UTC).isoformat(),
                 "vulnerabilities": [trimmed(vuln("CRITICAL", cve="CVE-CACHED"))],
             },
         },
@@ -875,7 +1011,7 @@ def test_check_cves_expired_cache_entry_rescans(
     chart_dir = make_chart_dir(tmp_path)
     monkeypatch.setattr(vp.shutil, "which", lambda name: "/usr/bin/docker")
     key = libcvecheck.cache_key("ghcr.io/wearefrank/frank-gateway", DIGEST_A)
-    stale = datetime.now(timezone.utc) - timedelta(days=CVE_CACHE_TTL_DAYS + 1)
+    stale = datetime.now(UTC) - timedelta(days=CVE_CACHE_TTL_DAYS + 1)
     libcvecheck.save_cache(
         chart_dir,
         {
@@ -901,9 +1037,9 @@ def test_check_cves_preserves_entries_for_unpinned_images(
     entries now age out on their own TTL."""
     chart_dir = make_chart_dir(tmp_path)
     monkeypatch.setattr(vp.shutil, "which", lambda name: "/usr/bin/docker")
-    unrelated_key = "org/proposed-candidate@sha256:" + "e" * 64
+    unrelated_key = f"org/proposed-candidate@{SHA256_E}"
     unrelated_entry = {
-        "scanned_at": datetime.now(timezone.utc).isoformat(),
+        "scanned_at": datetime.now(UTC).isoformat(),
         "vulnerabilities": [trimmed(vuln("CRITICAL", cve="CVE-PROPOSED"))],
     }
     libcvecheck.save_cache(chart_dir, {unrelated_key: unrelated_entry})
@@ -930,3 +1066,67 @@ def test_check_cves_still_updates_its_own_currently_pinned_targets(
     assert ok is True
     saved = libcvecheck.load_cache(chart_dir)
     assert libcvecheck.cache_key("ghcr.io/wearefrank/frank-gateway", DIGEST_A) in saved
+
+
+# --- resolve_scan_digest: a cache key for an unpinned tag ---
+
+
+def test_resolve_scan_digest_keeps_a_pinned_digest(libcvecheck: ModuleType, monkeypatch: pytest.MonkeyPatch):
+    def fail_if_called(*_args):
+        pytest.fail("a pinned digest needs no registry lookup")
+
+    monkeypatch.setattr(libcvecheck, "registry_tag_exists", fail_if_called)
+    assert libcvecheck.resolve_scan_digest("org/repo", "1.0.0", DIGEST_A) == DIGEST_A
+
+
+def test_resolve_scan_digest_looks_up_an_unpinned_tag(libcvecheck: ModuleType, monkeypatch: pytest.MonkeyPatch):
+    calls = []
+
+    def live(host, repo, tag):
+        calls.append((host, repo, tag))
+        return True, f"sha256:{DIGEST_B}"
+
+    monkeypatch.setattr(libcvecheck, "registry_tag_exists", live)
+    assert libcvecheck.resolve_scan_digest("docker.elastic.co/elasticsearch/elasticsearch", "8.19.23", None) == DIGEST_B
+    assert calls == [("docker.elastic.co", "elasticsearch/elasticsearch", "8.19.23")]
+
+
+@pytest.mark.parametrize(
+    "lookup",
+    [
+        lambda host, repo, tag: (False, None),
+        raising(urllib.error.URLError("network down")),
+    ],
+    ids=["tag-missing", "network-error"],
+)
+def test_resolve_scan_digest_none_when_the_lookup_fails(
+    libcvecheck: ModuleType, monkeypatch: pytest.MonkeyPatch, lookup
+):
+    monkeypatch.setattr(libcvecheck, "registry_tag_exists", lookup)
+    assert libcvecheck.resolve_scan_digest("org/repo", "1.0.0", None) is None
+
+
+def test_check_cves_scans_an_unpinned_image_once_across_runs(
+    vp: ModuleType, libcvecheck: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """An image without a digest is scanned by the digest its tag resolves to, so the next run is a cache hit."""
+    chart_dir = make_chart_dir(
+        tmp_path,
+        values='kiss-eck:\n  image:\n    repository: docker.elastic.co/kibana/kibana\n    tag: "8.19.23"\n',
+    )
+    monkeypatch.setattr(vp.shutil, "which", lambda name: "/usr/bin/docker")
+    monkeypatch.setattr(libcvecheck, "registry_tag_exists", lambda host, repo, tag: (True, f"sha256:{DIGEST_C}"))
+    scanned = []
+
+    def run(cmd, **kwargs):
+        scanned.append(cmd[-1])
+        return trivy_result(stdout="{}")
+
+    monkeypatch.setattr(libcvecheck, "run", run)
+
+    vp.check_cves(chart_dir, [])
+    assert scanned == [f"docker.elastic.co/kibana/kibana@sha256:{DIGEST_C}"]
+
+    scanned.clear()
+    vp.check_cves(chart_dir, [])
+    assert scanned == []

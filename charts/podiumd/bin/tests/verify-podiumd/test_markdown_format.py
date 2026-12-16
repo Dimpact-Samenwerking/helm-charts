@@ -4,6 +4,8 @@ check_baseline_doc_set."""
 from pathlib import Path
 from types import ModuleType
 
+import pytest
+
 
 def test_markdown_format_passes_for_well_formed_doc(libdocsconsistencymarkdown: ModuleType, tmp_path: Path):
     doc = tmp_path / "doc.md"
@@ -78,6 +80,14 @@ def test_doc_title_flags_stale_baseline(libdocsconsistencymarkdown: ModuleType, 
     assert "does not read" in issues[0]
 
 
+@pytest.mark.parametrize("title", ["# PodiumD 14.8.5 → 4.9.0", "# PodiumD 4.8.5 → 4.9.01"])
+def test_doc_title_compares_whole_versions(libdocsconsistencymarkdown: ModuleType, tmp_path: Path, title: str):
+    """ "14.8.5" contains "4.8.5" but is another version, as for fix-doc-consistency's rewrite."""
+    doc = tmp_path / "doc.md"
+    doc.write_text(f"{title}\n")
+    assert len(libdocsconsistencymarkdown.check_doc_title(doc, "4.8.5", "4.9.0")) == 1
+
+
 def test_doc_title_handles_empty_file(libdocsconsistencymarkdown: ModuleType, tmp_path: Path):
     doc = tmp_path / "doc.md"
     doc.write_text("")
@@ -107,11 +117,11 @@ def test_check_baseline_doc_set_all_three_missing(libdocsconsistencymarkdown: Mo
 
 
 def test_check_baseline_doc_set_all_present_and_valid(libdocsconsistencymarkdown: ModuleType, tmp_path: Path):
-    for suffix, title in [
+    for suffix, title in (
         ("upgrade", "Upgrade guide"),
         ("gemeente-specific", "Gemeente-specific notes"),
         ("values-deltas", "Values deltas"),
-    ]:
+    ):
         (tmp_path / f"4.8.5-to-4.9.0-{suffix}.md").write_text(f"# {title} — PodiumD 4.8.5 → 4.9.0\n\ncontent\n")
     assert libdocsconsistencymarkdown.check_baseline_doc_set(tmp_path, "4.8.5", "4.9.0") == []
 

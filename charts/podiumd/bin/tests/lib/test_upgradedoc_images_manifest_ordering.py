@@ -1,17 +1,24 @@
 """lib.upgradedoc -- images-manifest entry ordering, grouping, and faulty-header detection."""
 
 from types import ModuleType
+from typing import NamedTuple
+
+from tests.fixture_data import SHA256_A
+from tests.fixture_data import SHA256_B
+from tests.fixture_data import SHA256_C
+from tests.fixture_data import SHA256_D
+from tests.fixture_data import SHA256_E
 
 GLOBAL_IMAGES_VALUES = {
     "global": {
         "images": {
-            "nginx": {"repository": "nginxinc/nginx-unprivileged", "tag": "1.31.5@sha256:" + "a" * 64},
-            "curl": {"repository": "curlimages/curl", "tag": "8.22.0@sha256:" + "b" * 64},
-            "busybox": {"repository": "library/busybox", "tag": "1.38.0-glibc@sha256:" + "c" * 64},
-            "redis": {"repository": "redis", "tag": "8.10.1@sha256:" + "d" * 64},
+            "nginx": {"repository": "nginxinc/nginx-unprivileged", "tag": f"1.31.5@{SHA256_A}"},
+            "curl": {"repository": "curlimages/curl", "tag": f"8.22.0@{SHA256_B}"},
+            "busybox": {"repository": "library/busybox", "tag": f"1.38.0-glibc@{SHA256_C}"},
+            "redis": {"repository": "redis", "tag": f"8.10.1@{SHA256_D}"},
         }
     },
-    "zac": {"image": {"repository": "ghcr.io/infonl/zaakafhandelcomponent", "tag": "5.4.3@sha256:" + "e" * 64}},
+    "zac": {"image": {"repository": "ghcr.io/infonl/zaakafhandelcomponent", "tag": f"5.4.3@{SHA256_E}"}},
 }
 GLOBAL_IMAGES_CANONICAL_NAMES = {
     "nginx-unprivileged": ("global", "images", "nginx"),
@@ -49,14 +56,10 @@ def test_is_primary_image_path_version_paths_for_field_is_primary(libchartregist
 
 
 def test_is_primary_image_path_eck_stack_registered_version_fields_are_primary(libchartregisteredpaths: ModuleType):
-    """eck-stack's registered eck-elasticsearch and eck-kibana are co-equal primaries; unregistered
-    eck-enterprise-search stays a sidecar needing its own header."""
+    """eck-stack's registered version fields are co-equal primaries, eck-enterprise-search too."""
     deps = [{"name": "eck-stack", "alias": "kiss-eck", "version": "1.0.0"}]
-    assert libchartregisteredpaths.is_primary_image_path(("kiss-eck", "eck-elasticsearch", "version"), deps) is True
-    assert libchartregisteredpaths.is_primary_image_path(("kiss-eck", "eck-kibana", "version"), deps) is True
-    assert (
-        libchartregisteredpaths.is_primary_image_path(("kiss-eck", "eck-enterprise-search", "version"), deps) is False
-    )
+    for resource in ("eck-elasticsearch", "eck-kibana", "eck-enterprise-search"):
+        assert libchartregisteredpaths.is_primary_image_path(("kiss-eck", resource, "version"), deps) is True
 
 
 def test_is_primary_image_path_no_owning_dependency_is_primary(libchartregisteredpaths: ModuleType):
@@ -147,7 +150,7 @@ def test_header_name_segment_no_version_no_parenthetical_never_truncated(libupgr
     )
 
 
-# --- find_images_manifest_faulty_headers ---
+# --- find_faulty_manifest_headers ---
 
 REDIS_OPERATOR_DEPS = [{"name": "redis-operator", "version": "1.0.0"}]
 
@@ -171,11 +174,17 @@ def test_find_images_manifest_faulty_headers_correct_sidecar_header_is_not_flagg
     lines = text.splitlines()
     entries = [{"name": "redis-operator", "version": "0.26.0"}, {"name": "redis-ha", "version": "8.6.6"}]
     entry_line_indices = _entry_line_indices(lines)
-    current_paths = {("redis-operator", "image"): "0.26.0", ("redis-operator", "redis-ha", "image"): "8.6.6"}
-    repo_map = {"redis-operator": ("redis-operator", "image"), "redis-ha": ("redis-operator", "redis-ha", "image")}
+    current_paths = {
+        ("redis-operator", "redisOperator", "imageTag"): "0.26.0",
+        ("redis-operator", "redis-ha", "image"): "8.6.6",
+    }
+    repo_map = {
+        "redis-operator": ("redis-operator", "redisOperator", "imageTag"),
+        "redis-ha": ("redis-operator", "redis-ha", "image"),
+    }
     canonical_names = {"redis-operator - redis": ("redis-operator", "redis-ha", "image")}
 
-    problems = libupgradedocmanifestordering.find_images_manifest_faulty_headers(
+    problems = libupgradedocmanifestordering.find_faulty_manifest_headers(
         libupgradedocmanifestordering.ParsedManifest(entries, entry_line_indices, lines),
         libupgradedocmanifestordering.EntryResolution(REDIS_OPERATOR_DEPS, current_paths, repo_map, canonical_names),
     )
@@ -198,11 +207,17 @@ def test_find_images_manifest_faulty_headers_sidecar_sharing_parents_plain_heade
     lines = text.splitlines()
     entries = [{"name": "redis-operator", "version": "0.26.0"}, {"name": "redis-ha", "version": "8.6.6"}]
     entry_line_indices = _entry_line_indices(lines)
-    current_paths = {("redis-operator", "image"): "0.26.0", ("redis-operator", "redis-ha", "image"): "8.6.6"}
-    repo_map = {"redis-operator": ("redis-operator", "image"), "redis-ha": ("redis-operator", "redis-ha", "image")}
+    current_paths = {
+        ("redis-operator", "redisOperator", "imageTag"): "0.26.0",
+        ("redis-operator", "redis-ha", "image"): "8.6.6",
+    }
+    repo_map = {
+        "redis-operator": ("redis-operator", "redisOperator", "imageTag"),
+        "redis-ha": ("redis-operator", "redis-ha", "image"),
+    }
     canonical_names = {"redis-operator - redis": ("redis-operator", "redis-ha", "image")}
 
-    problems = libupgradedocmanifestordering.find_images_manifest_faulty_headers(
+    problems = libupgradedocmanifestordering.find_faulty_manifest_headers(
         libupgradedocmanifestordering.ParsedManifest(entries, entry_line_indices, lines),
         libupgradedocmanifestordering.EntryResolution(REDIS_OPERATOR_DEPS, current_paths, repo_map, canonical_names),
     )
@@ -220,7 +235,7 @@ def test_find_images_manifest_faulty_headers_sidecar_header_naming_wrong_compone
     repo_map = {"redis-ha": ("redis-operator", "redis-ha", "image")}
     canonical_names = {"redis-operator - redis": ("redis-operator", "redis-ha", "image")}
 
-    problems = libupgradedocmanifestordering.find_images_manifest_faulty_headers(
+    problems = libupgradedocmanifestordering.find_faulty_manifest_headers(
         libupgradedocmanifestordering.ParsedManifest(entries, entry_line_indices, lines),
         libupgradedocmanifestordering.EntryResolution(REDIS_OPERATOR_DEPS, current_paths, repo_map, canonical_names),
     )
@@ -240,7 +255,7 @@ def test_find_images_manifest_faulty_headers_digest_changed_sidecar_not_flagged(
     repo_map = {"redis-ha": ("redis-operator", "redis-ha", "image")}
     canonical_names = {"redis-operator - redis": ("redis-operator", "redis-ha", "image")}
 
-    problems = libupgradedocmanifestordering.find_images_manifest_faulty_headers(
+    problems = libupgradedocmanifestordering.find_faulty_manifest_headers(
         libupgradedocmanifestordering.ParsedManifest(entries, entry_line_indices, lines),
         libupgradedocmanifestordering.EntryResolution(REDIS_OPERATOR_DEPS, current_paths, repo_map, canonical_names),
     )
@@ -284,7 +299,7 @@ def test_find_images_manifest_faulty_headers_primary_entry_never_checked(
         assert path == repo_map[entry["name"]]
         assert libchartregisteredpaths.is_primary_image_path(path, deps) is True
 
-    problems = libupgradedocmanifestordering.find_images_manifest_faulty_headers(
+    problems = libupgradedocmanifestordering.find_faulty_manifest_headers(
         libupgradedocmanifestordering.ParsedManifest(entries, entry_line_indices, lines),
         libupgradedocmanifestordering.EntryResolution(deps, current_paths, repo_map, {}),
     )
@@ -298,7 +313,7 @@ def test_find_images_manifest_faulty_headers_unresolvable_entry_skipped(libupgra
     entries = [{"name": "does-not-exist", "version": "1.0.0"}]
     entry_line_indices = _entry_line_indices(lines)
 
-    problems = libupgradedocmanifestordering.find_images_manifest_faulty_headers(
+    problems = libupgradedocmanifestordering.find_faulty_manifest_headers(
         libupgradedocmanifestordering.ParsedManifest(entries, entry_line_indices, lines),
         libupgradedocmanifestordering.EntryResolution([], {}, {}, {}),
     )
@@ -317,7 +332,7 @@ def test_find_images_manifest_faulty_headers_orphan_top_level_block_is_exempt(
     current_paths = {("keycloak", "image"): "26.7.2"}
     repo_map = {"keycloak/keycloak": ("keycloak", "image")}
 
-    problems = libupgradedocmanifestordering.find_images_manifest_faulty_headers(
+    problems = libupgradedocmanifestordering.find_faulty_manifest_headers(
         libupgradedocmanifestordering.ParsedManifest(entries, entry_line_indices, lines),
         libupgradedocmanifestordering.EntryResolution(
             [{"name": "keycloak-operator", "version": "1.0.0"}], current_paths, repo_map, {}
@@ -341,54 +356,61 @@ def test_find_images_manifest_faulty_headers_version_paths_for_primary_is_exempt
     current_paths = {("redis-operator", "redisOperator", "imageTag"): "0.26.0"}
     repo_map = {"opstree/redis-operator": ("redis-operator", "redisOperator", "imageTag")}
 
-    problems = libupgradedocmanifestordering.find_images_manifest_faulty_headers(
+    problems = libupgradedocmanifestordering.find_faulty_manifest_headers(
         libupgradedocmanifestordering.ParsedManifest(entries, entry_line_indices, lines),
         libupgradedocmanifestordering.EntryResolution(REDIS_OPERATOR_DEPS, current_paths, repo_map, {}),
     )
     assert problems == []
 
 
-# --- images_manifest_entry_order_key ---
+# --- path_order_key ---
 
 
-def test_images_manifest_entry_order_key_primary_uses_values_key_index(libupgradedocmanifestordering: ModuleType):
+def test_path_order_key_primary_uses_values_key_index(libupgradedocmanifestordering: ModuleType):
     deps = [{"name": "zac", "version": "1.0.0"}]
     key_order = ["redis-operator", "zac"]
-    assert libupgradedocmanifestordering.images_manifest_entry_order_key(("zac", "image"), deps, key_order) == (1, 0)
+    assert libupgradedocmanifestordering.path_order_key(("zac", "image"), deps, key_order) == (1, 0)
 
 
-def test_images_manifest_entry_order_key_sidecar_sorts_after_primary(libupgradedocmanifestordering: ModuleType):
+def test_path_order_key_sidecar_sorts_after_primary(libupgradedocmanifestordering: ModuleType):
     deps = [{"name": "redis-operator", "version": "1.0.0"}]
     key_order = ["redis-operator", "zac"]
-    assert libupgradedocmanifestordering.images_manifest_entry_order_key(
-        ("redis-operator", "redis-ha", "image"), deps, key_order
-    ) == (
+    assert libupgradedocmanifestordering.path_order_key(("redis-operator", "redis-ha", "image"), deps, key_order) == (
         0,
         1,
     )
 
 
-def test_images_manifest_entry_order_key_unresolved_path_sorts_last(libupgradedocmanifestordering: ModuleType):
+def test_path_order_key_unresolved_path_sorts_last(libupgradedocmanifestordering: ModuleType):
     """An unresolved entry sorts last, like component_order_key's no-dependency sentinel."""
     key_order = ["redis-operator", "zac"]
-    assert libupgradedocmanifestordering.images_manifest_entry_order_key(None, deps=[], key_order=key_order) == (2, 1)
+    assert libupgradedocmanifestordering.path_order_key(None, deps=[], key_order=key_order) == (2, 1)
 
 
-def test_images_manifest_entry_order_key_unknown_values_key_sorts_last(libupgradedocmanifestordering: ModuleType):
+def test_path_order_key_unknown_values_key_sorts_last(libupgradedocmanifestordering: ModuleType):
     """A path[0] missing from key_order sorts last instead of crashing."""
     deps = [{"name": "mystery", "version": "1.0.0"}]
     key_order = ["redis-operator", "zac"]
-    assert libupgradedocmanifestordering.images_manifest_entry_order_key(("mystery", "image"), deps, key_order) == (
+    assert libupgradedocmanifestordering.path_order_key(("mystery", "image"), deps, key_order) == (
         2,
         0,
     )
 
 
-# --- find_images_manifest_out_of_order_names / sort_images_manifest_entries ---
+# --- sort_images_manifest_entries ---
 
 
-def _images_manifest_two_component_fixture():
-    """zac then redis-operator, each with its own comment; `values` has real image blocks so
+class _TwoComponentManifest(NamedTuple):
+    """An images manifest and the sort inputs that resolve its entries."""
+
+    text: str
+    deps: list[dict[str, str]]
+    values: dict[str, dict[str, dict[str, str]]]
+    repo_map: dict[str, tuple[str, ...]]
+
+
+def _images_manifest_two_component_fixture() -> _TwoComponentManifest:
+    """zac then redis-operator, each with its own comment; `values` has the real pin fields so
     sort_images_manifest_entries can resolve the entries itself."""
     text = (
         "# zac 5.0.2 -> 5.4.4\n"
@@ -399,56 +421,25 @@ def _images_manifest_two_component_fixture():
         "- name: opstree/redis-operator\n"
         '  version: "0.26.0"\n'
     )
-    entries = [
-        {"name": "infonl/zaakafhandelcomponent", "version": "5.4.4"},
-        {"name": "opstree/redis-operator", "version": "0.26.0"},
-    ]
     deps = [
         {"name": "zaakafhandelcomponent", "alias": "zac", "version": "1.0.0"},
         {"name": "redis-operator", "version": "1.0.0"},
     ]
-    values = {"redis-operator": {"image": {"tag": "0.26.0"}}, "zac": {"image": {"tag": "5.4.4"}}}
-    current_paths = {("zac", "image"): "5.4.4", ("redis-operator", "image"): "0.26.0"}
-    repo_map = {"infonl/zaakafhandelcomponent": ("zac", "image"), "opstree/redis-operator": ("redis-operator", "image")}
-    key_order = ["redis-operator", "zac"]
-    return text, entries, deps, values, current_paths, repo_map, key_order
-
-
-def test_find_images_manifest_out_of_order_names_detects_violation(libupgradedocmanifestordering: ModuleType):
-    text, entries, deps, _values, current_paths, repo_map, key_order = _images_manifest_two_component_fixture()
-    lines = text.splitlines()
-    entry_line_indices = _entry_line_indices(lines)
-
-    violations = libupgradedocmanifestordering.find_images_manifest_out_of_order_names(
-        libupgradedocmanifestordering.ParsedManifest(entries, entry_line_indices, lines),
-        libupgradedocmanifestordering.EntryResolution(deps, current_paths, repo_map, {}),
-        key_order,
-    )
-    assert violations == [("zac", "redis-operator")]
-
-
-def test_find_images_manifest_out_of_order_names_correctly_ordered_reports_nothing(
-    libupgradedocmanifestordering: ModuleType,
-):
-    text, entries, deps, _values, current_paths, repo_map, key_order = _images_manifest_two_component_fixture()
-    lines = text.splitlines()
-    entry_line_indices = _entry_line_indices(lines)
-    key_order = ["zac", "redis-operator"]  # now matches the manifest's actual order
-
-    violations = libupgradedocmanifestordering.find_images_manifest_out_of_order_names(
-        libupgradedocmanifestordering.ParsedManifest(entries, entry_line_indices, lines),
-        libupgradedocmanifestordering.EntryResolution(deps, current_paths, repo_map, {}),
-        key_order,
-    )
-    assert violations == []
+    values = {"redis-operator": {"redisOperator": {"imageTag": "0.26.0"}}, "zac": {"image": {"tag": "5.4.4"}}}
+    repo_map = {
+        "infonl/zaakafhandelcomponent": ("zac", "image"),
+        "opstree/redis-operator": ("redis-operator", "redisOperator", "imageTag"),
+    }
+    return _TwoComponentManifest(text, deps, values, repo_map)
 
 
 def test_sort_images_manifest_entries_reorders_to_match_values_yaml(libupgradedocmanifestordering: ModuleType):
-    text, _entries, deps, values, _current_paths, repo_map, _key_order = _images_manifest_two_component_fixture()
+    fixture = _images_manifest_two_component_fixture()
     # values' own dict insertion order (redis-operator, zac) IS values_key_order's source.
 
     new_text, moved = libupgradedocmanifestordering.sort_images_manifest_entries(
-        text, libupgradedocmanifestordering.ManifestSortContext(deps, values, repo_map, {})
+        fixture.text,
+        libupgradedocmanifestordering.ManifestSortContext(fixture.deps, fixture.values, fixture.repo_map, {}),
     )
 
     assert moved == [("redis-operator", 2, 1), ("zac", 1, 2)]
@@ -459,14 +450,14 @@ def test_sort_images_manifest_entries_reorders_to_match_values_yaml(libupgradedo
 
 
 def test_sort_images_manifest_entries_already_ordered_reports_nothing(libupgradedocmanifestordering: ModuleType):
-    text, _entries, deps, values, _current_paths, repo_map, _key_order = _images_manifest_two_component_fixture()
-    values = {"zac": values["zac"], "redis-operator": values["redis-operator"]}  # matches manifest's actual order
+    fixture = _images_manifest_two_component_fixture()
+    values = {"zac": fixture.values["zac"], "redis-operator": fixture.values["redis-operator"]}  # manifest's order
 
     new_text, moved = libupgradedocmanifestordering.sort_images_manifest_entries(
-        text, libupgradedocmanifestordering.ManifestSortContext(deps, values, repo_map, {})
+        fixture.text, libupgradedocmanifestordering.ManifestSortContext(fixture.deps, values, fixture.repo_map, {})
     )
     assert moved == []
-    assert new_text == text
+    assert new_text == fixture.text
 
 
 def test_sort_images_manifest_entries_inserts_missing_blank_line_between_groups(
@@ -488,8 +479,11 @@ def test_sort_images_manifest_entries_inserts_missing_blank_line_between_groups(
         {"name": "zaakafhandelcomponent", "alias": "zac", "version": "1.0.0"},
         {"name": "redis-operator", "version": "1.0.0"},
     ]
-    values = {"zac": {"image": {"tag": "5.4.4"}}, "redis-operator": {"image": {"tag": "0.26.0"}}}
-    repo_map = {"infonl/zaakafhandelcomponent": ("zac", "image"), "opstree/redis-operator": ("redis-operator", "image")}
+    values = {"zac": {"image": {"tag": "5.4.4"}}, "redis-operator": {"redisOperator": {"imageTag": "0.26.0"}}}
+    repo_map = {
+        "infonl/zaakafhandelcomponent": ("zac", "image"),
+        "opstree/redis-operator": ("redis-operator", "redisOperator", "imageTag"),
+    }
 
     new_text, moved = libupgradedocmanifestordering.sort_images_manifest_entries(
         text, libupgradedocmanifestordering.ManifestSortContext(deps, values, repo_map, {})
@@ -498,6 +492,39 @@ def test_sort_images_manifest_entries_inserts_missing_blank_line_between_groups(
     assert moved == []
     assert '  version: "5.4.4"\n\n# redis-operator 0.25.0 -> 0.26.0\n' in new_text
     assert '"5.4.4"\n# redis-operator' not in new_text  # the original, separator-less join is gone
+
+
+def test_sort_images_manifest_entries_group_moved_to_end_leaves_no_trailing_blank_line(
+    libupgradedocmanifestordering: ModuleType,
+):
+    """Regression: a group moved to the end drops the separator that followed it.
+
+    fix-doc-consistency appended ita's poller before its web image; the swap left
+    images-4.9.4.yaml ending in a blank line."""
+    text = (
+        "# ita 3.3.2 -> 3.3.4\n"
+        "- name: interne-taak-afhandeling/internetaakafhandeling.poller\n"
+        '  version: "3.3.4"\n'
+        "\n"
+        "# ita 3.3.2 -> 3.3.4\n"
+        "- name: interne-taak-afhandeling/internetaakafhandeling.web\n"
+        '  version: "3.3.4"\n'
+    )
+    deps = [{"name": "internetaakafhandeling", "alias": "ita", "version": "3.3.4"}]
+    values = {"ita": {"web": {"image": {"tag": "3.3.4"}}, "poller": {"image": {"tag": "3.3.4"}}}}
+    repo_map = {
+        "interne-taak-afhandeling/internetaakafhandeling.web": ("ita", "web", "image"),
+        "interne-taak-afhandeling/internetaakafhandeling.poller": ("ita", "poller", "image"),
+    }
+
+    new_text, moved = libupgradedocmanifestordering.sort_images_manifest_entries(
+        text, libupgradedocmanifestordering.ManifestSortContext(deps, values, repo_map, {})
+    )
+
+    assert [name for name, _old, _new in moved] == ["ita", "ita"]
+    assert new_text.index("internetaakafhandeling.web") < new_text.index("internetaakafhandeling.poller")
+    assert new_text.endswith('  version: "3.3.4"\n')
+    assert not new_text.endswith("\n\n")
 
 
 def test_sort_images_manifest_entries_moves_shared_group_as_one_unit(libupgradedocmanifestordering: ModuleType):
@@ -517,10 +544,10 @@ def test_sort_images_manifest_entries_moves_shared_group_as_one_unit(libupgraded
     deps = [{"name": "redis-operator", "version": "1.0.0"}, {"name": "zgw-office-addin", "version": "1.0.0"}]
     values = {
         "zgw-office-addin": {"frontend": {"image": {"tag": "0.11.0"}}, "backend": {"image": {"tag": "0.11.0"}}},
-        "redis-operator": {"image": {"tag": "0.26.0"}},
+        "redis-operator": {"redisOperator": {"imageTag": "0.26.0"}},
     }
     repo_map = {
-        "opstree/redis-operator": ("redis-operator", "image"),
+        "opstree/redis-operator": ("redis-operator", "redisOperator", "imageTag"),
         "infonl/zgw-office-addin-frontend": ("zgw-office-addin", "frontend", "image"),
         "infonl/zgw-office-addin-backend": ("zgw-office-addin", "backend", "image"),
     }
@@ -560,12 +587,12 @@ def test_sort_images_manifest_entries_collapses_internal_blank_lines_even_withou
     deps = [{"name": "zgw-office-addin", "version": "1.0.0"}, {"name": "redis-operator", "version": "1.0.0"}]
     values = {
         "zgw-office-addin": {"frontend": {"image": {"tag": "0.11.0"}}, "backend": {"image": {"tag": "0.11.0"}}},
-        "redis-operator": {"image": {"tag": "0.26.0"}},
+        "redis-operator": {"redisOperator": {"imageTag": "0.26.0"}},
     }
     repo_map = {
         "infonl/zgw-office-addin-frontend": ("zgw-office-addin", "frontend", "image"),
         "infonl/zgw-office-addin-backend": ("zgw-office-addin", "backend", "image"),
-        "opstree/redis-operator": ("redis-operator", "image"),
+        "opstree/redis-operator": ("redis-operator", "redisOperator", "imageTag"),
     }
 
     new_text, moved = libupgradedocmanifestordering.sort_images_manifest_entries(
@@ -606,13 +633,13 @@ def test_sort_images_manifest_entries_collapses_between_separately_headered_side
             "operator": {"config": {"keycloakImage": {"tag": "26.7.2"}}},
             "job": {"postgres": {"image": {"tag": "16.15"}}, "python": {"image": {"tag": "3.14.7-slim"}}},
         },
-        "redis-operator": {"image": {"tag": "0.26.0"}},
+        "redis-operator": {"redisOperator": {"imageTag": "0.26.0"}},
     }
     repo_map = {
         "keycloak/keycloak": ("keycloak-operator", "operator", "config", "keycloakImage"),
         "postgres": ("keycloak-operator", "job", "postgres", "image"),
         "python": ("keycloak-operator", "job", "python", "image"),
-        "opstree/redis-operator": ("redis-operator", "image"),
+        "opstree/redis-operator": ("redis-operator", "redisOperator", "imageTag"),
     }
 
     new_text, moved = libupgradedocmanifestordering.sort_images_manifest_entries(
@@ -665,9 +692,12 @@ def test_sort_images_manifest_entries_global_entry_sorts_first_not_last(libupgra
     deps = [{"name": "redis-operator", "version": "1.0.0"}]
     values = {
         "global": {"images": {"curl": {"repository": "curlimages/curl", "tag": "8.21.0@sha256:aaaa"}}},
-        "redis-operator": {"image": {"tag": "0.26.0"}},
+        "redis-operator": {"redisOperator": {"imageTag": "0.26.0"}},
     }
-    repo_map = {"curlimages/curl": ("global", "images", "curl"), "opstree/redis-operator": ("redis-operator", "image")}
+    repo_map = {
+        "curlimages/curl": ("global", "images", "curl"),
+        "opstree/redis-operator": ("redis-operator", "redisOperator", "imageTag"),
+    }
 
     new_text, moved = libupgradedocmanifestordering.sort_images_manifest_entries(
         text, libupgradedocmanifestordering.ManifestSortContext(deps, values, repo_map, {})
@@ -739,7 +769,7 @@ def test_images_manifest_display_name_positions_matches_entry_positions_order(
         "# kiss-eck 8.19.3 -> 8.19.19\n"
         "- name: kibana/kibana\n"
         '  version: "8.19.19"\n'
-        "#   sidecar: kiss-eck - enterprise-search 8.19.3 -> 8.19.19\n"
+        "# kiss-eck 8.19.3 -> 8.19.19\n"
         "- name: enterprise-search/enterprise-search\n"
         '  version: "8.19.19"\n'
         "\n"
@@ -774,17 +804,15 @@ def test_images_manifest_display_name_positions_matches_entry_positions_order(
     }
     canonical_names = {
         "kiss - crawler": ("kiss", "crawler", "image"),
-        "kiss-eck - enterprise-search": ("kiss-eck", "eck-enterprise-search", "version"),
     }
 
-    display_positions = libupgradedocmanifestordering.images_manifest_display_name_positions(
+    display_positions = libupgradedocmanifestordering.manifest_name_positions(
         text, libupgradedocmanifestordering.ManifestSortContext(deps, values, repo_map, canonical_names)
     )
 
     assert display_positions["kiss"] < display_positions["kiss - crawler"]
-    assert display_positions["kiss-eck"] < display_positions["kiss-eck - enterprise-search"]
     assert display_positions["redis-operator"] < display_positions["kiss-eck"]
-    assert display_positions["kiss-eck - enterprise-search"] < display_positions["kiss"]
+    assert display_positions["kiss-eck"] < display_positions["kiss"]
 
 
 def test_images_manifest_display_name_positions_ambiguous_name_keeps_first_position(
@@ -806,7 +834,7 @@ def test_images_manifest_display_name_positions_ambiguous_name_keeps_first_posit
         "kibana/kibana": ("kiss-eck", "eck-kibana", "version"),
     }
 
-    display_positions = libupgradedocmanifestordering.images_manifest_display_name_positions(
+    display_positions = libupgradedocmanifestordering.manifest_name_positions(
         text, libupgradedocmanifestordering.ManifestSortContext(deps, values, repo_map, {})
     )
     assert display_positions == {"kiss-eck": 0}
@@ -829,8 +857,11 @@ def test_sort_images_manifest_entries_no_blank_lines_no_reorder_is_truly_unchang
         {"name": "redis-operator", "version": "1.0.0"},
         {"name": "zaakafhandelcomponent", "alias": "zac", "version": "1.0.0"},
     ]
-    values = {"redis-operator": {"image": {"tag": "0.26.0"}}, "zac": {"image": {"tag": "5.4.4"}}}
-    repo_map = {"opstree/redis-operator": ("redis-operator", "image"), "infonl/zaakafhandelcomponent": ("zac", "image")}
+    values = {"redis-operator": {"redisOperator": {"imageTag": "0.26.0"}}, "zac": {"image": {"tag": "5.4.4"}}}
+    repo_map = {
+        "opstree/redis-operator": ("redis-operator", "redisOperator", "imageTag"),
+        "infonl/zaakafhandelcomponent": ("zac", "image"),
+    }
 
     new_text, moved = libupgradedocmanifestordering.sort_images_manifest_entries(
         text, libupgradedocmanifestordering.ManifestSortContext(deps, values, repo_map, {})

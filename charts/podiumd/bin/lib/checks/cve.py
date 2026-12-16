@@ -1,4 +1,4 @@
-"""Report-only trivy CVE scan (fixable vulnerabilities) of every digest-pinned image in values.yaml.
+"""Report-only trivy CVE scan (fixable vulnerabilities) of every pinned image in values.yaml (scan_image_pins).
 
 Never fails: whether a HIGH/CRITICAL fix is reachable or exploitable here is a human
 triage decision, not a chart-correctness fact.
@@ -10,13 +10,15 @@ every finding grouped per package (one bundled binary can carry hundreds of CVEs
 summarized past cve_scan.max_cves_per_package_before_summarizing. FixedVersion is
 never shown: only the image tag is pinned here, not packages inside it.
 
-An "upgradable to X" marker comes from the image-upgrade cache, read-only; verify-podiumd
-runs "Image upgrades" first as a prerequisite so it is fresh.
+An "upgradable to X" marker (the newest tag in the pin's major) comes from the
+image-upgrade cache, read-only; verify-podiumd runs "Image upgrades" first as a
+prerequisite so it is fresh.
 
 Results are cached per (repository, digest) in <repo-root>/.cache/cve-scan-cache.json,
 capped by cve_scan.scan_cache_ttl_days because trivy's DB changes even when the image doesn't.
 """
 
+import functools
 import json
 import re
 import shutil
@@ -24,38 +26,46 @@ import shutil
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import UTC
 from datetime import datetime
 from datetime import timedelta
-from datetime import timezone
 from pathlib import Path
 from typing import TypedDict
 from typing import TypeGuard
 
 from lib.chart.chart_yaml import load_chart_dependencies
+from lib.chart.pull_and_subchart_resolution import formatted_repo
 from lib.chart.values_tree_primitives import values_key_of
-from lib.image.digests import unique_digest_pin_targets
+from lib.image.digests import DigestLine
+from lib.image.digests import ImageTarget
+from lib.image.digests import ImageTargetPin
+from lib.image.digests import tag_digest_lookup
+from lib.image.digests import unique_image_targets
 from lib.image.upgrade_cache import UpgradeEntry
-from lib.image.upgrade_cache import cache_entry_is_fresh as upgrade_entry_is_fresh
-from lib.image.upgrade_cache import cache_key as upgrade_cache_key
 from lib.image.upgrade_cache import load_cache as load_upgrade_cache
+from lib.image.upgrade_cache import same_major_upgrade
 from lib.json_cache import cache_file
-from lib.json_cache import checked_within
+from lib.json_cache import is_checked_within
 from lib.json_cache import load_json_cache
 from lib.json_cache import save_json_cache
 from lib.procutil import run
 from lib.registry import parse_repo
+from lib.registry import registry_tag_exists
 from lib.render_scope import OWN_TEMPLATES_PREFIX
 from lib.render_scope import chart_name_from_source
 from lib.render_scope import friendly_vendor_charts
 from lib.render_scope import render_chart
 from lib.render_scope import split_rendered_by_source
-from lib.settings import cve_max_cves_per_package_before_summarizing
+from lib.settings import cve_max_per_package
 from lib.settings import cve_scan_cache_ttl_days
-from lib.settings import image_upgrade_tag_check_cache_ttl_days
+from lib.settings import image_upgrade_cache_ttl_days
 from lib.yaml_types import YamlValue
 from lib.yaml_types import is_yaml_mapping
 
 TRIVY_IMAGE = "aquasec/trivy:latest"
+# Named volume for trivy's cache dir: without it every --rm run downloads the
+# vulnerability database again (about a minute per image).
+TRIVY_CACHE_VOLUME = "trivy-cache"
 # Worst first.
 SEVERITY_ORDER = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"]
 
@@ -66,12 +76,12 @@ VULN_FIELDS = ("VulnerabilityID", "PkgName", "Severity")
 CACHE_FILENAME = "cve-scan-cache.json"
 
 
-class Vulnerability(TypedDict):
-    """The VULN_FIELDS of one trivy finding ("?" when trivy left one out)."""
-
-    VulnerabilityID: str
-    PkgName: str
-    Severity: str
+# The VULN_FIELDS of one trivy finding ("?" when trivy left one out).
+# Functional syntax: as class fields trivy's PascalCase keys would be
+# upper-case constants to WPS115.
+Vulnerability = TypedDict(  # noqa: UP013 -- trivy's PascalCase keys, see above
+    "Vulnerability", {"VulnerabilityID": str, "PkgName": str, "Severity": str}
+)
 
 
 class CveEntry(TypedDict):
@@ -102,16 +112,26 @@ def trivy_vulnerabilities(data: object) -> list[Vulnerability] | None:
         return None
     vulns: list[Vulnerability] = []
     for res in results:
-        if not isinstance(res, dict):
+        found = _result_vulnerabilities(res)
+        if found is None:
             return None
-        findings = res.get("Vulnerabilities") or []
-        if not isinstance(findings, list):
+        vulns.extend(found)
+    return vulns
+
+
+def _result_vulnerabilities(res: YamlValue) -> list[Vulnerability] | None:
+    """The findings of one trivy Results entry, or None when it does not have that shape."""
+    if not isinstance(res, dict):
+        return None
+    findings = res.get("Vulnerabilities") or []
+    if not isinstance(findings, list):
+        return None
+    vulns: list[Vulnerability] = []
+    for finding in findings:
+        vuln = _vulnerability(finding)
+        if vuln is None:
             return None
-        for finding in findings:
-            vuln = _vulnerability(finding)
-            if vuln is None:
-                return None
-            vulns.append(vuln)
+        vulns.append(vuln)
     return vulns
 
 
@@ -120,7 +140,9 @@ def is_cve_entry(value: object) -> TypeGuard[CveEntry]:
     if not is_yaml_mapping(value) or not isinstance(value.get("scanned_at"), str):
         return False
     vulns = value.get("vulnerabilities")
-    return isinstance(vulns, list) and all(isinstance(v, dict) and _vulnerability(v) == v for v in vulns)
+    if not isinstance(vulns, list):
+        return False
+    return all(isinstance(vuln, dict) and _vulnerability(vuln) == vuln for vuln in vulns)
 
 
 class ImageCves(TypedDict):
@@ -184,22 +206,75 @@ def cache_key(repository: str, digest: str):
 
 def cache_entry_is_fresh(entry: CveEntry, ttl_days: int):
     """True when `entry` was scanned within the last `ttl_days` days."""
-    return checked_within(entry.get("scanned_at"), timedelta(days=ttl_days))
+    return is_checked_within(entry.get("scanned_at"), timedelta(days=ttl_days))
+
+
+TRIVY_UNAVAILABLE = "no running docker and no installed trivy — skipped (see --help)"
+
+
+def is_docker_running() -> bool:
+    """Whether the docker CLI is installed and its daemon answers.
+
+    The CLI alone is not enough: with the daemon stopped (Colima off), or without
+    access to the docker socket, every `docker run` fails.
+    """
+    if shutil.which("docker") is None:
+        return False
+    return run(["docker", "info"], capture_output=True, text=True).returncode == 0
+
+
+@functools.cache
+def trivy_runner() -> str | None:
+    """How trivy runs here: "docker" (the trivy image, when the docker daemon
+    answers), "trivy" (an installed trivy), or None when neither can run.
+
+    Decided once per run: `docker info` costs a process start.
+    """
+    if is_docker_running():
+        return "docker"
+    if shutil.which("trivy") is not None:
+        return "trivy"
+    return None
+
+
+def _trivy_command(runner: str) -> list[str]:
+    """The command up to trivy's own `image` arguments, for `runner`."""
+    if runner == "trivy":
+        # An installed trivy pulls the image from the registry itself: no container runtime needed.
+        return ["trivy", "image", "--image-src", "remote"]
+    return [
+        "docker",
+        "run",
+        "--rm",
+        # The host network creates no veth per container; on the bridge, each
+        # start and stop changes the host's interfaces, and browsers on the same
+        # machine (podiumd-tests' Chromium) abort page loads with ERR_NETWORK_CHANGED.
+        "--network",
+        "host",
+        "--volume",
+        f"{TRIVY_CACHE_VOLUME}:/root/.cache/trivy",
+        TRIVY_IMAGE,
+        "image",
+    ]
 
 
 def run_trivy(image_ref: str) -> list[Vulnerability] | None:
-    """Fixable vulnerabilities in image_ref via `docker run` trivy, or None on failure.
+    """Fixable vulnerabilities in image_ref via trivy (see trivy_runner), or None on failure.
 
     A non-zero exit is a failure even if stdout parses: it can be empty JSON that
-    would otherwise read as a clean scan.
+    would otherwise read as a clean scan. Without a runner nothing can scan,
+    which is a failure too.
     """
+    runner = trivy_runner()
+    if runner is None:
+        return None
     result = run(
         [
-            "docker",
-            "run",
-            "--rm",
-            TRIVY_IMAGE,
-            "image",
+            *_trivy_command(runner),
+            # Image layers stay in memory: the cache dir then only holds the
+            # database, and concurrent scans don't wait on trivy's fs cache lock.
+            "--cache-backend",
+            "memory",
             "--ignore-unfixed",
             "--scanners",
             "vuln",
@@ -228,7 +303,7 @@ def scan_cached(chart_dir: Path, target: ScanTarget, session: CacheSession, ttl_
     Returns (vulnerabilities, was_cached), or (None, False) when the scan failed.
     Failures are never cached, so they are retried next run.
     """
-    key = cache_key(target.repository, target.digest) if target.digest is not None else None
+    key = None if target.digest is None else cache_key(target.repository, target.digest)
     if key is not None:
         cached = session.old_cache.get(key)
         if cached and cache_entry_is_fresh(cached, ttl_days):
@@ -236,15 +311,35 @@ def scan_cached(chart_dir: Path, target: ScanTarget, session: CacheSession, ttl_
             print(f"  {label}: served from cache — {target.ref}")
             return cached["vulnerabilities"], True
 
-    print(f"  {label}: scanning fresh (docker pull + trivy) — {target.ref}...", flush=True)
+    how = "trivy" if trivy_runner() == "trivy" else "trivy in docker"
+    print(f"  {label}: scanning fresh ({how}) — {target.ref}...", flush=True)
     vulns = run_trivy(target.ref)
     if vulns is None:
         return None, False
 
     if key is not None:
-        session.new_cache[key] = {"scanned_at": datetime.now(timezone.utc).isoformat(), "vulnerabilities": vulns}
+        session.new_cache[key] = {"scanned_at": datetime.now(UTC).isoformat(), "vulnerabilities": vulns}
         save_cache(chart_dir, session.new_cache)  # persist incrementally — a scan sweep can be slow
     return vulns, False
+
+
+def bare_digest(digest: str) -> str:
+    """ "sha256:<hex>" -> "<hex>", the form cache_key expects."""
+    return digest.removeprefix("sha256:")
+
+
+def resolve_scan_digest(repository: str, tag: str, digest: str | None) -> str | None:
+    """`digest`, else the bare digest `tag` has upstream now; None when that lookup fails.
+
+    Gives an unpinned tag (eck-stack's images, an upgrade's proposed tag) a
+    scan_cached key, so it is pulled and scanned once per digest instead of
+    on every run.
+    """
+    if digest is not None:
+        return digest
+    host, repo_path = parse_repo(repository)
+    resolved, error = tag_digest_lookup(lambda: registry_tag_exists(host, repo_path, tag), attempts=1)
+    return bare_digest(resolved) if error is None and resolved else None
 
 
 # --- own/partner/other classification ---
@@ -255,10 +350,9 @@ PINNED_IMAGE_RE = re.compile(r'^\s*image:\s*"?([^"\s]+@sha256:[0-9a-f]{64})"?\s*
 # Top-level values.yaml key; fallback classification for components absent from the render.
 TOP_LEVEL_KEY_RE = re.compile(r"^([a-zA-Z0-9_-]+):")
 
-# A digest-pinned image as (repository, version or None, digest).
+# A digest-pinned image as (host-qualified repository, version or None, digest).
 ImageKey = tuple[str, str | None, str]
-# A scan target as ((repository, version), (digest, values.yaml line)).
-ScanTargetPin = tuple[tuple[str, str], tuple[str, int]]
+# A scan target as ((repository, version), (digest or None, values.yaml line)).
 
 
 def split_image_ref(ref: str) -> tuple[str, str | None, str | None]:
@@ -289,10 +383,10 @@ def dependency_names(chart_dir: Path):
 
 def top_level_key_for_line(lines: list[str], line_no: int):
     """The nearest top-level key above `line_no` (0-based), or None."""
-    for i in range(line_no - 1, -1, -1):
-        m = TOP_LEVEL_KEY_RE.match(lines[i])
-        if m:
-            return m.group(1)
+    for index in range(line_no - 1, -1, -1):
+        key_match = TOP_LEVEL_KEY_RE.match(lines[index])
+        if key_match:
+            return key_match.group(1)
     return None
 
 
@@ -322,15 +416,23 @@ def bucket_title(bucket: str, noun: str) -> str:
     return f"{_BUCKET_ADJECTIVES[bucket]} {noun}"
 
 
-def refs_by_bucket(items: Mapping[str, Mapping[str, object]]) -> tuple[list[str], list[str], list[str]]:
+# The (own, partner, other) refs of a report.
+type BucketedRefs = tuple[list[str], list[str], list[str]]
+
+
+def refs_by_bucket(items: Mapping[str, Mapping[str, object]]) -> BucketedRefs:
     """(own, partner, other) keys of `items` by their "bucket", in insertion order."""
-    own, partner, other = ([ref for ref, info in items.items() if info["bucket"] == b] for b in BUCKETS)
+
+    def refs_in(bucket: str) -> list[str]:
+        return [ref for ref, info in items.items() if info["bucket"] == bucket]
+
+    own, partner, other = map(refs_in, BUCKETS)
     return own, partner, other
 
 
 def bucket_of(label: str) -> str:
     """ "own"/"other" unchanged; any vendor label -> "partner"."""
-    if label in ("own", "other"):
+    if label in {"own", "other"}:
         return label
     return "partner"
 
@@ -338,13 +440,16 @@ def bucket_of(label: str) -> str:
 def render_image_labels(rendered_text: str, vendor_map: dict[str, str]) -> dict[ImageKey, str]:
     """(repository, version, digest) -> label for every pinned image in the render.
 
-    "own" wins if any source is own, even when a vendored chart also renders it.
+    The repository is host-qualified (formatted_repo), as scan_image_pins
+    gives it. "own" wins if any source is own, even when a vendored chart
+    also renders it.
     """
     labels: dict[ImageKey, str] = {}
     for source, text in split_rendered_by_source(rendered_text):
         label = classify_source(source, vendor_map)
         for ref in PINNED_IMAGE_RE.findall(text):
-            key = parse_image_ref(ref)
+            repository, version, digest = parse_image_ref(ref)
+            key = (formatted_repo(repository), version, digest)
             if labels.get(key) != "own":
                 labels[key] = label
     return labels
@@ -352,7 +457,7 @@ def render_image_labels(rendered_text: str, vendor_map: dict[str, str]) -> dict[
 
 @dataclass
 class ImageClassification:
-    """Inputs for classifying a scan target (see _target_label)."""
+    """Inputs for classifying a scan target (see target_label)."""
 
     rendered_labels: dict[ImageKey, str]
     dep_names: set[str]
@@ -406,16 +511,20 @@ class ScanStats:
     target_count: int
 
 
-def _classify_pinned_images(chart_dir: Path, extra_args: list[str]):
-    """An ImageClassification if the chart renders successfully, else
-    None (the caller reports "helm template failed to render" and stops)."""
+def unrendered_classification(chart_dir: Path) -> ImageClassification:
+    """An ImageClassification without rendered labels: classify_by_key's inputs only."""
+    return ImageClassification({}, dependency_names(chart_dir), friendly_vendor_charts(chart_dir))
+
+
+def classify_rendered_images(chart_dir: Path, extra_args: list[str]) -> ImageClassification | None:
+    """unrendered_classification plus the render's image labels; None
+    when the chart fails to render (the caller decides whether that stops it)."""
     result = render_chart(chart_dir, extra_args)
     if result.returncode != 0:
         return None
-    vendor_map = friendly_vendor_charts(chart_dir)
-    dep_names = dependency_names(chart_dir)
-    rendered_labels = render_image_labels(result.stdout, vendor_map)
-    return ImageClassification(rendered_labels, dep_names, vendor_map)
+    classification = unrendered_classification(chart_dir)
+    classification.rendered_labels = render_image_labels(result.stdout, classification.vendor_map)
+    return classification
 
 
 def _image_ref(repository: str, version: str):
@@ -424,7 +533,7 @@ def _image_ref(repository: str, version: str):
     return f"{host}/{repo_path}:{version}"
 
 
-def _digest_ref(repository: str, digest: str | None) -> str | None:
+def digest_ref(repository: str, digest: str | None) -> str | None:
     """ "<host>/<repo_path>@sha256:<digest>" for `repository`, or None
     without a digest."""
     if not digest:
@@ -433,44 +542,46 @@ def _digest_ref(repository: str, digest: str | None) -> str | None:
     return f"{host}/{repo_path}@sha256:{digest}"
 
 
-def _target_label(repository: str, version: str, digest: str, line: int, context: ScanContext):
-    """The render-based label, else classify_by_key's top-level-key fallback."""
-    label = context.classification.rendered_labels.get((repository, version, digest))
+def target_label(
+    classification: ImageClassification,
+    values_lines: list[str],
+    image: tuple[str, str, str | None],
+    line: int | None,
+) -> str:
+    """The render's label of `image` (repository, version, digest), else
+    classify_by_key of the top-level key above `line`; a digest-less image
+    always takes the fallback."""
+    repository, version, digest = image
+    label = classification.rendered_labels.get((repository, version, digest)) if digest else None
     if label is not None:
         return label
-    top_key = top_level_key_for_line(context.values_lines, line)
-    return classify_by_key(top_key, context.classification.dep_names, context.classification.vendor_map)
+    top_key = top_level_key_for_line(values_lines, line) if line else None
+    return classify_by_key(top_key, classification.dep_names, classification.vendor_map)
 
 
-def _upgradable_to(repository: str, version: str, context: ScanContext) -> str | None:
-    """The newer tag from a fresh upgrade-cache entry, or None."""
-    upgrade_entry = context.upgrade_cache.get(upgrade_cache_key(repository, version))
-    if (
-        upgrade_entry
-        and upgrade_entry_is_fresh(upgrade_entry, context.settings.upgrade_cache_ttl_days)
-        and upgrade_entry["newest"] != version
-    ):
-        return upgrade_entry["newest"]
-    return None
+def _scan_target(repository: str, version: str, digest: str | None) -> ScanTarget:
+    """The ScanTarget of a pin: its digest, or for an unpinned tag the digest that tag has now.
+
+    Scanning by digest keeps the scan and its cache key the same image, also
+    when the tag was republished since pinning.
+    """
+    scan_digest = resolve_scan_digest(repository, version, digest)
+    return ScanTarget(repository, scan_digest, digest_ref(repository, scan_digest) or _image_ref(repository, version))
 
 
-def _scan_one_target(
-    repo_version: tuple[str, str], digest_line: tuple[str, int], index: int, total: int, context: ScanContext
-):
+def _scan_one_target(repo_version: ImageTarget, digest_line: DigestLine, index: int, total: int, context: ScanContext):
     """(image_ref, entry, was_cached); entry is None when the scan failed.
 
-    image_ref (tag-based) is for display; trivy scans the pinned digest, since the tag
-    may have been republished since pinning.
+    image_ref (tag-based) is for display; trivy scans by digest (_scan_target).
     """
     repository, version = repo_version
     digest, line = digest_line
     image_ref = _image_ref(repository, version)
-    scan_ref = _digest_ref(repository, digest) or image_ref
-    label = _target_label(repository, version, digest, line, context)
+    label = target_label(context.classification, context.values_lines, (repository, version, digest), line)
 
     vulns, was_cached = scan_cached(
         context.chart_dir,
-        ScanTarget(repository, digest, scan_ref),
+        _scan_target(repository, version, digest),
         context.session,
         context.settings.cve_cache_ttl_days,
         label=f"[{index}/{total}] this image",
@@ -482,12 +593,14 @@ def _scan_one_target(
         "bucket": bucket_of(label),
         "vendor_label": label if bucket_of(label) == "partner" else None,
         "vulns": vulns,
-        "upgradable_to": _upgradable_to(repository, version, context),
+        "upgradable_to": same_major_upgrade(
+            context.upgrade_cache, repository, version, context.settings.upgrade_cache_ttl_days
+        ),
     }
     return image_ref, entry, was_cached
 
 
-def _scan_all_targets(targets: list[ScanTargetPin], context: ScanContext):
+def _scan_all_targets(targets: list[ImageTargetPin], context: ScanContext):
     """(images, ScanStats) for every target, printing progress as it goes."""
     print(
         f"Scanning {len(targets)} unique pinned image(s) for known CVEs with trivy "
@@ -496,8 +609,8 @@ def _scan_all_targets(targets: list[ScanTargetPin], context: ScanContext):
     images: dict[str, ImageCves] = {}
     scan_errors: list[str] = []
     cache_hits = 0
-    for i, (repo_version, digest_line) in enumerate(targets, 1):
-        image_ref, entry, was_cached = _scan_one_target(repo_version, digest_line, i, len(targets), context)
+    for position, (repo_version, digest_line) in enumerate(targets, 1):
+        image_ref, entry, was_cached = _scan_one_target(repo_version, digest_line, position, len(targets), context)
         if entry is None:
             scan_errors.append(image_ref)
             print(f"  [SCAN-ERR] {image_ref}  trivy scan failed or produced unparseable output")
@@ -547,21 +660,21 @@ def check_cves(chart_dir: Path, extra_args: list[str], *, detail: bool = False):
 
     Returns (ok, detail); ok is False only when the chart fails to render.
     """
-    if shutil.which("docker") is None:
-        return True, "docker is not installed — skipped (see --help)"
+    if trivy_runner() is None:
+        return True, TRIVY_UNAVAILABLE
 
     settings = CveScanSettings(
-        cve_max_cves_per_package_before_summarizing(chart_dir),
+        cve_max_per_package(chart_dir),
         cve_scan_cache_ttl_days(chart_dir),
-        image_upgrade_tag_check_cache_ttl_days(chart_dir),
+        image_upgrade_cache_ttl_days(chart_dir),
     )
 
-    classification = _classify_pinned_images(chart_dir, extra_args)
+    classification = classify_rendered_images(chart_dir, extra_args)
     if classification is None:
         return False, "helm template failed to render"
 
     values_lines = (chart_dir / "values.yaml").read_text(encoding="utf-8").splitlines()
-    targets = sorted(unique_digest_pin_targets(values_lines).items())
+    targets = sorted(unique_image_targets(chart_dir).items())
     session = CacheSession(*open_cache_session(chart_dir))
     scan_context = ScanContext(
         chart_dir, values_lines, classification, load_upgrade_cache(chart_dir), session, settings
@@ -593,8 +706,8 @@ def severity_label(severity: str):
 def findings_by_package(vulns: list[Vulnerability]) -> dict[str, list[Vulnerability]]:
     """PkgName -> its findings, every severity (one package can carry many CVE IDs)."""
     groups: dict[str, list[Vulnerability]] = {}
-    for v in vulns:
-        groups.setdefault(v["PkgName"], []).append(v)
+    for vuln in vulns:
+        groups.setdefault(vuln["PkgName"], []).append(vuln)
     return groups
 
 
@@ -604,24 +717,32 @@ def print_findings_per_package(vulns: list[Vulnerability], threshold: int) -> No
         print_package_line(pkg, vulns_for_pkg, threshold)
 
 
+def _vuln_label(vuln: Vulnerability) -> str:
+    return f"{severity_label(vuln['Severity'])} {vuln['VulnerabilityID']}"
+
+
 def print_package_line(pkg: str, vulns_for_pkg: list[Vulnerability], threshold: int):
     """Print `pkg`'s CVE IDs worst-first, or per-severity counts when more than `threshold`."""
-    ordered = sorted(vulns_for_pkg, key=lambda v: SEVERITY_ORDER.index(v["Severity"]))
+    ordered = sorted(vulns_for_pkg, key=lambda vuln: SEVERITY_ORDER.index(vuln["Severity"]))
 
     if len(ordered) <= threshold:
-        ids = ", ".join(f"{severity_label(v['Severity'])} {v['VulnerabilityID']}" for v in ordered)
+        ids = ", ".join(_vuln_label(vuln) for vuln in ordered)
         print(f"  {pkg}: {ids}")
         return
 
-    counts = Counter(v["Severity"] for v in ordered)
-    parts = ", ".join(f"{counts[s]} {severity_label(s)}" for s in SEVERITY_ORDER if counts.get(s))
+    counts = Counter(vuln["Severity"] for vuln in ordered)
+    parts = ", ".join(
+        f"{counts[severity]} {severity_label(severity)}" for severity in SEVERITY_ORDER if counts.get(severity)
+    )
     print(f"  {pkg}: {len(ordered)} CVE(s) ({parts})")
 
 
 def print_severity_totals_line(vulns: list[Vulnerability]):
     """Print per-severity counts for `vulns`, worst first."""
-    counts = Counter(v["Severity"] for v in vulns)
-    parts = ", ".join(f"{counts[s]} {severity_label(s)}" for s in SEVERITY_ORDER if counts.get(s))
+    counts = Counter(vuln["Severity"] for vuln in vulns)
+    parts = ", ".join(
+        f"{counts[severity]} {severity_label(severity)}" for severity in SEVERITY_ORDER if counts.get(severity)
+    )
     print(f"  {parts} CVE(s)")
 
 

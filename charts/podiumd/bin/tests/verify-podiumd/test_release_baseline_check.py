@@ -2,16 +2,12 @@
 release_table must each resolve to a podiumd-<version> tag/branch. A missing
 file, missing key or unresolvable key each fail, per key."""
 
-import subprocess
-
 from pathlib import Path
 from types import ModuleType
 
 import pytest
 
-
-def git(*args, cwd):
-    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True)
+from tests.git_repo import git
 
 
 @pytest.fixture
@@ -46,6 +42,16 @@ def test_both_baselines_resolve_passes(vp: ModuleType, repo, capsys: pytest.Capt
     out = capsys.readouterr().out
     assert "upgrade_docs '4.9.0' resolves to podiumd-4.9.0" in out
     assert "release_table '4.8.5' resolves to podiumd-4.8.5" in out
+
+
+def test_side_paths_must_resolve_too(vp: ModuleType, repo):
+    write_baselines(repo, upgrade_docs="4.9.0", release_table="4.8.5")
+    with (repo / "etc" / "release-baseline.yaml").open("a", encoding="utf-8") as f:
+        f.write('side_paths: ["4.8.5", "4.8.6"]\n')
+    ok, detail = vp.check_release_baseline(repo)
+    assert ok is False
+    assert "side_paths '4.8.6'" in detail
+    assert "side_paths '4.8.5'" not in detail
 
 
 def test_missing_file_fails_both_keys(vp: ModuleType, repo):

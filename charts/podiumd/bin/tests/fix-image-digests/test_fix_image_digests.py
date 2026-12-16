@@ -2,14 +2,21 @@
 
 import io
 import subprocess
+import sys
 import tarfile
 import urllib.error
 
+from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
 
 import pytest
 import yaml
+
+from tests.fixture_data import SHA256_A
+from tests.fixture_data import raising
+from tests.fixture_data import write_chart_dependencies
+from tests.fixture_data import write_lines
 
 
 def make_tgz(charts_dir, name, version, values):
@@ -21,10 +28,6 @@ def make_tgz(charts_dir, name, version, values):
         info = tarfile.TarInfo(name=f"{name}/values.yaml")
         info.size = len(data)
         tar.addfile(info, io.BytesIO(data))
-
-
-def write_chart_yaml(chart_dir, deps):
-    (chart_dir / "Chart.yaml").write_text(yaml.safe_dump({"dependencies": deps}), encoding="utf-8")
 
 
 # --- parse_repo ---
@@ -42,27 +45,14 @@ def test_parse_repo_explicit_host(sid: ModuleType):
     assert sid.parse_repo("ghcr.io/infonl/zaakafhandelcomponent") == ("ghcr.io", "infonl/zaakafhandelcomponent")
 
 
-# --- scan_digest_pins ---
-# (resolve_pin_repo is tested in tests/verify-podiumd/test_image_digests.py.)
-
-
-def test_scan_digest_pins_quoted_and_bare(sid: ModuleType):
-    lines = [
-        "  a:",
-        "    repository: org/repo-a",
-        '    tag: "1.0.0@sha256:' + "a" * 64 + '"',
-        "  b:",
-        "    repository: org/repo-b",
-        "    tag: 2.0.0@sha256:" + "b" * 64,
-    ]
-    pins = sid.scan_digest_pins(lines)
-    assert [(p["version"], p["digest"], p["repository"]) for p in pins] == [
-        ("1.0.0", "a" * 64, "org/repo-a"),
-        ("2.0.0", "b" * 64, "org/repo-b"),
-    ]
-
-
 # --- find_stale_digests ---
+
+
+def find_stale_in(sid: ModuleType, chart_dir: Path, lines: list[str]):
+    """find_stale_digests on a values.yaml holding `lines`."""
+    values_path = chart_dir / "values.yaml"
+    write_lines(values_path, lines)
+    return sid.find_stale_digests(values_path)
 
 
 def test_find_stale_digests_reports_mismatch(sid: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -73,14 +63,13 @@ def test_find_stale_digests_reports_mismatch(sid: ModuleType, tmp_path: Path, mo
         f'    tag: "1.0.0@sha256:{"a" * 64}"',
     ]
     monkeypatch.setattr(sid, "registry_tag_exists", lambda host, repo, tag: (True, f"sha256:{'b' * 64}"))
-    monkeypatch.setattr(sid, "is_sliding_tag", lambda *a, **k: False)
-    stale, unresolved, fetch_errors = sid.find_stale_digests(lines, tmp_path / "values.yaml")
+    monkeypatch.setattr("lib.image.digests.is_sliding_tag", lambda *a, **k: False)
+    stale, unresolved, fetch_errors = find_stale_in(sid, tmp_path, lines)
     assert unresolved == []
     assert fetch_errors == []
     assert len(stale) == 1
-    repository, version, old_digest, new_digest, pin_lines, sliding = stale[0]
-    assert (repository, version, old_digest, new_digest, pin_lines, sliding) == (
-        "org/repo",
+    assert stale[0] == (
+        "docker.io/org/repo",
         "1.0.0",
         "a" * 64,
         f"sha256:{'b' * 64}",
@@ -92,15 +81,19 @@ def test_find_stale_digests_reports_mismatch(sid: ModuleType, tmp_path: Path, mo
 def test_find_stale_digests_no_change_when_matching(sid: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     lines = ["a:", "  image:", "    repository: org/repo", f'    tag: "1.0.0@sha256:{"a" * 64}"']
     monkeypatch.setattr(sid, "registry_tag_exists", lambda host, repo, tag: (True, f"sha256:{'a' * 64}"))
-    stale, unresolved, fetch_errors = sid.find_stale_digests(lines, tmp_path / "values.yaml")
-    assert stale == [] and unresolved == [] and fetch_errors == []
+    stale, unresolved, fetch_errors = find_stale_in(sid, tmp_path, lines)
+    assert stale == []
+    assert unresolved == []
+    assert fetch_errors == []
 
 
 def test_find_stale_digests_records_unresolved(sid: ModuleType, tmp_path: Path):
     lines = ["a:", "  image:", f'    tag: "1.0.0@sha256:{"a" * 64}"']
-    stale, unresolved, fetch_errors = sid.find_stale_digests(lines, tmp_path / "values.yaml")
-    assert stale == [] and fetch_errors == []
-    assert len(unresolved) == 1 and unresolved[0]["line"] == 3
+    stale, unresolved, fetch_errors = find_stale_in(sid, tmp_path, lines)
+    assert stale == []
+    assert fetch_errors == []
+    assert len(unresolved) == 1
+    assert unresolved[0]["line"] == 3
 
 
 # --- find_stale_digests: subchart-default repository fallback ---
@@ -112,7 +105,9 @@ def test_find_stale_digests_falls_back_to_subchart_default_repository(
     """No repository in values.yaml: resolved from the vendored subchart's
     default, as Helm merges it at render time."""
     lines = ["openzaak:", "  image:", f'    tag: "1.27.4@sha256:{"a" * 64}"']
-    write_chart_yaml(tmp_path, [{"name": "openzaak", "version": "1.14.2", "repository": "@example"}])
+    write_chart_dependencies(
+        tmp_path / "Chart.yaml", [{"name": "openzaak", "version": "1.14.2", "repository": "@example"}]
+    )
     make_tgz(tmp_path / "charts", "openzaak", "1.14.2", {"image": {"repository": "openzaak/open-zaak"}})
 
     called = []
@@ -122,8 +117,10 @@ def test_find_stale_digests_falls_back_to_subchart_default_repository(
         return True, f"sha256:{'a' * 64}"
 
     monkeypatch.setattr(sid, "registry_tag_exists", spy)
-    stale, unresolved, fetch_errors = sid.find_stale_digests(lines, tmp_path / "values.yaml")
-    assert unresolved == [] and stale == [] and fetch_errors == []
+    stale, unresolved, fetch_errors = find_stale_in(sid, tmp_path, lines)
+    assert unresolved == []
+    assert stale == []
+    assert fetch_errors == []
     assert called == [("docker.io", "openzaak/open-zaak", "1.27.4")]
 
 
@@ -131,15 +128,18 @@ def test_find_stale_digests_stays_unresolved_when_subchart_has_no_default_either
     sid: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     lines = ["openzaak:", "  image:", f'    tag: "1.27.4@sha256:{"a" * 64}"']
-    write_chart_yaml(tmp_path, [{"name": "openzaak", "version": "1.14.2", "repository": "@example"}])
+    write_chart_dependencies(
+        tmp_path / "Chart.yaml", [{"name": "openzaak", "version": "1.14.2", "repository": "@example"}]
+    )
     make_tgz(tmp_path / "charts", "openzaak", "1.14.2", {"image": {}})  # subchart doesn't default one either
 
     calls = []
     monkeypatch.setattr(sid, "ensure_repos_configured", lambda chart_dir: calls.append("ensure") or (True, "ok"))
     monkeypatch.setattr(sid, "vendor_dependencies", lambda cd: calls.append("vendor") or (True, "ok"))
 
-    stale, unresolved, fetch_errors = sid.find_stale_digests(lines, tmp_path / "values.yaml")
-    assert stale == [] and fetch_errors == []
+    stale, unresolved, fetch_errors = find_stale_in(sid, tmp_path, lines)
+    assert stale == []
+    assert fetch_errors == []
     assert len(unresolved) == 1
     assert calls == []  # .tgz already present -> nothing to gain from re-vendoring, never triggered
 
@@ -150,7 +150,9 @@ def test_find_stale_digests_vendors_dependencies_when_tgz_missing(
     """Dependency present but its .tgz not vendored yet: a re-vendor is worth
     triggering."""
     lines = ["openzaak:", "  image:", f'    tag: "1.27.4@sha256:{"a" * 64}"']
-    write_chart_yaml(tmp_path, [{"name": "openzaak", "version": "1.14.2", "repository": "@example"}])
+    write_chart_dependencies(
+        tmp_path / "Chart.yaml", [{"name": "openzaak", "version": "1.14.2", "repository": "@example"}]
+    )
     # no .tgz vendored at all yet
 
     calls = []
@@ -168,17 +170,20 @@ def test_find_stale_digests_vendors_dependencies_when_tgz_missing(
     monkeypatch.setattr(sid, "vendor_dependencies", fake_vendor_dependencies)
     monkeypatch.setattr(sid, "registry_tag_exists", lambda host, repo, tag: (True, f"sha256:{'a' * 64}"))
 
-    stale, unresolved, fetch_errors = sid.find_stale_digests(lines, tmp_path / "values.yaml")
+    stale, unresolved, fetch_errors = find_stale_in(sid, tmp_path, lines)
     assert calls == ["ensure", "vendor"]
     assert unresolved == []
-    assert stale == [] and fetch_errors == []
+    assert stale == []
+    assert fetch_errors == []
 
 
 def test_find_stale_digests_warns_and_stays_unresolved_when_repos_configuration_fails(
     sid: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ):
     lines = ["openzaak:", "  image:", f'    tag: "1.27.4@sha256:{"a" * 64}"']
-    write_chart_yaml(tmp_path, [{"name": "openzaak", "version": "1.14.2", "repository": "@example"}])
+    write_chart_dependencies(
+        tmp_path / "Chart.yaml", [{"name": "openzaak", "version": "1.14.2", "repository": "@example"}]
+    )
 
     def fail_if_called(*args, **kwargs):
         msg = "vendor_dependencies must never run when ensure_repos_configured failed"
@@ -189,9 +194,10 @@ def test_find_stale_digests_warns_and_stays_unresolved_when_repos_configuration_
     )
     monkeypatch.setattr(sid, "vendor_dependencies", fail_if_called)
 
-    stale, unresolved, fetch_errors = sid.find_stale_digests(lines, tmp_path / "values.yaml")
+    stale, unresolved, fetch_errors = find_stale_in(sid, tmp_path, lines)
     assert len(unresolved) == 1
-    assert stale == [] and fetch_errors == []
+    assert stale == []
+    assert fetch_errors == []
     err = capsys.readouterr().err
     assert "network unreachable" in err
     assert "will stay unresolved" in err
@@ -201,12 +207,14 @@ def test_find_stale_digests_warns_and_stays_unresolved_when_vendoring_fails(
     sid: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ):
     lines = ["openzaak:", "  image:", f'    tag: "1.27.4@sha256:{"a" * 64}"']
-    write_chart_yaml(tmp_path, [{"name": "openzaak", "version": "1.14.2", "repository": "@example"}])
+    write_chart_dependencies(
+        tmp_path / "Chart.yaml", [{"name": "openzaak", "version": "1.14.2", "repository": "@example"}]
+    )
 
     monkeypatch.setattr(sid, "ensure_repos_configured", lambda chart_dir: (True, "ok"))
     monkeypatch.setattr(sid, "vendor_dependencies", lambda cd: (False, "helm dependency update failed"))
 
-    _stale, unresolved, _fetch_errors = sid.find_stale_digests(lines, tmp_path / "values.yaml")
+    _stale, unresolved, _fetch_errors = find_stale_in(sid, tmp_path, lines)
     assert len(unresolved) == 1
     err = capsys.readouterr().err
     assert "helm dependency update failed" in err
@@ -218,7 +226,7 @@ def test_find_stale_digests_never_vendors_when_no_matching_dependency(
     """No Chart.yaml dependency: vendoring can't help, so the network-touching
     re-vendor path must not trigger."""
     lines = ["a:", "  image:", f'    tag: "1.0.0@sha256:{"a" * 64}"']
-    write_chart_yaml(tmp_path, [])  # no dependencies at all
+    write_chart_dependencies(tmp_path / "Chart.yaml", [])  # no dependencies at all
 
     def fail_if_called(*args, **kwargs):
         msg = "vendoring must never be attempted for an unmatched component"
@@ -227,7 +235,7 @@ def test_find_stale_digests_never_vendors_when_no_matching_dependency(
     monkeypatch.setattr(sid, "ensure_repos_configured", fail_if_called)
     monkeypatch.setattr(sid, "vendor_dependencies", fail_if_called)
 
-    _stale, unresolved, _fetch_errors = sid.find_stale_digests(lines, tmp_path / "values.yaml")
+    _stale, unresolved, _fetch_errors = find_stale_in(sid, tmp_path, lines)
     assert len(unresolved) == 1
 
 
@@ -238,11 +246,13 @@ def test_find_stale_digests_retries_once_then_gives_up(
     monkeypatch.setattr(
         sid,
         "registry_tag_exists",
-        lambda host, repo, tag: (_ for _ in ()).throw(urllib.error.URLError("down")),
+        raising(urllib.error.URLError("down")),
     )
-    stale, unresolved, fetch_errors = sid.find_stale_digests(lines, tmp_path / "values.yaml")
-    assert stale == [] and unresolved == []
-    assert len(fetch_errors) == 1 and fetch_errors[0][0] == "org/repo"
+    stale, unresolved, fetch_errors = find_stale_in(sid, tmp_path, lines)
+    assert stale == []
+    assert unresolved == []
+    assert len(fetch_errors) == 1
+    assert fetch_errors[0][0] == "docker.io/org/repo"
 
 
 def test_find_stale_digests_dedupes_shared_repo_and_tag(
@@ -265,8 +275,8 @@ def test_find_stale_digests_dedupes_shared_repo_and_tag(
         return True, f"sha256:{'b' * 64}"
 
     monkeypatch.setattr(sid, "registry_tag_exists", spy)
-    monkeypatch.setattr(sid, "is_sliding_tag", lambda *a, **k: False)
-    stale, _unresolved, _fetch_errors = sid.find_stale_digests(lines, tmp_path / "values.yaml")
+    monkeypatch.setattr("lib.image.digests.is_sliding_tag", lambda *a, **k: False)
+    stale, _unresolved, _fetch_errors = find_stale_in(sid, tmp_path, lines)
     assert calls == [("docker.io", "org/repo", "1.0.0")]
     assert len(stale) == 1
     assert stale[0][4] == [4, 8]  # both pin lines share the one stale digest
@@ -278,8 +288,8 @@ def test_find_stale_digests_marks_sliding_from_is_sliding_tag(
     """is_sliding_tag's verdict is passed through; classification is tested in lib.registry."""
     lines = ["a:", "  image:", "    repository: org/repo", f'    tag: "1.0.0@sha256:{"a" * 64}"']
     monkeypatch.setattr(sid, "registry_tag_exists", lambda host, repo, tag: (True, f"sha256:{'b' * 64}"))
-    monkeypatch.setattr(sid, "is_sliding_tag", lambda *a, **k: True)
-    stale, _unresolved, _fetch_errors = sid.find_stale_digests(lines, tmp_path / "values.yaml")
+    monkeypatch.setattr("lib.image.digests.is_sliding_tag", lambda *a, **k: True)
+    stale, _unresolved, _fetch_errors = find_stale_in(sid, tmp_path, lines)
     assert stale[0][5] is True
 
 
@@ -295,8 +305,8 @@ def test_find_stale_digests_calls_is_sliding_tag_with_live_digest(
         calls.append((vp, host, repo, version, live_digest))
         return False
 
-    monkeypatch.setattr(sid, "is_sliding_tag", spy)
-    sid.find_stale_digests(lines, values_path)
+    monkeypatch.setattr("lib.image.digests.is_sliding_tag", spy)
+    find_stale_in(sid, tmp_path, lines)
     assert calls == [(values_path, "docker.io", "org/repo", "1.0.0", f"sha256:{'b' * 64}")]
 
 
@@ -324,7 +334,7 @@ def test_main_dry_run_does_not_write(sid: ModuleType, tmp_path: Path, monkeypatc
     write_values(values_path, original)
     monkeypatch.setattr(sid, "VALUES_PATH", values_path)
     monkeypatch.setattr(sid, "registry_tag_exists", lambda host, repo, tag: (True, f"sha256:{'b' * 64}"))
-    monkeypatch.setattr(sid, "is_sliding_tag", lambda *a, **k: False)
+    monkeypatch.setattr("lib.image.digests.is_sliding_tag", lambda *a, **k: False)
     monkeypatch.setattr("sys.argv", ["fix-image-digests", "--dry-run"])
 
     with pytest.raises(SystemExit) as exc_info:
@@ -342,7 +352,7 @@ def test_main_writes_new_digest_preserving_everything_else(
     write_values(values_path, f'a:\n  image:\n    repository: org/repo\n    tag: "1.0.0@sha256:{old_digest}"\n')
     monkeypatch.setattr(sid, "VALUES_PATH", values_path)
     monkeypatch.setattr(sid, "registry_tag_exists", lambda host, repo, tag: (True, f"sha256:{new_digest}"))
-    monkeypatch.setattr(sid, "is_sliding_tag", lambda *a, **k: False)
+    monkeypatch.setattr("lib.image.digests.is_sliding_tag", lambda *a, **k: False)
     monkeypatch.setattr("sys.argv", ["fix-image-digests"])
 
     with pytest.raises(SystemExit) as exc_info:
@@ -360,7 +370,7 @@ def test_main_invokes_fix_helm_doc_after_a_real_write(
     write_values(values_path, f'a:\n  image:\n    repository: org/repo\n    tag: "1.0.0@sha256:{"a" * 64}"\n')
     monkeypatch.setattr(sid, "VALUES_PATH", values_path)
     monkeypatch.setattr(sid, "registry_tag_exists", lambda host, repo, tag: (True, f"sha256:{'b' * 64}"))
-    monkeypatch.setattr(sid, "is_sliding_tag", lambda *a, **k: False)
+    monkeypatch.setattr("lib.image.digests.is_sliding_tag", lambda *a, **k: False)
     monkeypatch.setattr("sys.argv", ["fix-image-digests"])
     calls = []
     monkeypatch.setattr(
@@ -385,7 +395,7 @@ def test_main_invokes_fix_doc_consistency_after_fix_helm_doc(
     write_values(values_path, f'a:\n  image:\n    repository: org/repo\n    tag: "1.0.0@sha256:{"a" * 64}"\n')
     monkeypatch.setattr(sid, "VALUES_PATH", values_path)
     monkeypatch.setattr(sid, "registry_tag_exists", lambda host, repo, tag: (True, f"sha256:{'b' * 64}"))
-    monkeypatch.setattr(sid, "is_sliding_tag", lambda *a, **k: False)
+    monkeypatch.setattr("lib.image.digests.is_sliding_tag", lambda *a, **k: False)
     monkeypatch.setattr("sys.argv", ["fix-image-digests"])
     calls = []
     monkeypatch.setattr(
@@ -408,7 +418,7 @@ def test_main_dry_run_does_not_invoke_fix_helm_doc_or_fix_doc_consistency(
     write_values(values_path, f'a:\n  image:\n    repository: org/repo\n    tag: "1.0.0@sha256:{"a" * 64}"\n')
     monkeypatch.setattr(sid, "VALUES_PATH", values_path)
     monkeypatch.setattr(sid, "registry_tag_exists", lambda host, repo, tag: (True, f"sha256:{'b' * 64}"))
-    monkeypatch.setattr(sid, "is_sliding_tag", lambda *a, **k: False)
+    monkeypatch.setattr("lib.image.digests.is_sliding_tag", lambda *a, **k: False)
     monkeypatch.setattr("sys.argv", ["fix-image-digests", "--dry-run"])
     calls = []
     monkeypatch.setattr(sid, "run_script", lambda cmd, *a, **k: calls.append(cmd))
@@ -427,7 +437,7 @@ def test_main_nothing_stale_does_not_invoke_fix_helm_doc_or_fix_doc_consistency(
     write_values(values_path, f'a:\n  image:\n    repository: org/repo\n    tag: "1.0.0@sha256:{digest}"\n')
     monkeypatch.setattr(sid, "VALUES_PATH", values_path)
     monkeypatch.setattr(sid, "registry_tag_exists", lambda host, repo, tag: (True, f"sha256:{digest}"))
-    monkeypatch.setattr(sid, "is_sliding_tag", lambda *a, **k: False)
+    monkeypatch.setattr("lib.image.digests.is_sliding_tag", lambda *a, **k: False)
     monkeypatch.setattr("sys.argv", ["fix-image-digests"])
     calls = []
     monkeypatch.setattr(sid, "run_script", lambda cmd, *a, **k: calls.append(cmd))
@@ -445,7 +455,7 @@ def test_main_propagates_fix_helm_doc_failure_exit_code(
     write_values(values_path, f'a:\n  image:\n    repository: org/repo\n    tag: "1.0.0@sha256:{"a" * 64}"\n')
     monkeypatch.setattr(sid, "VALUES_PATH", values_path)
     monkeypatch.setattr(sid, "registry_tag_exists", lambda host, repo, tag: (True, f"sha256:{'b' * 64}"))
-    monkeypatch.setattr(sid, "is_sliding_tag", lambda *a, **k: False)
+    monkeypatch.setattr("lib.image.digests.is_sliding_tag", lambda *a, **k: False)
     monkeypatch.setattr("sys.argv", ["fix-image-digests"])
     calls = []
     monkeypatch.setattr(
@@ -468,7 +478,7 @@ def test_main_propagates_fix_doc_consistency_failure_exit_code(
     write_values(values_path, f'a:\n  image:\n    repository: org/repo\n    tag: "1.0.0@sha256:{"a" * 64}"\n')
     monkeypatch.setattr(sid, "VALUES_PATH", values_path)
     monkeypatch.setattr(sid, "registry_tag_exists", lambda host, repo, tag: (True, f"sha256:{'b' * 64}"))
-    monkeypatch.setattr(sid, "is_sliding_tag", lambda *a, **k: False)
+    monkeypatch.setattr("lib.image.digests.is_sliding_tag", lambda *a, **k: False)
     monkeypatch.setattr("sys.argv", ["fix-image-digests"])
 
     def fake_run_script(cmd, *a, **k):
@@ -493,7 +503,7 @@ def test_main_stale_digest_report_names_the_file(
     write_values(values_path, f'a:\n  image:\n    repository: org/repo\n    tag: "1.0.0@sha256:{old_digest}"\n')
     monkeypatch.setattr(sid, "VALUES_PATH", values_path)
     monkeypatch.setattr(sid, "registry_tag_exists", lambda host, repo, tag: (True, f"sha256:{new_digest}"))
-    monkeypatch.setattr(sid, "is_sliding_tag", lambda *a, **k: False)
+    monkeypatch.setattr("lib.image.digests.is_sliding_tag", lambda *a, **k: False)
     monkeypatch.setattr("sys.argv", ["fix-image-digests"])
 
     with pytest.raises(SystemExit):
@@ -506,7 +516,7 @@ def test_main_unresolved_report_names_the_file(
     sid: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ):
     values_path = tmp_path / "values.yaml"
-    write_values(values_path, 'a:\n  image:\n    tag: "1.0.0@sha256:' + "a" * 64 + '"\n')
+    write_values(values_path, f'a:\n  image:\n    tag: "1.0.0@{SHA256_A}"\n')
     monkeypatch.setattr(sid, "VALUES_PATH", values_path)
     monkeypatch.setattr("sys.argv", ["fix-image-digests"])
 
@@ -533,7 +543,7 @@ def test_main_updates_all_occurrences_of_shared_digest(
     )
     monkeypatch.setattr(sid, "VALUES_PATH", values_path)
     monkeypatch.setattr(sid, "registry_tag_exists", lambda host, repo, tag: (True, f"sha256:{new_digest}"))
-    monkeypatch.setattr(sid, "is_sliding_tag", lambda *a, **k: False)
+    monkeypatch.setattr("lib.image.digests.is_sliding_tag", lambda *a, **k: False)
     monkeypatch.setattr("sys.argv", ["fix-image-digests"])
 
     with pytest.raises(SystemExit):
@@ -550,7 +560,7 @@ def test_main_exits_nonzero_on_fetch_error(sid: ModuleType, tmp_path: Path, monk
     monkeypatch.setattr(
         sid,
         "registry_tag_exists",
-        lambda host, repo, tag: (_ for _ in ()).throw(urllib.error.URLError("down")),
+        raising(urllib.error.URLError("down")),
     )
     monkeypatch.setattr("sys.argv", ["fix-image-digests"])
 
@@ -592,7 +602,7 @@ def write_two_image_values(path, nginx_digest, zac_digest):
 
 def mock_is_sliding_tag_by_repo(monkeypatch: pytest.MonkeyPatch, sid: ModuleType, sliding_repos):
     monkeypatch.setattr(
-        sid, "is_sliding_tag", lambda values_path, host, repo, version, live_digest: repo in sliding_repos
+        "lib.image.digests.is_sliding_tag", lambda values_path, host, repo, version, live_digest: repo in sliding_repos
     )
 
 
@@ -620,8 +630,10 @@ def test_main_default_updates_sliding_and_pinned_alike(
         sid.main()
     assert exc_info.value.code == 0
     updated = values_path.read_text(encoding="utf-8")
-    assert old_nginx not in updated and new_nginx in updated  # sliding pin updated too
-    assert old_zac not in updated and new_zac in updated
+    assert old_nginx not in updated
+    assert new_nginx in updated
+    assert old_zac not in updated
+    assert new_zac in updated
     out = capsys.readouterr().out
     assert "nginxinc/nginx-unprivileged:1.31.3  (sliding)" in out
 
@@ -678,7 +690,8 @@ def test_main_target_leaves_other_stale_pins_untouched(
     assert exc_info.value.code == 0
     updated = values_path.read_text(encoding="utf-8")
     assert new_nginx in updated
-    assert old_zac in updated and new_zac not in updated
+    assert old_zac in updated
+    assert new_zac not in updated
 
 
 def test_main_target_no_stale_digest_reports_nothing_to_do(
@@ -732,7 +745,8 @@ def test_main_target_resolves_given_key_and_basename(
         sid.main()
     assert exc_info.value.code == 0
     updated = values_path.read_text(encoding="utf-8")
-    assert old_zac not in updated and new_zac in updated
+    assert old_zac not in updated
+    assert new_zac in updated
     assert old_nginx in updated  # untouched -- not the named target
 
 
@@ -759,3 +773,115 @@ def test_main_one_target_raises(sid: ModuleType, tmp_path: Path, monkeypatch: py
     with pytest.raises(SystemExit) as exc_info:
         sid.main()
     assert exc_info.value.code == 1
+
+
+# --- writer then checker: a digest in a registered sibling field ---
+
+
+def _assert_checker_matches_one(
+    chart_dir: Path, monkeypatch: pytest.MonkeyPatch, live: Callable[[str, str, str], tuple[bool, str]]
+) -> None:
+    """check_image_digests, against the same `live` registry, finds the one digest up to date."""
+    image_digests = sys.modules["lib.image.digests"]
+    image_digests.clear_tag_exists_cache()
+    monkeypatch.setattr(image_digests, "registry_tag_exists", live)
+    ok, detail = image_digests.check_image_digests(chart_dir)
+    assert ok is True
+    assert "1/1 matched" in detail
+
+
+def test_main_refreshes_sibling_digest_then_checker_reports_nothing(
+    sid: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """keycloak's "sha:" sibling is refreshed; check_image_digests then matches, and a second run changes nothing."""
+    values_path = tmp_path / "values.yaml"
+    old_digest, new_digest = "a" * 64, "b" * 64
+    write_values(
+        values_path,
+        f'keycloak:\n  image:\n    repository: quay.io/keycloak/keycloak\n    tag: "26.7.3"\n    sha: "{old_digest}"\n',
+    )
+
+    def live(host: str, repo: str, tag: str) -> tuple[bool, str]:
+        return True, f"sha256:{new_digest}"
+
+    monkeypatch.setattr(sid, "VALUES_PATH", values_path)
+    monkeypatch.setattr(sid, "registry_tag_exists", live)
+    monkeypatch.setattr("lib.image.digests.is_sliding_tag", lambda *a, **k: False)
+    monkeypatch.setattr("sys.argv", ["fix-image-digests"])
+
+    with pytest.raises(SystemExit) as exc_info:
+        sid.main()
+    assert exc_info.value.code == 0
+    written = values_path.read_text(encoding="utf-8")
+    assert f'sha: "{new_digest}"' in written
+    assert old_digest not in written
+
+    _assert_checker_matches_one(tmp_path, monkeypatch, live)
+
+    with pytest.raises(SystemExit) as exc_info:
+        sid.main()
+    assert exc_info.value.code == 0
+    assert values_path.read_text(encoding="utf-8") == written
+
+
+def test_main_scoped_refreshes_only_the_named_sibling_digest(
+    sid: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """`keycloak keycloak` finds the "sha:" pin, and leaves other stale pins alone."""
+    values_path = tmp_path / "values.yaml"
+    old_digest, new_digest, other_digest = "a" * 64, "b" * 64, "c" * 64
+    original = (
+        f'keycloak:\n  image:\n    repository: quay.io/keycloak/keycloak\n    tag: "26.7.3"\n    sha: "{old_digest}"\n'
+        f'other:\n  image:\n    repository: org/repo\n    tag: "1.0.0@sha256:{other_digest}"\n'
+    )
+    write_values(values_path, original)
+    fetched: list[str] = []
+
+    def live(host, repo, tag):
+        fetched.append(repo)
+        return True, f"sha256:{new_digest}"
+
+    monkeypatch.setattr(sid, "VALUES_PATH", values_path)
+    monkeypatch.setattr(sid, "registry_tag_exists", live)
+    monkeypatch.setattr("lib.image.digests.is_sliding_tag", lambda *a, **k: False)
+    monkeypatch.setattr("sys.argv", ["fix-image-digests", "keycloak", "keycloak"])
+
+    with pytest.raises(SystemExit) as exc_info:
+        sid.main()
+    assert exc_info.value.code == 0
+    assert values_path.read_text(encoding="utf-8") == original.replace(old_digest, new_digest)
+    assert fetched == ["keycloak/keycloak"]
+
+
+def test_main_scoped_unknown_basename_exits_with_error(
+    sid: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    values_path = tmp_path / "values.yaml"
+    write_values(values_path, f'a:\n  image:\n    repository: org/repo\n    tag: "1.0.0@sha256:{"a" * 64}"\n')
+    monkeypatch.setattr(sid, "VALUES_PATH", values_path)
+    monkeypatch.setattr("sys.argv", ["fix-image-digests", "a", "nope"])
+    with pytest.raises(SystemExit, match="no image pin with image basename 'nope' found under 'a'"):
+        sid.main()
+
+
+def test_main_rewrites_a_stale_reference_comment_without_a_digest_change(
+    sid: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """An unscoped run repairs a hand-edited pin's reference comment even when no digest is stale."""
+    values_path = tmp_path / "values.yaml"
+    digest = "a" * 64
+    write_values(
+        values_path,
+        f'a:\n  # org/repo:1.0.0@sha256:{digest}\n  image:\n    tag: "1.1.0@sha256:{digest}"\n',
+    )
+    monkeypatch.setattr(sid, "VALUES_PATH", values_path)
+    monkeypatch.setattr(sid, "registry_tag_exists", lambda host, repo, tag: (True, f"sha256:{digest}"))
+    monkeypatch.setattr("lib.image.digests.is_sliding_tag", lambda *a, **k: False)
+    monkeypatch.setattr("sys.argv", ["fix-image-digests"])
+
+    with pytest.raises(SystemExit) as exc_info:
+        sid.main()
+    assert exc_info.value.code == 0
+    assert values_path.read_text(encoding="utf-8") == (
+        f'a:\n  # org/repo:1.1.0@sha256:{digest}\n  image:\n    tag: "1.1.0@sha256:{digest}"\n'
+    )

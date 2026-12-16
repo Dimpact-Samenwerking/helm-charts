@@ -1,20 +1,23 @@
 """verify-component-version glue: dependency lookup, image_paths_for and the
 app-image report lines; lib.chart's chart pull and registry check are mocked."""
 
+import sys
+
 from pathlib import Path
 from types import ModuleType
 
 import pytest
 import yaml
 
+from lib.chart.registered_paths import PinPath
 from lib.registry import ImagePathTagCheck
 from lib.yaml_types import YamlMapping
+from tests.fixture_data import write_chart_dependencies
 
 
 def write_chart_yaml(vcv: ModuleType, dependencies):
-    """Chart.yaml with `dependencies`, each given a version unless set."""
-    versioned = [{"version": "1.0.0", **dep} for dep in dependencies]
-    vcv.CHART_YAML.write_text(yaml.safe_dump({"dependencies": versioned}))
+    """Chart.yaml with `dependencies`, each versioned unless the test sets one."""
+    write_chart_dependencies(vcv.CHART_YAML, [{"version": "1.0.0", **dep} for dep in dependencies])
 
 
 # --- find_dependency ---
@@ -58,7 +61,7 @@ def test_main_single_image_component_success(
     monkeypatch.setattr(
         vcv,
         "check_image_versions",
-        lambda values, image_paths, app_version: [
+        lambda _chart_dir, _dep, values, pins, app_version: [
             {
                 "path": "image",
                 "repository": "ghcr.io/infonl/zaakafhandelcomponent",
@@ -84,7 +87,8 @@ def test_main_multi_image_component_checks_both(
     write_chart_yaml(vcv, [{"name": "zgw-office-addin", "repository": "@zgw-office-addin"}])
     checked_paths = []
 
-    def fake_check_image_versions(values, image_paths, app_version):
+    def fake_check_image_versions(_chart_dir, _dep, values, pins, app_version):
+        image_paths = [pin.path for pin in pins]
         checked_paths.extend(image_paths)
         return [
             {
@@ -123,7 +127,8 @@ def test_main_alias_argument_resolves_full_multi_path_registration(
     write_chart_yaml(vcv, [{"name": "kiss-chart", "alias": "kiss", "repository": "@kiss"}])
     checked_paths = []
 
-    def fake_check_image_versions(values, image_paths, app_version):
+    def fake_check_image_versions(_chart_dir, _dep, values, pins, app_version):
+        image_paths = [pin.path for pin in pins]
         checked_paths.extend(image_paths)
         return [
             {
@@ -162,7 +167,7 @@ def test_main_dockerhub_component(
     monkeypatch.setattr(
         vcv,
         "check_image_versions",
-        lambda values, image_paths, app_version: [
+        lambda _chart_dir, _dep, values, pins, app_version: [
             {
                 "path": "image",
                 "repository": "openformulieren/open-forms",
@@ -185,7 +190,7 @@ def test_main_missing_chart_version_propagates(vcv: ModuleType, tmp_path: Path, 
     write_chart_yaml(vcv, [{"name": "zaakafhandelcomponent", "alias": "zac", "repository": "@zac"}])
 
     def raise_pull_failure(chart_dir, dep, version):
-        raise SystemExit(1)
+        sys.exit(1)
 
     monkeypatch.setattr(vcv, "verify_chart_version", raise_pull_failure)
     exc = run_main(vcv, monkeypatch, ["zac", "5.4.3", "9.9.9"])
@@ -201,7 +206,7 @@ def test_main_missing_app_version_fails(
     monkeypatch.setattr(
         vcv,
         "check_image_versions",
-        lambda values, image_paths, app_version: [
+        lambda _chart_dir, _dep, values, pins, app_version: [
             {
                 "path": "image",
                 "repository": "ghcr.io/infonl/zaakafhandelcomponent",
@@ -230,9 +235,10 @@ def test_main_no_repository_at_configured_path_propagates(
         vcv, "verify_chart_version", lambda chart_dir, dep, version: {"somethingElse": {"repository": "x/y"}}
     )
 
-    def raise_no_repo(values, image_paths, app_version):
+    def raise_no_repo(_chart_dir, _dep, values, pins, app_version):
+        image_paths = [pin.path for pin in pins]
         msg = f"error: no repository found at {', '.join(f'{p}.repository' for p in image_paths)}"
-        raise SystemExit(msg)
+        sys.exit(msg)
 
     monkeypatch.setattr(vcv, "check_image_versions", raise_no_repo)
     exc = run_main(vcv, monkeypatch, ["zac", "5.4.3", "1.0.297"])
@@ -268,8 +274,9 @@ def test_main_native_component_reads_podiumd_values(
     seen = {}
 
     def fake_check_image_versions(
-        values: YamlMapping, image_paths: list[str], app_version: str
+        _chart_dir: object, _dep: object, values: YamlMapping, pins: list[PinPath], app_version: str
     ) -> list[ImagePathTagCheck]:
+        image_paths = [pin.path for pin in pins]
         seen.update(values=values, image_paths=image_paths)
         return [
             {
@@ -277,6 +284,7 @@ def test_main_native_component_reads_podiumd_values(
                 "repository": "x/fg",
                 "host": "docker.io",
                 "repo_path": "x/fg",
+                "tag": app_version,
                 "exists": True,
                 "digest": None,
             }

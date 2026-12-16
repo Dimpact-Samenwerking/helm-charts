@@ -1,0 +1,205 @@
+{{- $operatorJobs := (index .Values "keycloak-operator").jobs }}
+{{- if and (index .Values "keycloak-operator").enabled $operatorJobs.importPodiumdRealm.enabled $operatorJobs.repairClientScopes.enabled $operatorJobs.ensureOperatorSa.enabled $operatorJobs.ensureOperatorSa.clientSecret }}
+---
+# Job: repairs client scopes in the podiumd realm without managing them. The
+# realm import lists no scopes on clients, so scopes that environments and
+# Keycloak updates add (bsn, eherkenning, ...) stay. This Job only:
+# - gives a client with no default scopes (or only service_account) the realm's default
+#   openid-connect scopes (plus service_account for a service-account client).
+#   4.9.1-4.9.4 imports created clients like that; a curated client always has
+#   at least one default scope and is left alone.
+# - removes offline_access from every client (see keycloak-security-updates.md).
+# - gives every service-account client whose service account holds a
+#   realm-management role the default scope kc-admin-api: from Keycloak 26.8.2
+#   the admin API refuses a token without its audience, and Keycloak's upgrade
+#   adds the scope to no existing client. It waits for the realm import to give
+#   the chart's own admin clients (ZAC, PABC) their roles, as on a fresh install
+#   the two Jobs run at the same time.
+# Both apply only to openid-connect clients that are not bearer-only; the others
+# get no tokens.
+# The name carries the release revision, so it runs on every deploy. It
+# tolerates Keycloak restarting mid-run (Keycloak operator upgrade): the login
+# waits for Keycloak, a failed run is rerun (podiumd.retryCommand), and every
+# step checks before it changes anything. A client is marked with the
+# attribute podiumd.repair-client-scopes=pending while its defaults are added,
+# so a retry finishes a half-repaired client. That marker is written with
+# kcadm --no-merge, which sends only the attribute: the realm import Job runs
+# in the same deploy, and a full GET/PUT of the client could undo its changes.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: keycloak-repair-client-scopes-{{ .Release.Revision }}
+  labels:
+    {{- include "podiumd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: keycloak
+spec:
+  backoffLimit: 10
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        {{- include "podiumd.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: keycloak
+    spec:
+      {{- if .Values.keycloak.nodeSelector }}
+      nodeSelector:
+        {{- toYaml .Values.keycloak.nodeSelector | nindent 8 }}
+      {{- else if .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml .Values.nodeSelector | nindent 8 }}
+      {{- end }}
+      restartPolicy: Never
+      # Talks to Keycloak only (kcadm.sh), never to the Kubernetes API.
+      serviceAccountName: {{ include "podiumd.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      volumes:
+      - name: tmp
+        emptyDir: {}
+      containers:
+      - name: repair-client-scopes
+        image: {{ include "podiumd.image" .Values.keycloak.image }}
+        resources:
+          {{- toYaml $operatorJobs.repairClientScopes.resources | nindent 10 }}
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1000
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+          seccompProfile:
+            type: RuntimeDefault
+        command: {{ include "podiumd.retryCommand" (list "/bin/bash" "-c") }}
+        args:
+        - |
+          {{- include "podiumd.keycloakRepairClientScopes.script" . | nindent 10 }}
+        env:
+        - name: HOME
+          value: /tmp
+        - name: KEYCLOAK_URL
+          value: {{ $operatorJobs.keycloakUrl | default "http://keycloak-service:8080" | quote }}
+        - name: REALM
+          value: {{ .Values.keycloak.config.realm | quote }}
+        {{- $adminClients := list }}
+        {{- if not (eq .Values.zac.enabled false) }}{{ $adminClients = append $adminClients .Values.zac.keycloak.adminClient.id }}{{ end }}
+        {{- if not (eq .Values.pabc.enabled false) }}{{ $adminClients = append $adminClients .Values.pabc.settings.keycloakAdmin.clientId }}{{ end }}
+        - name: CHART_ADMIN_CLIENTS
+          value: {{ join " " $adminClients | quote }}
+        - name: CLIENT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: keycloak-operator-client-secret
+              key: client-secret
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+{{- end }}
+
+{{- define "podiumd.keycloakRepairClientScopes.script" -}}
+set -euo pipefail
+{{ include "podiumd.kcadmLogin" . }}
+
+# Plain bash only: the Keycloak image has no awk or grep. Every kc get is
+# captured in a variable first, so a failing call fails the Job (set -e does
+# not see failures inside a process substitution). Each kcadm.sh call starts a
+# JVM, so the state of all clients is read in a few listings up front and a
+# client only costs calls when it needs a change.
+all_scopes=$(kc get client-scopes -r "$REALM" --fields id,name --format csv --noquotes)
+scope_id() {
+  local id name
+  while IFS=, read -r id name; do
+    if [ "$name" = "$1" ]; then echo "$id"; fi
+  done <<< "$all_scopes"
+}
+has_name() {  # has_name <comma-separated scope names> <scope name>
+  local names name
+  IFS=, read -ra names <<< "$1"
+  for name in "${names[@]}"; do
+    if [ "$name" = "$2" ]; then return 0; fi
+  done
+  return 1
+}
+realm_defaults=()
+rows=$(kc get "realms/$REALM/default-default-client-scopes" -r "$REALM" --fields id,name,protocol --format csv --noquotes)
+while IFS=, read -r id name protocol; do
+  if [ "$protocol" = "openid-connect" ]; then realm_defaults+=("$id,$name"); fi
+done <<< "$rows"
+MARKER=podiumd.repair-client-scopes
+service_account_id=$(scope_id service_account)
+offline_access_id=$(scope_id offline_access)
+# kcadm writes an absent field as an empty column, so the columns stay in
+# place and the last variable of `read` takes the whole default scope list.
+clients=$(kc get clients -r "$REALM" --fields "id,clientId,protocol,bearerOnly,serviceAccountsEnabled,authorizationServicesEnabled,attributes($MARKER),defaultClientScopes" --format csv --noquotes)
+rows=$(kc get clients -r "$REALM" --fields id,optionalClientScopes --format csv --noquotes)
+declare -A optionals
+while IFS=, read -r id names; do optionals[$id]=$names; done <<< "$rows"
+
+while IFS=, read -r id client protocol bearer sa authz marker defaults; do
+  # A client update without authorizationServicesEnabled switches Authorization
+  # Services off and deletes the resource server, so every --no-merge write
+  # passes the current value (true for a client that has it is a no-op).
+  authz=${authz:-false}
+  # Bearer-only clients get no tokens (and realm-management refuses changes).
+  if [ "$protocol" != "openid-connect" ] || [ "$bearer" = "true" ]; then continue; fi
+  # Keycloak adds service_account itself when a service account is enabled. A
+  # client marked pending was being repaired when an earlier run stopped (for
+  # example because the Keycloak operator restarted Keycloak); finish it.
+  if [ -z "$defaults" ] || [ "$defaults" = "service_account" ] || [ "$marker" = "pending" ]; then
+    kc update "clients/$id" -r "$REALM" --no-merge -s "attributes.\"$MARKER\"=pending" -s "authorizationServicesEnabled=$authz" >/dev/null
+    for row in "${realm_defaults[@]}"; do
+      if ! has_name "$defaults" "${row#*,}"; then
+        kc update "clients/$id/default-client-scopes/${row%%,*}" -r "$REALM" >/dev/null
+        # The offline_access check below must see a scope added here.
+        defaults+=",${row#*,}"
+        echo "$client: added default scope ${row#*,}"
+      fi
+    done
+    if [ "$sa" = "true" ] && [ -n "$service_account_id" ] && ! has_name "$defaults" service_account; then
+      kc update "clients/$id/default-client-scopes/$service_account_id" -r "$REALM" >/dev/null
+      echo "$client: added default scope service_account"
+    fi
+    kc update "clients/$id" -r "$REALM" --no-merge -s "attributes.\"$MARKER\"=done" -s "authorizationServicesEnabled=$authz" >/dev/null
+  fi
+  if [ -n "$offline_access_id" ]; then
+    for kind in default optional; do
+      if [ "$kind" = default ]; then names=$defaults; else names=${optionals[$id]:-}; fi
+      if has_name "$names" offline_access; then
+        kc delete "clients/$id/$kind-client-scopes/$offline_access_id" -r "$REALM" >/dev/null
+        echo "$client: removed $kind scope offline_access"
+      fi
+    done
+  fi
+done <<< "$clients"
+
+# kc-admin-api (Keycloak 26.8.2): a client-credentials token needs its audience
+# for the admin API. Absent before 26.8.2: nothing to do then.
+admin_api_id=$(scope_id kc-admin-api)
+if [ -n "$admin_api_id" ]; then
+  rm_id=$(kc get clients -r "$REALM" -q clientId=realm-management --fields id --format csv --noquotes)
+  sa_roles() {  # sa_roles <client id>: the realm-management roles of its service account
+    local uid
+    uid=$(kc get "clients/$1/service-account-user" -r "$REALM" --fields id --format csv --noquotes)
+    kc get "users/$uid/role-mappings/clients/$rm_id/composite" -r "$REALM" --fields name --format csv --noquotes
+  }
+  # The realm import runs in the same deploy; on a fresh install it may not
+  # have given the chart's admin clients their roles yet.
+  for client in $CHART_ADMIN_CLIENTS; do
+    for i in $(seq 1 40); do
+      id=$(kc get clients -r "$REALM" -q clientId="$client" --fields id --format csv --noquotes)
+      if [ -n "$id" ] && [ -n "$(sa_roles "$id")" ]; then break; fi
+      if [ "$i" = 40 ]; then echo "$client: no realm-management role after 400 s; left for the next deploy"; break; fi
+      echo "Waiting for the realm import to give $client its roles ($i/40)..."
+      sleep 10
+    done
+  done
+  rows=$(kc get clients -r "$REALM" --fields "id,clientId,serviceAccountsEnabled,defaultClientScopes" --format csv --noquotes)
+  while IFS=, read -r id client sa defaults; do
+    if [ "$sa" != "true" ] || has_name "$defaults" kc-admin-api; then continue; fi
+    if [ -z "$(sa_roles "$id")" ]; then continue; fi
+    kc update "clients/$id/default-client-scopes/$admin_api_id" -r "$REALM" >/dev/null
+    echo "$client: added default scope kc-admin-api"
+  done <<< "$rows"
+fi
+
+echo "Done."
+{{- end -}}

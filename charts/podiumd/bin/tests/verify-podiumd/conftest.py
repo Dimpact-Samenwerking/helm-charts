@@ -5,9 +5,9 @@ calls it (e.g. `libyamllintcheck`), not on `vp`: each module binds its own name.
 """
 
 import importlib.util
-import subprocess
 import sys
 
+from collections.abc import Callable
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 from types import ModuleType
@@ -33,29 +33,36 @@ import lib.checks.node_selector as node_selector_check
 import lib.checks.shellcheck as shellcheck_check
 import lib.checks.vendored_tgz as vendored_tgz_check
 import lib.checks.yamllint as yamllint_check
-import lib.docs_consistency as docs_consistency
+import lib.docs_consistency.component_versions_table as docs_consistency
 import lib.docs_consistency.images_manifest_format as docs_consistency_images_manifest_format
 import lib.docs_consistency.markdown_format as docs_consistency_markdown_format
 import lib.docs_consistency.pointer_consistency as docs_consistency_pointer_consistency
 import lib.docs_consistency.values_diff as docs_consistency_values_diff
-import lib.gitutil as gitutil
 import lib.image.digests as image_digests
 import lib.image.references_check as image_references_check
 import lib.image.upgrade_cache as image_upgrade_cache
 import lib.image.upgrade_check as image_upgrade_check
-import lib.registry as registry
-import lib.release_secret_size as release_secret_size
-import lib.render_scope as render_scope
-import lib.settings as settings
 import lib.upgradedoc.app_version_and_image_paths as upgradedoc_app_version_and_image_paths
 import lib.upgradedoc.consistency_checks as upgradedoc_consistency_checks
-import lib.upgradedoc.grouped_comments_and_changes_block as upgradedoc_grouped_comments_and_changes_block
+import lib.upgradedoc.grouped_comments as upgradedoc_grouped_comments
 import lib.upgradedoc.images_manifest_list_diff as upgradedoc_images_manifest_list_diff
 import lib.upgradedoc.images_manifest_ordering as upgradedoc_images_manifest_ordering
 import lib.upgradedoc.resolve_component_row as upgradedoc_resolve_component_row
 import lib.upgradedoc.sorting_and_ordering as upgradedoc_sorting_and_ordering
 import lib.upgradedoc.string_and_parsing_basics as upgradedoc_string_and_parsing_basics
-import lib.upgradedoc.version_cells_and_key_changes as upgradedoc_version_cells_and_key_changes
+import lib.upgradedoc.version_cells as upgradedoc_version_cells
+
+from lib import gitutil
+from lib import registry
+from lib import release_secret_size
+from lib import render_scope
+from lib import settings
+from tests.chart_repo import GEMEENTE_DOC_PATH
+from tests.chart_repo import IMAGES_MANIFEST_PATH
+from tests.chart_repo import UPGRADE_DOC_PATH
+from tests.chart_repo import VALUES_DELTAS_PATH
+from tests.chart_repo import commit_hop
+from tests.chart_repo import commit_text_baseline
 
 
 def _load_module():
@@ -169,7 +176,7 @@ def libupgradedocresolverow() -> ModuleType:
 
 @pytest.fixture(scope="session")
 def libupgradedocversioncells() -> ModuleType:
-    return upgradedoc_version_cells_and_key_changes
+    return upgradedoc_version_cells
 
 
 @pytest.fixture(scope="session")
@@ -189,7 +196,7 @@ def libupgradedocmanifestdiff() -> ModuleType:
 
 @pytest.fixture(scope="session")
 def libupgradedoccomments() -> ModuleType:
-    return upgradedoc_grouped_comments_and_changes_block
+    return upgradedoc_grouped_comments
 
 
 @pytest.fixture(scope="session")
@@ -257,10 +264,6 @@ def libsettings() -> ModuleType:
     return settings
 
 
-def _chart_repo_git(*args, cwd):
-    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True)
-
-
 _CHART_REPO_CHART_YAML = """\
 apiVersion: v2
 name: podiumd
@@ -282,6 +285,18 @@ _CHART_REPO_UPGRADE_DOC = """\
 | ZAC (Zaakafhandelcomponent) | {app_source} → {app_target} | 1.0.297 (unchanged) | n/a |
 
 See [`{baseline}-to-4.9.0-values-deltas.md`]({baseline}-to-4.9.0-values-deltas.md).
+
+## Changes
+
+### ZAC (Zaakafhandelcomponent) {app_source} → {app_target} (chart 1.0.297, unchanged)
+
+PodiumD 4.9.0 upgrades **ZAC (Zaakafhandelcomponent)** from app version {app_source}
+to {app_target}.
+
+- Image tag pin `zac.image.tag` `{app_source}` → `{app_target}` in
+  `charts/podiumd/values.yaml`.
+
+- Image / digest: see [`images-4.9.0.yaml`](../images/images-4.9.0.yaml).
 """
 
 _CHART_REPO_GEMEENTE_DOC = "# Gemeente-specific notes — PodiumD {baseline} → 4.9.0\n\nNone.\n"
@@ -317,41 +332,57 @@ def _chart_repo_values_yaml(app_version):
 @pytest.fixture
 def chart_repo(tmp_path: Path):
     """Baseline commit (tagged podiumd-4.8.5) has ZAC 5.0.2; HEAD bumps it to 5.4.3 with matching docs."""
-    repo_root = tmp_path
-    chart_dir = repo_root / "charts" / "podiumd"
-    doc_dir = chart_dir / "docs" / "_UPGRADE_PATHS"
-    images_dir = chart_dir / "docs" / "images"
-    for d in (doc_dir, images_dir):
-        d.mkdir(parents=True)
-
-    _chart_repo_git("init", "-q", cwd=repo_root)
-    _chart_repo_git("config", "user.email", "test@example.com", cwd=repo_root)
-    _chart_repo_git("config", "user.name", "Test", cwd=repo_root)
-
-    (chart_dir / "Chart.yaml").write_text(_CHART_REPO_CHART_YAML)
-    (chart_dir / "values.yaml").write_text(_chart_repo_values_yaml("5.0.2"))
-    _chart_repo_git("add", "-A", cwd=repo_root)
-    _chart_repo_git("commit", "-q", "-m", "baseline", cwd=repo_root)
-    _chart_repo_git("tag", "podiumd-4.8.5", cwd=repo_root)
-
-    (chart_dir / "values.yaml").write_text(_chart_repo_values_yaml("5.4.3"))
-    (doc_dir / "4.8.5-to-4.9.0-upgrade.md").write_text(
-        _CHART_REPO_UPGRADE_DOC.format(baseline="4.8.5", app_source="5.0.2", app_target="5.4.3")
+    chart_dir = commit_text_baseline(tmp_path, _CHART_REPO_CHART_YAML, _chart_repo_values_yaml("5.0.2"))
+    versions = {"baseline": "4.8.5", "app_source": "5.0.2", "app_target": "5.4.3"}
+    commit_hop(
+        chart_dir,
+        "bump zac to 5.4.3",
+        {
+            "values.yaml": _chart_repo_values_yaml("5.4.3"),
+            UPGRADE_DOC_PATH: _CHART_REPO_UPGRADE_DOC.format(**versions),
+            GEMEENTE_DOC_PATH: _CHART_REPO_GEMEENTE_DOC.format(baseline="4.8.5"),
+            VALUES_DELTAS_PATH: _CHART_REPO_VALUES_DELTAS_DOC.format(**versions),
+            IMAGES_MANIFEST_PATH: _CHART_REPO_IMAGES_MANIFEST.format(**versions),
+        },
     )
-    (doc_dir / "4.8.5-to-4.9.0-gemeente-specific.md").write_text(_CHART_REPO_GEMEENTE_DOC.format(baseline="4.8.5"))
-    (doc_dir / "4.8.5-to-4.9.0-values-deltas.md").write_text(
-        _CHART_REPO_VALUES_DELTAS_DOC.format(baseline="4.8.5", app_source="5.0.2", app_target="5.4.3")
-    )
-    (images_dir / "images-4.9.0.yaml").write_text(
-        _CHART_REPO_IMAGES_MANIFEST.format(baseline="4.8.5", app_source="5.0.2", app_target="5.4.3")
-    )
-    _chart_repo_git("add", "-A", cwd=repo_root)
-    _chart_repo_git("commit", "-q", "-m", "bump zac to 5.4.3", cwd=repo_root)
 
     return chart_dir
+
+
+@pytest.fixture(scope="session")
+def real_is_docker_running():
+    """The is_docker_running that hermetic_trivy_runner replaces."""
+    return cve_check.is_docker_running
+
+
+@pytest.fixture(autouse=True)
+def hermetic_trivy_runner(vp: ModuleType, monkeypatch: pytest.MonkeyPatch, real_is_docker_running):
+    """No test runs `docker info` on the host: docker counts as running when shutil.which finds it.
+
+    trivy_runner decides once per run, so each test starts without a decision.
+    real_is_docker_running is requested first, so that it holds the original.
+    """
+    cve_check.trivy_runner.cache_clear()
+    monkeypatch.setattr(cve_check, "is_docker_running", lambda: vp.shutil.which("docker") is not None)
+    yield
+    cve_check.trivy_runner.cache_clear()
 
 
 @pytest.fixture(autouse=True)
 def stub_ensure_vendored_dependencies(vp: ModuleType, monkeypatch: pytest.MonkeyPatch):
     """Stub ensure_vendored_dependencies: fake chart dirs have no vendored sub-charts."""
     monkeypatch.setattr(vp, "ensure_vendored_dependencies", lambda chart_dir: None)
+
+
+def _assert_would_change(out: str, *diff_lines: str) -> None:
+    """Each of diff_lines is in the "fix-doc-consistency would change:" list (_print_doc_changes), not elsewhere in out."""
+    assert "fix-doc-consistency would change:" in out, out
+    listed = out.split("fix-doc-consistency would change:\n", 1)[1].split("\n  run fix-doc-consistency", 1)[0]
+    for line in diff_lines:
+        assert line in listed, out
+
+
+@pytest.fixture
+def assert_would_change() -> Callable[..., None]:
+    """check_docs_consistency's output reports a repair: assert_would_change(out, *diff_lines)."""
+    return _assert_would_change

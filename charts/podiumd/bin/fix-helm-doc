@@ -28,6 +28,7 @@ from lib.chart.paths import CHART_DIR
 from lib.checks.helm_docs import README_FILENAME
 from lib.checks.helm_docs import TEMPLATE_FILENAME
 from lib.checks.helm_docs import check_helm_docs
+from lib.cli import flag_args
 from lib.procutil import run
 
 
@@ -42,41 +43,45 @@ def build_cmd(*, dry_run: bool):
     return cmd
 
 
-def main():
-    """CLI entry point; writes only when the output differs, so a no-op run keeps the mtime."""
-    if "-h" in sys.argv[1:] or "--help" in sys.argv[1:]:
-        print(__doc__)
-        sys.exit(0)
-    if shutil.which("helm-docs") is None:
-        print("FAIL: helm-docs is not installed (https://github.com/norwoodj/helm-docs)", file=sys.stderr)
-        sys.exit(1)
-
-    if "--dry-run" in sys.argv[1:]:
-        ok, _ = check_helm_docs(CHART_DIR)
-        sys.exit(0 if ok else 1)
-
-    readme_path = CHART_DIR / README_FILENAME
-    dry_result = run(build_cmd(dry_run=True), capture_output=True, text=True)
-    if dry_result.returncode != 0:
-        print(f"FAIL: helm-docs failed: {dry_result.stderr.strip()}", file=sys.stderr)
-        sys.exit(1)
-
-    current_lines = readme_path.read_text(encoding="utf-8").splitlines() if readme_path.is_file() else None
-    if dry_result.stdout.splitlines() == current_lines:
-        print(f"OK: {README_FILENAME} already matched helm-docs output — nothing changed")
-        return
-
-    result = run(build_cmd(dry_run=False), capture_output=True, text=True)
+def run_helm_docs(*, dry_run: bool) -> str:
+    """helm-docs' stdout; exits 1 when helm-docs fails."""
+    result = run(build_cmd(dry_run=dry_run), capture_output=True, text=True)
     if result.returncode != 0:
         print(f"FAIL: helm-docs failed: {result.stderr.strip()}", file=sys.stderr)
         sys.exit(1)
+    return result.stdout
 
+
+def report_readme_diff(readme_path: Path) -> None:
+    """Print git's diff stat of the regenerated README, or that nothing changed."""
     diff = run(["git", "diff", "--stat", "--", str(readme_path)], capture_output=True, text=True)
     if diff.stdout.strip():
         print(diff.stdout, end="")
         print(f"{README_FILENAME} regenerated — review the diff above and stage it yourself before committing")
     else:
         print(f"OK: {README_FILENAME} already matched helm-docs output — nothing changed")
+
+
+def main():
+    """CLI entry point; writes only when the output differs, so a no-op run keeps the mtime."""
+    dry_run = "--dry-run" in flag_args(__doc__, "--dry-run")
+    if shutil.which("helm-docs") is None:
+        print("FAIL: helm-docs is not installed (https://github.com/norwoodj/helm-docs)", file=sys.stderr)
+        sys.exit(1)
+
+    if dry_run:
+        ok, _ = check_helm_docs(CHART_DIR)
+        sys.exit(0 if ok else 1)
+
+    readme_path = CHART_DIR / README_FILENAME
+    expected = run_helm_docs(dry_run=True)
+    current_lines = readme_path.read_text(encoding="utf-8").splitlines() if readme_path.is_file() else None
+    if expected.splitlines() == current_lines:
+        print(f"OK: {README_FILENAME} already matched helm-docs output — nothing changed")
+        return
+
+    run_helm_docs(dry_run=False)
+    report_readme_diff(readme_path)
 
 
 if __name__ == "__main__":

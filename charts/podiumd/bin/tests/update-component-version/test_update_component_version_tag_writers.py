@@ -1,5 +1,4 @@
-"""Per-strategy tag writers and the baseline comparison in
-update-component-version, called directly with a minimal context."""
+"""Per-strategy tag writers in update-component-version, called directly with a minimal context."""
 
 from pathlib import Path
 from types import ModuleType
@@ -7,17 +6,38 @@ from types import SimpleNamespace
 
 import pytest
 
-DIGEST = "sha256:" + "e" * 64
+from lib.chart.chart_yaml import ChartDependency
+from lib.chart.registered_paths import PinPath
+from lib.chart.registered_paths import pin_paths_for
+from lib.image.digests import find_stale_reference_comments
+from tests.fixture_data import SHA256_A
+from tests.fixture_data import SHA256_B
+from tests.fixture_data import SHA256_E
+
+DIGEST = SHA256_E
+
+
+def image_pins(*paths: str) -> list[PinPath]:
+    """PinPaths for "image:" blocks at `paths`."""
+    return [PinPath(path, f"{path}.tag") for path in paths]
+
+
+KEYCLOAK_CHECKED = {
+    "path": "image",
+    "repository": "quay.io/keycloak/keycloak",
+    "host": "quay.io",
+    "repo_path": "keycloak/keycloak",
+    "exists": True,
+    "digest": DIGEST,
+}
 
 
 def _ctx(values: dict[str, object], **extra: object) -> SimpleNamespace:
     return SimpleNamespace(values=values, values_key="keycloak", app_version="26.7.3", **extra)
 
 
-def test_write_split_tag_sha_pin_does_not_record_alias_skipped_tag(ucv: ModuleType, monkeypatch: pytest.MonkeyPatch):
-    """An alias-reference tag line keeps resolving to its anchor, so the
-    new tag must not be recorded as written for that path."""
-    monkeypatch.setattr(ucv, "registry_tag_exists", lambda host, repo, tag: (True, DIGEST))
+def test_write_split_tag_sha_pin_leaves_an_alias_tag_line(ucv: ModuleType):
+    """An alias-reference tag line keeps resolving to its anchor."""
     values_lines = [
         "keycloak:\n",
         "  image:\n",
@@ -26,17 +46,13 @@ def test_write_split_tag_sha_pin_does_not_record_alias_skipped_tag(ucv: ModuleTy
         "    sha: *keycloakImageDigest\n",
     ]
     ctx = _ctx({"keycloak": {"image": {"repository": "quay.io/keycloak/keycloak"}}})
-    acc = ucv.TagUpdateAccumulator({}, {})
 
-    ucv._write_split_tag_sha_pin(ctx, values_lines, "image", "sha", acc)
+    ucv.write_split_tag_sha_pin(ctx, values_lines, "image", "sha", KEYCLOAK_CHECKED)
 
-    assert "image" not in acc.new_tags_by_path
-    assert acc.repos["image"] == "quay.io/keycloak/keycloak"
     assert values_lines[3] == "    tag: *keycloakImageVersion\n"
 
 
-def test_write_split_tag_sha_pin_records_written_tag(ucv: ModuleType, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(ucv, "registry_tag_exists", lambda host, repo, tag: (True, DIGEST))
+def test_write_split_tag_sha_pin_writes_tag_and_sha(ucv: ModuleType):
     values_lines = [
         "keycloak:\n",
         "  image:\n",
@@ -44,11 +60,11 @@ def test_write_split_tag_sha_pin_records_written_tag(ucv: ModuleType, monkeypatc
         '    tag: "26.7.2"\n',
     ]
     ctx = _ctx({"keycloak": {"image": {"repository": "quay.io/keycloak/keycloak"}}})
-    acc = ucv.TagUpdateAccumulator({}, {})
 
-    ucv._write_split_tag_sha_pin(ctx, values_lines, "image", "sha", acc)
+    ucv.write_split_tag_sha_pin(ctx, values_lines, "image", "sha", KEYCLOAK_CHECKED)
 
-    assert acc.new_tags_by_path["image"] == f"26.7.3@{DIGEST}"
+    assert values_lines[3] == '    tag: "26.7.3"\n'
+    assert values_lines[4] == f'    sha: "{DIGEST.removeprefix("sha256:")}"\n'
 
 
 def test_plan_delegated_tags_exits_cleanly_when_own_line_unchanged(
@@ -58,17 +74,17 @@ def test_plan_delegated_tags_exits_cleanly_when_own_line_unchanged(
     values_yaml = tmp_path / "values.yaml"
     values_yaml.write_text("zac:\n  image:\n    repository: ghcr.io/infonl/zac\n    tag: 5.4.3\n", encoding="utf-8")
     monkeypatch.setattr(ucv, "VALUES_YAML", values_yaml)
-    monkeypatch.setattr(ucv, "plan_image_version_update", lambda *args: [])
+    monkeypatch.setattr(ucv, "plan_image_version_update", lambda *args, **kwargs: [])
     ctx = SimpleNamespace(
-        values={"zac": {"image": {"repository": "ghcr.io/infonl/zac"}}}, values_key="zac", app_version="5.4.3"
+        values={"zac": {"image": {"repository": "ghcr.io/infonl/zac"}}}, values_key="zac", app_version="5.4.3", dep=None
     )
 
     with pytest.raises(SystemExit, match=r"no pin to update for zac\.image\.tag"):
-        ucv._plan_delegated_tags(ctx, ["image"], ucv.TagUpdateAccumulator({}, {}))
+        ucv.plan_delegated_tags(ctx, image_pins("image"), {})
 
 
 OLD_DIGEST = "a" * 64
-NEW_DIGEST = "sha256:" + "b" * 64
+NEW_DIGEST = SHA256_B
 
 # openbao in 4.9.3: server.image.tag is a bare alias of the job image's anchored literal.
 OPENBAO_VALUES = f"""\
@@ -116,17 +132,17 @@ def _bump_delegated(
     monkeypatch: pytest.MonkeyPatch,
     text: str,
     key: str,
-    paths: list[str],
+    pins: list[PinPath],
     version: str,
+    dep: ChartDependency | None = None,
 ):
     values_yaml = tmp_path / "values.yaml"
     values_yaml.write_text(text, encoding="utf-8")
     monkeypatch.setattr(ucv, "VALUES_YAML", values_yaml)
-    monkeypatch.setattr("lib.image.version.registry_tag_exists", lambda host, repo, tag: (True, NEW_DIGEST))
-    ctx = SimpleNamespace(values=ucv.load_yaml_mapping(values_yaml), values_key=key, app_version=version)
-    acc = ucv.TagUpdateAccumulator({}, {})
-    ucv._write_delegated_tags(ctx, ucv._plan_delegated_tags(ctx, paths, acc))
-    return values_yaml.read_text(encoding="utf-8"), acc
+    monkeypatch.setattr("lib.registry.registry_tag_exists", lambda host, repo, tag: (True, NEW_DIGEST))
+    ctx = SimpleNamespace(values=ucv.load_yaml_mapping(values_yaml), values_key=key, app_version=version, dep=dep)
+    ucv.write_delegated_tags(ctx, ucv.plan_delegated_tags(ctx, pins, {}))
+    return values_yaml.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize(
@@ -135,26 +151,27 @@ def _bump_delegated(
 def test_delegated_alias_and_anchor_paths_bump_once_in_either_order(
     ucv: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, paths: list[str]
 ):
-    text, acc = _bump_delegated(ucv, tmp_path, monkeypatch, OPENBAO_VALUES, "openbao", paths, "2.6.3")
+    text = _bump_delegated(ucv, tmp_path, monkeypatch, OPENBAO_VALUES, "openbao", image_pins(*paths), "2.6.3")
     assert text == OPENBAO_VALUES.replace(f"2.5.5@sha256:{OLD_DIGEST}", f"2.6.3@{NEW_DIGEST}")
     assert "tag: *openbaoImageTag" in text
-    assert acc.new_tags_by_path == dict.fromkeys(paths, f"2.6.3@{NEW_DIGEST}")
 
 
 def test_delegated_mapping_alias_path_is_written_through_its_anchor(
     ucv: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    text, acc = _bump_delegated(ucv, tmp_path, monkeypatch, REDIS_VALUES, "redis-operator", ["pre.image"], "1.37.1")
+    text = _bump_delegated(
+        ucv, tmp_path, monkeypatch, REDIS_VALUES, "redis-operator", image_pins("pre.image"), "1.37.1"
+    )
     assert f'tag: "1.37.1@{NEW_DIGEST}"' in text
-    assert acc.new_tags_by_path == {"pre.image": f"1.37.1@{NEW_DIGEST}"}
 
 
-def test_two_literal_delegated_pins_of_one_basename_are_both_recorded(
+def test_two_literal_delegated_pins_of_one_basename_are_both_written(
     ucv: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    text, acc = _bump_delegated(ucv, tmp_path, monkeypatch, TWO_LITERALS_VALUES, "zac", ["a.image", "b.image"], "1.1.0")
+    text = _bump_delegated(
+        ucv, tmp_path, monkeypatch, TWO_LITERALS_VALUES, "zac", image_pins("a.image", "b.image"), "1.1.0"
+    )
     assert text.count(f"1.1.0@{NEW_DIGEST}") == 2
-    assert set(acc.new_tags_by_path) == {"a.image", "b.image"}
 
 
 def test_resolve_error_leaves_values_yaml_untouched(ucv: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -167,73 +184,143 @@ def test_resolve_error_leaves_values_yaml_untouched(ucv: ModuleType, tmp_path: P
     def exists(host: str, repo: str, tag: str) -> tuple[bool, str | None]:
         return (repo.endswith("openbao"), NEW_DIGEST)
 
-    monkeypatch.setattr("lib.image.version.registry_tag_exists", exists)
-    ctx = SimpleNamespace(values=ucv.load_yaml_mapping(values_yaml), values_key="openbao", app_version="9.9.9")
+    monkeypatch.setattr("lib.registry.registry_tag_exists", exists)
+    ctx = SimpleNamespace(
+        values=ucv.load_yaml_mapping(values_yaml), values_key="openbao", app_version="9.9.9", dep=None
+    )
     with pytest.raises(SystemExit, match="not found upstream"):
-        ucv._plan_delegated_tags(ctx, ["server.image", "extra.cron.image"], ucv.TagUpdateAccumulator({}, {}))
+        ucv.plan_delegated_tags(ctx, image_pins("server.image", "extra.cron.image"), {})
     assert values_yaml.read_text(encoding="utf-8") == text
 
 
-def _comparison_ctx() -> SimpleNamespace:
-    return SimpleNamespace(
-        values_key="openzaak",
-        no_chart=True,
-        image_paths=["image", "nginx.image"],
-        chart_name="openzaak",
-        new_chart="1.0.0",
+# redis-operator 4.10.0: split "imageName:"/"imageTag:" fields, no "image:" block.
+REDIS_OPERATOR_VALUES = f"""\
+redis-operator:
+  redisOperator:
+    imageName: quay.io/opstree/redis-operator
+    imageTag: "v0.26.0@sha256:{OLD_DIGEST}"
+    initContainerImageTag: "v0.26.0@sha256:{OLD_DIGEST}"
+"""
+
+
+def test_split_version_fields_are_written_through_the_registered_repository_field(
+    ucv: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The registered imageTag/initContainerImageTag pins bump together, their repository read from imageName."""
+    dep: ChartDependency = {"name": "redis-operator", "version": "0.26.1", "repository": "@ot-helm"}
+    pins = pin_paths_for("redis-operator")
+    text = _bump_delegated(
+        ucv, tmp_path, monkeypatch, REDIS_OPERATOR_VALUES, "redis-operator", pins, "v0.27.0", dep=dep
     )
+    assert text == REDIS_OPERATOR_VALUES.replace(f"v0.26.0@sha256:{OLD_DIGEST}", f"v0.27.0@{NEW_DIGEST}")
 
 
-def test_resolve_baseline_comparison_fallback_uses_first_changed_path(ucv: ModuleType, monkeypatch: pytest.MonkeyPatch):
-    """Without a resolvable baseline, old_app comes from the first path
-    that actually changed, not always image_paths[0]."""
-    monkeypatch.setattr(ucv, "_read_upgrade_docs_baseline", lambda chart_dir: None)
-    old_app_by_path = {"image": "1.0.0", "nginx.image": "1.31.5"}
-
-    comparison = ucv._resolve_baseline_comparison(_comparison_ctx(), "4.9.2", old_app_by_path, ["nginx.image"])
-
-    assert comparison.old_app == "1.31.5"
-
-
-def test_resolve_baseline_comparison_resolves_like_the_table_row(ucv: ModuleType, monkeypatch: pytest.MonkeyPatch):
-    """old_app/old_chart come from the component's row resolution, whichever path changed."""
-    calls = []
-
-    def fake_compare(resolution, values_key: str):
-        calls.append((values_key, resolution.upgrade_docs_baseline))
-        return "2.5.5", "0.28.4", False
-
-    monkeypatch.setattr(ucv, "_read_upgrade_docs_baseline", lambda chart_dir: "4.9.2")
-    monkeypatch.setattr(ucv, "baseline_doc_paths", lambda baseline, target: (None, None))
-    monkeypatch.setattr(ucv, "load_baseline_state", lambda baseline: ([], {}))
-    monkeypatch.setattr(ucv, "load_chart_dependencies", lambda path: [])
-    monkeypatch.setattr(ucv, "load_yaml_mapping", lambda path: {})
-    monkeypatch.setattr(ucv, "compare_component_to_baseline", fake_compare)
-    ctx = _comparison_ctx()
-    ctx.no_chart = False
-    ctx.dep = {"name": "openzaak", "version": "1.0.0"}
-
-    comparison = ucv._resolve_baseline_comparison(ctx, "4.9.3", {}, ["nginx.image"])
-
-    assert calls == [("openzaak", "4.9.2")]
-    assert (comparison.old_app, comparison.old_chart) == ("2.5.5", "0.28.4")
+# The real chart: initContainerImageTag is an alias of imageTag's anchor.
+REDIS_OPERATOR_ALIASED_VALUES = f"""\
+redis-operator:
+  redisOperator:
+    imageName: quay.io/opstree/redis-operator
+    imageTag: &redisOperatorImageTag "v0.26.0@sha256:{OLD_DIGEST}"
+    initContainerImageTag: *redisOperatorImageTag
+"""
 
 
-def test_documented_paths_come_from_the_baseline_not_from_this_run(ucv: ModuleType):
-    """On a rerun nothing is written, but the section still lists every path that moved since the baseline.
-
-    A blank baseline tag counts as the component's resolved baseline app version."""
-    ctx = SimpleNamespace(
-        values_key="openbao", app_version="2.6.3", image_paths=["server.image", "configuration.job.image", "ui.image"]
+def test_aliased_split_version_field_follows_its_anchor(
+    ucv: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Only the anchored imageTag line is rewritten; the aliased initContainerImageTag follows it unchanged."""
+    dep: ChartDependency = {"name": "redis-operator", "version": "0.26.1", "repository": "@ot-helm"}
+    pins = pin_paths_for("redis-operator")
+    text = _bump_delegated(
+        ucv, tmp_path, monkeypatch, REDIS_OPERATOR_ALIASED_VALUES, "redis-operator", pins, "v0.27.0", dep=dep
     )
-    baseline_values = {
-        "openbao": {
-            "server": {"image": {"tag": ""}},
-            "configuration": {"job": {"image": {"tag": "2.5.5@sha256:aaaa"}}},
-            "ui": {"image": {"tag": "2.6.3@sha256:cccc"}},
-        }
-    }
-    comparison = SimpleNamespace(baseline_values=baseline_values, old_app="2.5.5")
+    assert text == REDIS_OPERATOR_ALIASED_VALUES.replace(f"v0.26.0@sha256:{OLD_DIGEST}", f"v0.27.0@{NEW_DIGEST}")
+    assert "initContainerImageTag: *redisOperatorImageTag\n" in text
 
-    assert ucv._documented_paths(ctx, comparison, []) == ["server.image", "configuration.job.image"]
-    assert ucv._documented_paths(ctx, SimpleNamespace(baseline_values=None, old_app=None), ["ui.image"]) == ["ui.image"]
+
+# --- write_fallback_tags: pins whose repository is the sub-chart default ---
+
+ZAC_CHECKED = {
+    "path": "image",
+    "repository": "ghcr.io/infonl/zaakafhandelcomponent",
+    "host": "ghcr.io",
+    "repo_path": "infonl/zaakafhandelcomponent",
+    "exists": True,
+    "digest": DIGEST,
+}
+
+ZAC_VALUES = f"""\
+zac:
+  # ghcr.io/infonl/zaakafhandelcomponent:5.9.1
+  image:
+    #repository: ghcr.io/infonl/zaakafhandelcomponent
+    tag: 5.9.1@{SHA256_A}
+  opa:
+    image:
+      tag: "1.17.1-static@{SHA256_B}"
+"""
+
+
+def _write_fallback(ucv: ModuleType, values_yaml: Path, values: dict[str, object]) -> str:
+    ctx = SimpleNamespace(values=values, values_key="zac", app_version="5.12.0", chart_name="zaakafhandelcomponent")
+    ucv.write_fallback_tags(ctx, image_pins("image"), {"image": ZAC_CHECKED}, with_digest=True)
+    return values_yaml.read_text(encoding="utf-8")
+
+
+def test_write_fallback_tags_bumps_pin_and_its_reference_comment(
+    ucv: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The reference comment follows the pin; the checker then finds nothing stale and a rerun changes nothing."""
+    values_yaml = tmp_path / "values.yaml"
+    values_yaml.write_text(ZAC_VALUES, encoding="utf-8")
+    monkeypatch.setattr(ucv, "VALUES_YAML", values_yaml)
+    values: dict[str, object] = {"zac": {"image": {"tag": f"5.9.1@{SHA256_A}"}}}
+    text = _write_fallback(ucv, values_yaml, values)
+    assert text == ZAC_VALUES.replace(f"5.9.1@{SHA256_A}", f"5.12.0@{DIGEST}").replace(
+        "zaakafhandelcomponent:5.9.1", "zaakafhandelcomponent:5.12.0"
+    )
+    assert not find_stale_reference_comments(text.splitlines(keepends=True))
+    assert _write_fallback(ucv, values_yaml, {"zac": {"image": {"tag": f"5.12.0@{DIGEST}"}}}) == text
+
+
+def test_write_fallback_tags_missing_path_exits(ucv: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    values_yaml = tmp_path / "values.yaml"
+    values_yaml.write_text(f"zac:\n  image:\n    tag: 5.9.1@{SHA256_A}\n", encoding="utf-8")
+    monkeypatch.setattr(ucv, "VALUES_YAML", values_yaml)
+    ctx = SimpleNamespace(values={}, values_key="zac", app_version="5.12.0", chart_name="zaakafhandelcomponent")
+    with pytest.raises(SystemExit):
+        ucv.write_fallback_tags(ctx, image_pins("frontend.image"), {"frontend.image": ZAC_CHECKED}, with_digest=True)
+
+
+OMC_CHECKED = {
+    "path": "image",
+    "repository": "docker.io/worthnl/notifynl-omc",
+    "host": "docker.io",
+    "repo_path": "worthnl/notifynl-omc",
+    "exists": True,
+    "digest": DIGEST,
+}
+
+OMC_VALUES = """\
+omc:
+  image:
+    tag: "2.3.1" # NOTE: OMC subchart can't handle digest-pinned images, so the tag should contain ONLY version.
+"""
+
+
+def test_write_fallback_tags_without_digest_writes_the_tag_alone(
+    ucv: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A tag-only pin (a digest_pinning exception that is not writable) gets the version, its comment kept."""
+    values_yaml = tmp_path / "values.yaml"
+    values_yaml.write_text(OMC_VALUES, encoding="utf-8")
+    monkeypatch.setattr(ucv, "VALUES_YAML", values_yaml)
+
+    def write(values: dict[str, object]) -> str:
+        ctx = SimpleNamespace(values=values, values_key="omc", app_version="2.4.1", chart_name="notifynl-omc-nodep")
+        ucv.write_fallback_tags(ctx, image_pins("image"), {"image": OMC_CHECKED}, with_digest=False)
+        return values_yaml.read_text(encoding="utf-8")
+
+    text = write({"omc": {"image": {"tag": "2.3.1"}}})
+    assert text == OMC_VALUES.replace('"2.3.1" #', '"2.4.1"  #')
+    assert write({"omc": {"image": {"tag": "2.4.1"}}}) == text

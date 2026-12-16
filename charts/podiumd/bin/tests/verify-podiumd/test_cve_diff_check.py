@@ -2,10 +2,11 @@
 
 Candidates come from check_image_upgrades (newer tag) and check_image_digests
 (slid digest), bucketed own/partner-vendor/other-vendor like check_cves. No
-real docker/trivy/registry calls: load_upgrade_cache/find_sliding_pins/
-registry_tag_exists are mocked on lib.checks.cve_diff, but run_trivy and
-cache_key on lib.checks.cve (`libcvecheck`), because scans go through
-lib.checks.cve.scan_cached.
+real docker/trivy/registry calls: load_upgrade_cache/find_sliding_pins are
+mocked on lib.checks.cve_diff, but run_trivy, cache_key and
+registry_tag_exists on lib.checks.cve (`libcvecheck`), because scans and
+their digest lookups go through lib.checks.cve (scan_cached,
+resolve_scan_digest).
 
 classify_candidates needs a Chart.yaml and calls render_chart: make_chart_dir
 writes a dependency-less Chart.yaml and an autouse fixture makes the render
@@ -13,9 +14,9 @@ fail, so candidates default to "own". Bucket-split tests override both."""
 
 import urllib.error
 
+from datetime import UTC
 from datetime import datetime
 from datetime import timedelta
-from datetime import timezone
 from pathlib import Path
 from types import ModuleType
 from types import SimpleNamespace
@@ -31,6 +32,12 @@ apiVersion: v2
 name: podiumd
 version: 0.0.1
 """
+
+
+@pytest.fixture(autouse=True)
+def docker_runs(libcvecheck: ModuleType, monkeypatch: pytest.MonkeyPatch):
+    """These tests stub the scans; the runner choice must not depend on the host's tools."""
+    monkeypatch.setattr(libcvecheck.shutil, "which", lambda name: f"/usr/bin/{name}")
 
 
 def write_chart_yaml(chart_dir, text=MINIMAL_CHART_YAML):
@@ -57,12 +64,22 @@ def vuln(severity, cve, pkg):
     return {"VulnerabilityID": cve, "PkgName": pkg, "Severity": severity}
 
 
-def fresh_upgrade_entry(newest):
-    return {"checked_at": datetime.now(timezone.utc).isoformat(), "newest": newest}
+def fresh_upgrade_entry(*newer):
+    return {"checked_at": datetime.now(UTC).isoformat(), "newer": list(newer)}
 
 
-def stale_upgrade_entry(newest):
-    return {"checked_at": (datetime.now(timezone.utc) - timedelta(days=30)).isoformat(), "newest": newest}
+def stale_upgrade_entry(*newer):
+    return {"checked_at": (datetime.now(UTC) - timedelta(days=30)).isoformat(), "newer": list(newer)}
+
+
+def _stub_zac_upgrade_candidate(libcvediffcheck: ModuleType, monkeypatch: pytest.MonkeyPatch, *newer: str) -> None:
+    """The upgrade cache offers zac 1.0.0 the `newer` tags; no sliding pins."""
+    monkeypatch.setattr(
+        libcvediffcheck,
+        "load_upgrade_cache",
+        lambda chart_dir: {"ghcr.io/infonl/zac:1.0.0": fresh_upgrade_entry(*newer)},
+    )
+    monkeypatch.setattr(libcvediffcheck, "find_sliding_pins", lambda chart_dir: [])
 
 
 def make_run_trivy(vulns_by_ref, calls=None):
@@ -85,7 +102,7 @@ def fake_render_chart(rendered="", returncode=1):
 
 @pytest.fixture(autouse=True)
 def _default_render(libcvediffcheck: ModuleType, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(libcvediffcheck, "render_chart", fake_render_chart())
+    monkeypatch.setattr("lib.checks.cve.render_chart", fake_render_chart())
 
 
 # --- diff_vulns ---
@@ -131,13 +148,8 @@ zac:
     tag: "1.0.0@sha256:{DIGEST_A}"
 """,
     )
-    monkeypatch.setattr(
-        libcvediffcheck,
-        "load_upgrade_cache",
-        lambda chart_dir: {"ghcr.io/infonl/zac:1.0.0": fresh_upgrade_entry("1.1.0")},
-    )
-    monkeypatch.setattr(libcvediffcheck, "find_sliding_pins", lambda chart_dir: [])
-    monkeypatch.setattr(libcvediffcheck, "registry_tag_exists", lambda host, repo, tag: (False, None))
+    _stub_zac_upgrade_candidate(libcvediffcheck, monkeypatch, "1.1.0")
+    monkeypatch.setattr("lib.checks.cve.registry_tag_exists", lambda host, repo, tag: (False, None))
 
     vulns_by_ref = {
         "ghcr.io/infonl/zac:1.0.0": [vuln("CRITICAL", "CVE-1", "openssl"), vuln("HIGH", "CVE-2", "libxml2")],
@@ -168,13 +180,8 @@ zac:
     tag: "1.0.0@sha256:{DIGEST_A}"
 """,
     )
-    monkeypatch.setattr(
-        libcvediffcheck,
-        "load_upgrade_cache",
-        lambda chart_dir: {"ghcr.io/infonl/zac:1.0.0": fresh_upgrade_entry("1.1.0")},
-    )
-    monkeypatch.setattr(libcvediffcheck, "find_sliding_pins", lambda chart_dir: [])
-    monkeypatch.setattr(libcvediffcheck, "registry_tag_exists", lambda host, repo, tag: (False, None))
+    _stub_zac_upgrade_candidate(libcvediffcheck, monkeypatch, "1.1.0")
+    monkeypatch.setattr("lib.checks.cve.registry_tag_exists", lambda host, repo, tag: (False, None))
 
     calls = []
     monkeypatch.setattr(libcvecheck, "run_trivy", make_run_trivy({}, calls))
@@ -310,12 +317,7 @@ zac:
     tag: "1.0.0@sha256:{DIGEST_A}"
 """,
     )
-    monkeypatch.setattr(
-        libcvediffcheck,
-        "load_upgrade_cache",
-        lambda chart_dir: {"ghcr.io/infonl/zac:1.0.0": fresh_upgrade_entry("1.1.0")},
-    )
-    monkeypatch.setattr(libcvediffcheck, "find_sliding_pins", lambda chart_dir: [])
+    _stub_zac_upgrade_candidate(libcvediffcheck, monkeypatch, "1.1.0")
 
     resolve_calls = []
 
@@ -323,7 +325,7 @@ zac:
         resolve_calls.append((host, repo, tag))
         return True, f"sha256:{DIGEST_B}"
 
-    monkeypatch.setattr(libcvediffcheck, "registry_tag_exists", fake_registry_tag_exists)
+    monkeypatch.setattr("lib.checks.cve.registry_tag_exists", fake_registry_tag_exists)
 
     trivy_calls = []
     vulns_by_ref = {
@@ -358,18 +360,13 @@ zac:
     tag: "1.0.0@sha256:{DIGEST_A}"
 """,
     )
-    monkeypatch.setattr(
-        libcvediffcheck,
-        "load_upgrade_cache",
-        lambda chart_dir: {"ghcr.io/infonl/zac:1.0.0": fresh_upgrade_entry("1.1.0")},
-    )
-    monkeypatch.setattr(libcvediffcheck, "find_sliding_pins", lambda chart_dir: [])
+    _stub_zac_upgrade_candidate(libcvediffcheck, monkeypatch, "1.1.0")
 
     def failing_resolve(host, repo, tag):
         msg = "network down"
         raise urllib.error.URLError(msg)
 
-    monkeypatch.setattr(libcvediffcheck, "registry_tag_exists", failing_resolve)
+    monkeypatch.setattr("lib.checks.cve.registry_tag_exists", failing_resolve)
 
     vulns_by_ref = {
         "ghcr.io/infonl/zac:1.0.0": [],
@@ -393,6 +390,7 @@ def test_cache_hit_and_fresh_scan_are_both_reported_per_side(
     capsys: pytest.CaptureFixture[str],
 ):
     """Cache hit vs fresh scan is reported per side, not as one blanket caveat."""
+    monkeypatch.setattr(libcvecheck.shutil, "which", lambda name: f"/usr/bin/{name}")
     write_values_yaml(
         tmp_path,
         f"""\
@@ -402,20 +400,15 @@ zac:
     tag: "1.0.0@sha256:{DIGEST_A}"
 """,
     )
-    monkeypatch.setattr(
-        libcvediffcheck,
-        "load_upgrade_cache",
-        lambda chart_dir: {"ghcr.io/infonl/zac:1.0.0": fresh_upgrade_entry("1.1.0")},
-    )
-    monkeypatch.setattr(libcvediffcheck, "find_sliding_pins", lambda chart_dir: [])
-    monkeypatch.setattr(libcvediffcheck, "registry_tag_exists", lambda host, repo, tag: (False, None))
+    _stub_zac_upgrade_candidate(libcvediffcheck, monkeypatch, "1.1.0")
+    monkeypatch.setattr("lib.checks.cve.registry_tag_exists", lambda host, repo, tag: (False, None))
 
     # pre-populate the shared cve-scan cache for the CURRENT side only
     libcvediffcheck.save_cache(
         tmp_path,
         {
             libcvecheck.cache_key("ghcr.io/infonl/zac", DIGEST_A): {
-                "scanned_at": datetime.now(timezone.utc).isoformat(),
+                "scanned_at": datetime.now(UTC).isoformat(),
                 "vulnerabilities": [],
             },
         },
@@ -429,7 +422,7 @@ zac:
 
     out = capsys.readouterr().out
     assert "current: served from cache" in out
-    assert "proposed: scanning fresh (docker pull + trivy)" in out
+    assert "proposed: scanning fresh (trivy in docker)" in out
     assert "ghcr.io/infonl/zac:1.0.0" not in trivy_calls  # current side never actually scanned
 
 
@@ -452,12 +445,7 @@ zac:
     tag: "1.0.0@sha256:{DIGEST_A}"
 """,
     )
-    monkeypatch.setattr(
-        libcvediffcheck,
-        "load_upgrade_cache",
-        lambda chart_dir: {"ghcr.io/infonl/zac:1.0.0": fresh_upgrade_entry("1.0.0")},
-    )
-    monkeypatch.setattr(libcvediffcheck, "find_sliding_pins", lambda chart_dir: [])
+    _stub_zac_upgrade_candidate(libcvediffcheck, monkeypatch)
 
     calls = []
     monkeypatch.setattr(libcvecheck, "run_trivy", make_run_trivy({}, calls))
@@ -490,13 +478,8 @@ zac:
     tag: "1.0.0@sha256:{DIGEST_A}"
 """,
     )
-    monkeypatch.setattr(
-        libcvediffcheck,
-        "load_upgrade_cache",
-        lambda chart_dir: {"ghcr.io/infonl/zac:1.0.0": fresh_upgrade_entry("1.1.0")},
-    )
-    monkeypatch.setattr(libcvediffcheck, "find_sliding_pins", lambda chart_dir: [])
-    monkeypatch.setattr(libcvediffcheck, "registry_tag_exists", lambda host, repo, tag: (False, None))
+    _stub_zac_upgrade_candidate(libcvediffcheck, monkeypatch, "1.1.0")
+    monkeypatch.setattr("lib.checks.cve.registry_tag_exists", lambda host, repo, tag: (False, None))
 
     vulns_by_ref = {
         "ghcr.io/infonl/zac:1.0.0": [],
@@ -528,13 +511,8 @@ zac:
     tag: "1.0.0@sha256:{DIGEST_A}"
 """,
     )
-    monkeypatch.setattr(
-        libcvediffcheck,
-        "load_upgrade_cache",
-        lambda chart_dir: {"ghcr.io/infonl/zac:1.0.0": fresh_upgrade_entry("1.1.0")},
-    )
-    monkeypatch.setattr(libcvediffcheck, "find_sliding_pins", lambda chart_dir: [])
-    monkeypatch.setattr(libcvediffcheck, "registry_tag_exists", lambda host, repo, tag: (False, None))
+    _stub_zac_upgrade_candidate(libcvediffcheck, monkeypatch, "1.1.0")
+    monkeypatch.setattr("lib.checks.cve.registry_tag_exists", lambda host, repo, tag: (False, None))
 
     vulns_by_ref = {
         "ghcr.io/infonl/zac:1.0.0": [],
@@ -567,13 +545,8 @@ zac:
     tag: "1.0.0@sha256:{DIGEST_A}"
 """,
     )
-    monkeypatch.setattr(
-        libcvediffcheck,
-        "load_upgrade_cache",
-        lambda chart_dir: {"ghcr.io/infonl/zac:1.0.0": fresh_upgrade_entry("1.1.0")},
-    )
-    monkeypatch.setattr(libcvediffcheck, "find_sliding_pins", lambda chart_dir: [])
-    monkeypatch.setattr(libcvediffcheck, "registry_tag_exists", lambda host, repo, tag: (False, None))
+    _stub_zac_upgrade_candidate(libcvediffcheck, monkeypatch, "1.1.0")
+    monkeypatch.setattr("lib.checks.cve.registry_tag_exists", lambda host, repo, tag: (False, None))
 
     vulns_by_ref = {
         "ghcr.io/infonl/zac:1.0.0": [],
@@ -609,13 +582,8 @@ zac:
     tag: "1.0.0@sha256:{DIGEST_A}"
 """,
     )
-    monkeypatch.setattr(
-        libcvediffcheck,
-        "load_upgrade_cache",
-        lambda chart_dir: {"ghcr.io/infonl/zac:1.0.0": fresh_upgrade_entry("1.1.0")},
-    )
-    monkeypatch.setattr(libcvediffcheck, "find_sliding_pins", lambda chart_dir: [])
-    monkeypatch.setattr(libcvediffcheck, "registry_tag_exists", lambda host, repo, tag: (False, None))
+    _stub_zac_upgrade_candidate(libcvediffcheck, monkeypatch, "1.1.0")
+    monkeypatch.setattr("lib.checks.cve.registry_tag_exists", lambda host, repo, tag: (False, None))
     monkeypatch.setattr(libcvecheck, "run_trivy", make_run_trivy({}))
 
     calls = []
@@ -676,7 +644,7 @@ def test_gather_candidates_attaches_the_values_yaml_line_for_both_kinds(
     """Both kinds carry the values.yaml line classify_by_key needs.
 
     find_sliding_pins returns no line, so sliding candidates look it up in
-    targets by (repository, version)."""
+    targets by (host-qualified repository, version)."""
     write_values_yaml(
         tmp_path,
         f"""\
@@ -696,7 +664,9 @@ redis-thing:
         lambda chart_dir: {"ghcr.io/infonl/zac:1.0.0": fresh_upgrade_entry("1.1.0")},
     )
     monkeypatch.setattr(
-        libcvediffcheck, "find_sliding_pins", lambda chart_dir: [("redis", "8.0", DIGEST_A, f"sha256:{DIGEST_B}")]
+        libcvediffcheck,
+        "find_sliding_pins",
+        lambda chart_dir: [("docker.io/library/redis", "8.0", DIGEST_A, f"sha256:{DIGEST_B}")],
     )
 
     candidates = libcvediffcheck.gather_candidates(tmp_path)
@@ -718,7 +688,7 @@ def test_classify_candidates_falls_back_to_classify_by_key_when_render_raises(
         msg = "helm"
         raise FileNotFoundError(msg)
 
-    monkeypatch.setattr(libcvediffcheck, "render_chart", missing_helm)
+    monkeypatch.setattr("lib.checks.cve.render_chart", missing_helm)
     candidate = {
         "kind": "upgrade",
         "repository": "ghcr.io/infonl/zac",
@@ -813,7 +783,7 @@ BUCKET_RENDERED = (
 def _bucket_upgrade_cache():
     return {
         "ghcr.io/infonl/zac:1.0.0": fresh_upgrade_entry("1.1.0"),
-        "maykinmedia/objects-api:1.0.0": fresh_upgrade_entry("1.1.0"),
+        "docker.io/maykinmedia/objects-api:1.0.0": fresh_upgrade_entry("1.1.0"),
         "docker.io/alpine/k8s:1.36.2": fresh_upgrade_entry("1.36.3"),
     }
 
@@ -822,10 +792,10 @@ def _setup_bucket_scenario(
     libcvediffcheck: ModuleType, libcvecheck: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, vulns_by_ref
 ):
     make_chart_dir(tmp_path, BUCKET_VALUES_YAML, BUCKET_CHART_YAML)
-    monkeypatch.setattr(libcvediffcheck, "render_chart", fake_render_chart(BUCKET_RENDERED, returncode=0))
+    monkeypatch.setattr("lib.checks.cve.render_chart", fake_render_chart(BUCKET_RENDERED, returncode=0))
     monkeypatch.setattr(libcvediffcheck, "load_upgrade_cache", lambda chart_dir: _bucket_upgrade_cache())
     monkeypatch.setattr(libcvediffcheck, "find_sliding_pins", lambda chart_dir: [])
-    monkeypatch.setattr(libcvediffcheck, "registry_tag_exists", lambda host, repo, tag: (False, None))
+    monkeypatch.setattr("lib.checks.cve.registry_tag_exists", lambda host, repo, tag: (False, None))
     monkeypatch.setattr(libcvecheck, "run_trivy", make_run_trivy(vulns_by_ref))
 
 
@@ -861,15 +831,18 @@ def test_check_cve_diff_splits_own_partner_other_in_order_with_correct_content(
 
     assert "ghcr.io/infonl/zac: 1.0.0 -> 1.1.0  [upgrade]" in own_section
     assert "closed: 1 CRIT" in own_section
-    assert "ghcr.io/infonl/zac" not in partner_section and "ghcr.io/infonl/zac" not in other_section
+    assert "ghcr.io/infonl/zac" not in partner_section
+    assert "ghcr.io/infonl/zac" not in other_section
 
     assert "maykinmedia/objects-api: 1.0.0 -> 1.1.0  [upgrade]" in partner_section
     assert "introduced: 1 HIGH" in partner_section
-    assert "maykinmedia/objects-api" not in own_section and "maykinmedia/objects-api" not in other_section
+    assert "maykinmedia/objects-api" not in own_section
+    assert "maykinmedia/objects-api" not in other_section
 
     assert "docker.io/alpine/k8s: 1.36.2 -> 1.36.3  [upgrade]" in other_section
     assert "introduced: 1 LOW" in other_section
-    assert "docker.io/alpine/k8s" not in own_section and "docker.io/alpine/k8s" not in partner_section
+    assert "docker.io/alpine/k8s" not in own_section
+    assert "docker.io/alpine/k8s" not in partner_section
 
 
 def test_check_cve_diff_bucket_with_no_candidates_prints_no_header(
@@ -892,8 +865,8 @@ def test_check_cve_diff_bucket_with_no_candidates_prints_no_header(
         "load_upgrade_cache",
         lambda chart_dir: {
             "ghcr.io/infonl/zac:1.0.0": fresh_upgrade_entry("1.1.0"),
-            "maykinmedia/objects-api:1.0.0": fresh_upgrade_entry("1.1.0"),
-            "docker.io/alpine/k8s:1.36.2": fresh_upgrade_entry("1.36.2"),  # no newer tag -- not a candidate
+            "docker.io/maykinmedia/objects-api:1.0.0": fresh_upgrade_entry("1.1.0"),
+            "docker.io/alpine/k8s:1.36.2": fresh_upgrade_entry(),  # no newer tag -- not a candidate
         },
     )
 
@@ -927,3 +900,18 @@ def test_check_cve_diff_summary_reports_correct_per_bucket_counts(
         "1 other-vendor (0 closed, 1 introduced); "
         "0 scan error(s)"
     )
+
+
+def test_check_cve_diff_without_docker_and_trivy_passes_and_skips(
+    libcvediffcheck: ModuleType, libcvecheck: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Like check_cves: with neither tool the step is skipped before it gathers candidates or scans."""
+    monkeypatch.setattr(libcvecheck.shutil, "which", lambda name: None)
+    calls = []
+    monkeypatch.setattr(libcvediffcheck, "gather_candidates", calls.append)
+
+    ok, detail = libcvediffcheck.check_cve_diff(tmp_path, [])
+
+    assert ok is True
+    assert detail == libcvecheck.TRIVY_UNAVAILABLE
+    assert not calls

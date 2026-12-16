@@ -1,12 +1,9 @@
 """Git helpers for reading a chart's state at a baseline ref without checking it out."""
 
-import re
-
 from pathlib import Path
 
 from lib.procutil import run
-from lib.yaml_types import YamlMapping
-from lib.yaml_types import parse_yaml_mapping
+from lib.version_numbers import is_bare_version
 
 
 def find_repo_root(start_path: Path):
@@ -25,7 +22,7 @@ def current_branch(repo_root: Path):
 
 def baseline_ref_candidates(baseline: str):
     """Refs to try for baseline: a bare version maps to tag, then feature branch; any other ref as-is."""
-    if re.match(r"^\d+\.\d+\.\d+", baseline):
+    if is_bare_version(baseline):
         return [f"podiumd-{baseline}", f"origin/feature/podiumd-{baseline}", f"feature/podiumd-{baseline}"]
     return [baseline]
 
@@ -54,13 +51,8 @@ def resolve_baseline_ref(repo_root: Path, baseline: str):
 
 def git_show_text(repo_root: Path, ref: str, relpath: str) -> str | None:
     """The raw text of relpath at ref, or None if it doesn't exist there."""
-    result = run(["git", "-C", str(repo_root), "show", f"{ref}:{relpath}"], capture_output=True, text=True)
+    object_name = f"{ref}:{relpath}"
+    result = run(["git", "-C", str(repo_root), "show", object_name], capture_output=True, text=True)
     if result.returncode != 0:
         return None
     return result.stdout
-
-
-def git_show_yaml(repo_root: Path, ref: str, relpath: str) -> YamlMapping | None:
-    """relpath at ref parsed as a YAML mapping, or None if it doesn't exist there."""
-    text = git_show_text(repo_root, ref, relpath)
-    return parse_yaml_mapping(text, f"{ref}:{relpath}") if text is not None else None

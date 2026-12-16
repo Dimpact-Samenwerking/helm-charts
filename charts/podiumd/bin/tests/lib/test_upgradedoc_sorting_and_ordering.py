@@ -2,6 +2,14 @@
 
 from types import ModuleType
 
+from lib.chart.chart_yaml import ChartDependency
+from lib.upgradedoc.sorting_and_ordering import OrderingContext
+from tests.fixture_data import SHA256_A
+from tests.fixture_data import SHA256_B
+from tests.fixture_data import SHA256_C
+from tests.fixture_data import SHA256_D
+from tests.fixture_data import SHA256_E
+
 # --- values_key_order ---
 
 
@@ -16,12 +24,13 @@ def test_values_key_order_non_dict_returns_empty(libupgradedocsorting: ModuleTyp
 
 # --- component_order_key ---
 
-DEPS = [
+DEPS: list[ChartDependency] = [
     {"name": "openzaak", "version": "1.14.2"},
     {"name": "openinwoner", "version": "2.4.0"},
     {"name": "zaakafhandelcomponent", "alias": "zac", "version": "1.0.297"},
 ]
 KEY_ORDER = ["openzaak", "zac", "openinwoner"]
+KEY_ORDERING = OrderingContext(DEPS, {key: {} for key in KEY_ORDER})
 
 
 def test_component_order_key_matches_by_alias(libupgradedocsorting: ModuleType):
@@ -35,7 +44,7 @@ def test_component_order_key_matches_free_form_name(libupgradedocsorting: Module
 def test_component_order_key_unmatched_name_sorts_after_every_real_component(libupgradedocsorting: ModuleType):
     assert libupgradedocsorting.component_order_key("nginx-unprivileged (shared sidecar)", DEPS, KEY_ORDER) == (
         len(KEY_ORDER),
-        0,
+        1,
     )
 
 
@@ -46,7 +55,7 @@ def test_component_order_key_global_shared_image_uses_its_own_values_position(li
 
     assert libupgradedocsorting.component_order_key("nginx-unprivileged", DEPS, key_order, canonical_names) == (0, 0)
 
-    # "### ..." headings carry version text after the name; the text_names fallback handles it.
+    # "### ..." headings carry version text after the name; the is_named_by_text fallback handles it.
     assert libupgradedocsorting.component_order_key(
         "nginx-unprivileged 1.31.3 → 1.31.4", DEPS, key_order, canonical_names
     ) == (0, 0)
@@ -54,7 +63,7 @@ def test_component_order_key_global_shared_image_uses_its_own_values_position(li
 
 def test_component_order_key_no_canonical_names_given_is_unaffected(libupgradedocsorting: ModuleType):
     """Without canonical_names, real dependency names are unaffected."""
-    assert libupgradedocsorting.component_order_key("nginx-unprivileged", DEPS, KEY_ORDER) == (len(KEY_ORDER), 0)
+    assert libupgradedocsorting.component_order_key("nginx-unprivileged", DEPS, KEY_ORDER) == (len(KEY_ORDER), 1)
 
 
 def test_component_order_key_native_component_uses_its_own_values_position(libupgradedocsorting: ModuleType):
@@ -74,14 +83,30 @@ def test_component_order_key_matched_dep_not_in_key_order_sorts_last(libupgraded
 
 def test_component_order_key_sidecar_sorts_after_its_own_parent_row(libupgradedocsorting: ModuleType):
     """A "<parent> - <image-basename>" sidecar shares its parent's index; the secondary key sorts it after."""
-    assert libupgradedocsorting.component_order_key(
-        "redis-operator", [*DEPS, {"name": "redis-operator", "version": "0.26.0"}], [*KEY_ORDER, "redis-operator"]
-    ) == (3, 0)
-    assert libupgradedocsorting.component_order_key(
-        "redis-operator - redis",
-        [*DEPS, {"name": "redis-operator", "version": "0.26.0"}],
-        [*KEY_ORDER, "redis-operator"],
-    ) == (3, 1)
+    deps = [*DEPS, {"name": "redis-operator", "version": "0.26.0"}]
+    key_order = [*KEY_ORDER, "redis-operator"]
+    canonical_names = {"redis-operator - redis": ("redis-operator", "redis", "image")}
+
+    assert libupgradedocsorting.component_order_key("redis-operator", deps, key_order, canonical_names) == (3, 0)
+    assert libupgradedocsorting.component_order_key("redis-operator - redis", deps, key_order, canonical_names) == (
+        3,
+        1,
+    )
+
+
+def test_component_order_key_sidecars_of_one_parent_keep_values_order(libupgradedocsorting: ModuleType):
+    """Two sidecars of one parent sort by their values.yaml position, as in the images manifest, not by name."""
+    deps = [{"name": "openbao", "version": "0.29.6"}]
+    values = {"openbao": {"injector": {"image": {}}, "csi": {"image": {}}}}
+    canonical_names = {
+        "openbao - vault-k8s": ("openbao", "injector", "image"),
+        "openbao - openbao-csi-provider": ("openbao", "csi", "image"),
+    }
+
+    def key(name: str):
+        return libupgradedocsorting.component_order_key(name, deps, ["openbao"], canonical_names, values)
+
+    assert key("openbao") < key("openbao - vault-k8s 1.7.2 → 1.7.6") < key("openbao - openbao-csi-provider 2.0.3")
 
 
 # --- values_tree_position ---
@@ -89,13 +114,13 @@ def test_component_order_key_sidecar_sorts_after_its_own_parent_row(libupgradedo
 GLOBAL_IMAGES_VALUES = {
     "global": {
         "images": {
-            "nginx": {"repository": "nginxinc/nginx-unprivileged", "tag": "1.31.5@sha256:" + "a" * 64},
-            "curl": {"repository": "curlimages/curl", "tag": "8.22.0@sha256:" + "b" * 64},
-            "busybox": {"repository": "library/busybox", "tag": "1.38.0-glibc@sha256:" + "c" * 64},
-            "redis": {"repository": "redis", "tag": "8.10.1@sha256:" + "d" * 64},
+            "nginx": {"repository": "nginxinc/nginx-unprivileged", "tag": f"1.31.5@{SHA256_A}"},
+            "curl": {"repository": "curlimages/curl", "tag": f"8.22.0@{SHA256_B}"},
+            "busybox": {"repository": "library/busybox", "tag": f"1.38.0-glibc@{SHA256_C}"},
+            "redis": {"repository": "redis", "tag": f"8.10.1@{SHA256_D}"},
         }
     },
-    "zac": {"image": {"repository": "ghcr.io/infonl/zaakafhandelcomponent", "tag": "5.4.3@sha256:" + "e" * 64}},
+    "zac": {"image": {"repository": "ghcr.io/infonl/zaakafhandelcomponent", "tag": f"5.4.3@{SHA256_E}"}},
 }
 GLOBAL_IMAGES_CANONICAL_NAMES = {
     "nginx-unprivileged": ("global", "images", "nginx"),
@@ -145,32 +170,6 @@ def test_component_order_key_distinguishes_multiple_global_images_given_values(l
     assert len(set(with_values)) == 4  # no longer tied
 
 
-# --- find_out_of_order_names ---
-
-
-def test_find_out_of_order_names_correctly_ordered_is_empty(libupgradedocsorting: ModuleType):
-    names = ["Open Zaak", "ZAC", "Open Inwoner"]
-    assert libupgradedocsorting.find_out_of_order_names(names, DEPS, KEY_ORDER) == []
-
-
-def test_find_out_of_order_names_flags_a_swapped_pair(libupgradedocsorting: ModuleType):
-    names = ["ZAC", "Open Zaak", "Open Inwoner"]
-    assert libupgradedocsorting.find_out_of_order_names(names, DEPS, KEY_ORDER) == [("ZAC", "Open Zaak")]
-
-
-def test_find_out_of_order_names_two_unmatched_names_never_conflict(libupgradedocsorting: ModuleType):
-    names = ["Some Shared Sidecar", "Another Shared Thing"]
-    assert libupgradedocsorting.find_out_of_order_names(names, DEPS, KEY_ORDER) == []
-
-
-def test_find_out_of_order_names_unmatched_before_a_real_component_is_flagged(libupgradedocsorting: ModuleType):
-    """An unmatched row before a real component is out of order."""
-    names = ["Some Shared Sidecar", "Open Zaak"]
-    assert libupgradedocsorting.find_out_of_order_names(names, DEPS, KEY_ORDER) == [
-        ("Some Shared Sidecar", "Open Zaak")
-    ]
-
-
 # --- insertion_index ---
 
 
@@ -200,7 +199,31 @@ def test_insertion_index_new_unmatched_item_among_unmatched_ones_goes_last(libup
     assert libupgradedocsorting.insertion_index(3, [3, 3, 3]) == 3
 
 
-# --- parse_upgrade_doc_changes_blocks ---
+# --- component_insertion_index ---
+
+
+def test_component_insertion_index_follows_values_yaml_order(libupgradedocsorting: ModuleType):
+    deps = [{"name": "zac", "version": "1"}, {"name": "openzaak", "version": "1"}, {"name": "kiss", "version": "1"}]
+    values = {"zac": {}, "openzaak": {}, "kiss": {}}
+    assert (
+        libupgradedocsorting.component_insertion_index(
+            "openzaak", ["zac", "kiss"], libupgradedocsorting.OrderingContext(deps, values)
+        )
+        == 1
+    )
+
+
+def test_component_insertion_index_unmatched_name_goes_last(libupgradedocsorting: ModuleType):
+    deps = [{"name": "zac", "version": "1"}]
+    assert (
+        libupgradedocsorting.component_insertion_index(
+            "unknown", ["zac"], libupgradedocsorting.OrderingContext(deps, {"zac": {}})
+        )
+        == 1
+    )
+
+
+# --- parse_changes_blocks ---
 
 
 def test_parse_upgrade_doc_changes_blocks_basic(libupgradedocsorting: ModuleType):
@@ -212,19 +235,19 @@ def test_parse_upgrade_doc_changes_blocks_basic(libupgradedocsorting: ModuleType
         "### Open Inwoner 2.3.1 → 2.4.2\n\n"
         "More prose.\n"
     )
-    blocks = libupgradedocsorting.parse_upgrade_doc_changes_blocks(text)
+    blocks = libupgradedocsorting.parse_changes_blocks(text)
     assert [b["heading"] for b in blocks] == ["Open Zaak 1.27.3 → 1.27.4", "Open Inwoner 2.3.1 → 2.4.2"]
 
 
 def test_parse_upgrade_doc_changes_blocks_h4_subheading_is_not_a_separate_block(libupgradedocsorting: ModuleType):
     text = "## Changes\n\n### Open Zaak 1.27.3 → 1.27.4\n\n#### Action required\n\nNo action required.\n"
-    blocks = libupgradedocsorting.parse_upgrade_doc_changes_blocks(text)
+    blocks = libupgradedocsorting.parse_changes_blocks(text)
     assert len(blocks) == 1
     assert blocks[0]["heading"] == "Open Zaak 1.27.3 → 1.27.4"
 
 
 def test_parse_upgrade_doc_changes_blocks_no_changes_section_is_empty(libupgradedocsorting: ModuleType):
-    assert libupgradedocsorting.parse_upgrade_doc_changes_blocks("# Title\n\nJust prose.\n") == []
+    assert libupgradedocsorting.parse_changes_blocks("# Title\n\nJust prose.\n") == []
 
 
 def test_parse_upgrade_doc_changes_blocks_stops_at_next_h2(libupgradedocsorting: ModuleType):
@@ -236,7 +259,7 @@ def test_parse_upgrade_doc_changes_blocks_stops_at_next_h2(libupgradedocsorting:
         "### A. Prepare\n\n"
         "- [ ] Do the thing.\n"
     )
-    blocks = libupgradedocsorting.parse_upgrade_doc_changes_blocks(text)
+    blocks = libupgradedocsorting.parse_changes_blocks(text)
     assert len(blocks) == 1
     assert blocks[0]["heading"] == "Open Zaak 1.27.3 → 1.27.4"
 
@@ -248,13 +271,13 @@ COMPONENT_VERSIONS_HEADING = "## Component versions (4.9.0 vs 4.8.5)\n\n"
 
 def test_sort_upgrade_doc_rows_reorders_out_of_order_rows(libupgradedocsorting: ModuleType):
     text = (
-        COMPONENT_VERSIONS_HEADING + "| Component | App version | Helm chart |\n"
+        f"{COMPONENT_VERSIONS_HEADING}| Component | App version | Helm chart |\n"
         "| --- | --- | --- |\n"
         "| Open Inwoner | 2.4.2 | 2.4.0 |\n"
         "| Open Zaak | 1.27.4 | 1.14.2 |\n"
     )
     new_text, moved = libupgradedocsorting.sort_upgrade_doc_rows(
-        text, DEPS, {"openzaak": {}, "zac": {}, "openinwoner": {}}
+        text, libupgradedocsorting.OrderingContext(DEPS, {"openzaak": {}, "zac": {}, "openinwoner": {}})
     )
     assert moved == [("Open Zaak", 2, 1), ("Open Inwoner", 1, 2)]
     lines = new_text.splitlines()
@@ -264,37 +287,43 @@ def test_sort_upgrade_doc_rows_reorders_out_of_order_rows(libupgradedocsorting: 
 
 def test_sort_upgrade_doc_rows_already_in_order_is_unchanged(libupgradedocsorting: ModuleType):
     text = (
-        COMPONENT_VERSIONS_HEADING + "| Component | App version | Helm chart |\n"
+        f"{COMPONENT_VERSIONS_HEADING}| Component | App version | Helm chart |\n"
         "| --- | --- | --- |\n"
         "| Open Zaak | 1.27.4 | 1.14.2 |\n"
         "| Open Inwoner | 2.4.2 | 2.4.0 |\n"
     )
     values = {"openzaak": {}, "zac": {}, "openinwoner": {}}
-    new_text, moved = libupgradedocsorting.sort_upgrade_doc_rows(text, DEPS, values)
+    new_text, moved = libupgradedocsorting.sort_upgrade_doc_rows(
+        text, libupgradedocsorting.OrderingContext(DEPS, values)
+    )
     assert moved == []
     assert new_text == text
 
 
 def test_sort_upgrade_doc_rows_fewer_than_two_rows_is_unchanged(libupgradedocsorting: ModuleType):
     text = (
-        COMPONENT_VERSIONS_HEADING + "| Component | App version | Helm chart |\n"
+        f"{COMPONENT_VERSIONS_HEADING}| Component | App version | Helm chart |\n"
         "| --- | --- | --- |\n"
         "| Open Zaak | 1.27.4 | 1.14.2 |\n"
     )
-    new_text, moved = libupgradedocsorting.sort_upgrade_doc_rows(text, DEPS, {"openzaak": {}})
+    new_text, moved = libupgradedocsorting.sort_upgrade_doc_rows(
+        text, libupgradedocsorting.OrderingContext(DEPS, {"openzaak": {}})
+    )
     assert moved == []
     assert new_text == text
 
 
 def test_sort_upgrade_doc_rows_unmatched_row_stays_last(libupgradedocsorting: ModuleType):
     text = (
-        COMPONENT_VERSIONS_HEADING + "| Component | App version | Helm chart |\n"
+        f"{COMPONENT_VERSIONS_HEADING}| Component | App version | Helm chart |\n"
         "| --- | --- | --- |\n"
         "| nginx-unprivileged (shared sidecar) | 1.31.4 | — |\n"
         "| Open Zaak | 1.27.4 | 1.14.2 |\n"
     )
     values = {"openzaak": {}, "zac": {}, "openinwoner": {}}
-    new_text, _moved = libupgradedocsorting.sort_upgrade_doc_rows(text, DEPS, values)
+    new_text, _moved = libupgradedocsorting.sort_upgrade_doc_rows(
+        text, libupgradedocsorting.OrderingContext(DEPS, values)
+    )
     lines = new_text.splitlines()
     assert lines[4].startswith("| Open Zaak")
     assert lines[5].startswith("| nginx-unprivileged")
@@ -303,7 +332,7 @@ def test_sort_upgrade_doc_rows_unmatched_row_stays_last(libupgradedocsorting: Mo
 def test_sort_upgrade_doc_rows_global_row_sorts_to_its_own_real_position(libupgradedocsorting: ModuleType):
     """A "global" shared-image row sorts to global's values.yaml position given canonical_names."""
     text = (
-        COMPONENT_VERSIONS_HEADING + "| Component | App version | Helm chart |\n"
+        f"{COMPONENT_VERSIONS_HEADING}| Component | App version | Helm chart |\n"
         "| --- | --- | --- |\n"
         "| Open Zaak | 1.27.4 | 1.14.2 |\n"
         "| nginx-unprivileged | 1.31.3 → 1.31.4 | - |\n"
@@ -312,7 +341,9 @@ def test_sort_upgrade_doc_rows_global_row_sorts_to_its_own_real_position(libupgr
     values = {"global": {}, "openzaak": {}, "zac": {}, "openinwoner": {}}
     canonical_names = {"nginx-unprivileged": ("global", "images", "nginx")}
 
-    new_text, _moved = libupgradedocsorting.sort_upgrade_doc_rows(text, DEPS, values, canonical_names)
+    new_text, _moved = libupgradedocsorting.sort_upgrade_doc_rows(
+        text, libupgradedocsorting.OrderingContext(DEPS, values, canonical_names)
+    )
 
     lines = new_text.splitlines()
     assert lines[4].startswith("| nginx-unprivileged")
@@ -323,7 +354,7 @@ def test_sort_upgrade_doc_rows_global_row_sorts_to_its_own_real_position(libupgr
 def test_sort_upgrade_doc_rows_multiple_global_images_use_their_own_real_suborder(libupgradedocsorting: ModuleType):
     """Global image rows follow values.yaml's nginx/curl/busybox/redis order; zac still sorts after global."""
     text = (
-        COMPONENT_VERSIONS_HEADING + "| Component | App version | Helm chart |\n"
+        f"{COMPONENT_VERSIONS_HEADING}| Component | App version | Helm chart |\n"
         "| --- | --- | --- |\n"
         "| redis | 8.0 → 8.10.1 | - |\n"
         "| Zaak - ZAC | 5.4.2 → 5.4.3 | - |\n"
@@ -334,7 +365,7 @@ def test_sort_upgrade_doc_rows_multiple_global_images_use_their_own_real_suborde
     deps = [{"name": "zaakafhandelcomponent", "alias": "zac", "version": "1.0.297"}]
 
     new_text, _moved = libupgradedocsorting.sort_upgrade_doc_rows(
-        text, deps, GLOBAL_IMAGES_VALUES, GLOBAL_IMAGES_CANONICAL_NAMES
+        text, libupgradedocsorting.OrderingContext(deps, GLOBAL_IMAGES_VALUES, GLOBAL_IMAGES_CANONICAL_NAMES)
     )
 
     lines = [
@@ -361,10 +392,24 @@ def test_sort_changes_blocks_reorders_and_preserves_block_content(libupgradedocs
         "Zaak details here.\n"
     )
     values = {"openzaak": {}, "zac": {}, "openinwoner": {}}
-    new_text, moved = libupgradedocsorting.sort_changes_blocks(text, DEPS, values)
+    new_text, moved = libupgradedocsorting.sort_changes_blocks(text, libupgradedocsorting.OrderingContext(DEPS, values))
     assert moved == [("Open Zaak 1.27.3 → 1.27.4", 2, 1), ("Open Inwoner 2.3.1 → 2.4.2", 1, 2)]
     assert "### Open Zaak 1.27.3 → 1.27.4\n\nZaak details here.\n" in new_text
     assert new_text.index("### Open Zaak") < new_text.index("### Open Inwoner")
+
+
+def test_sort_changes_blocks_last_block_moved_up_keeps_one_blank_line_between(libupgradedocsorting: ModuleType):
+    text = "## Changes\n\n### Open Inwoner 2.3.1 → 2.4.2\n\nInwoner.\n\n### Open Zaak 1.27.3 → 1.27.4\n\nZaak.\n"
+    values = {"openzaak": {}, "zac": {}, "openinwoner": {}}
+
+    new_text, _moved = libupgradedocsorting.sort_changes_blocks(
+        text, libupgradedocsorting.OrderingContext(DEPS, values)
+    )
+
+    assert (
+        new_text
+        == "## Changes\n\n### Open Zaak 1.27.3 → 1.27.4\n\nZaak.\n\n### Open Inwoner 2.3.1 → 2.4.2\n\nInwoner.\n"
+    )
 
 
 def test_sort_changes_blocks_already_in_order_is_unchanged(libupgradedocsorting: ModuleType):
@@ -376,7 +421,7 @@ def test_sort_changes_blocks_already_in_order_is_unchanged(libupgradedocsorting:
         "Inwoner details.\n"
     )
     values = {"openzaak": {}, "zac": {}, "openinwoner": {}}
-    new_text, moved = libupgradedocsorting.sort_changes_blocks(text, DEPS, values)
+    new_text, moved = libupgradedocsorting.sort_changes_blocks(text, libupgradedocsorting.OrderingContext(DEPS, values))
     assert moved == []
     assert new_text == text
 
@@ -393,7 +438,9 @@ def test_sort_changes_blocks_unmatched_block_stays_last_and_later_h2_untouched(l
         "- [ ] Do the thing.\n"
     )
     values = {"openzaak": {}, "zac": {}, "openinwoner": {}}
-    new_text, _moved = libupgradedocsorting.sort_changes_blocks(text, DEPS, values)
+    new_text, _moved = libupgradedocsorting.sort_changes_blocks(
+        text, libupgradedocsorting.OrderingContext(DEPS, values)
+    )
     assert new_text.index("### Open Zaak") < new_text.index("### Fix: something unrelated")
     assert new_text.index("### Fix: something unrelated") < new_text.index("## Per-environment checklist")
     assert "## Per-environment checklist\n\n### A. Prepare\n\n- [ ] Do the thing.\n" in new_text
@@ -413,7 +460,9 @@ def test_sort_changes_blocks_global_block_sorts_to_its_own_real_position(libupgr
     values = {"global": {}, "openzaak": {}, "zac": {}, "openinwoner": {}}
     canonical_names = {"nginx-unprivileged": ("global", "images", "nginx")}
 
-    new_text, _moved = libupgradedocsorting.sort_changes_blocks(text, DEPS, values, canonical_names)
+    new_text, _moved = libupgradedocsorting.sort_changes_blocks(
+        text, libupgradedocsorting.OrderingContext(DEPS, values, canonical_names)
+    )
 
     assert (
         new_text.index("### nginx-unprivileged") < new_text.index("### Open Zaak") < new_text.index("### Open Inwoner")
@@ -433,7 +482,7 @@ def test_sort_changes_blocks_multiple_global_images_use_their_own_real_suborder(
     deps = [{"name": "zaakafhandelcomponent", "alias": "zac", "version": "1.0.297"}]
 
     new_text, _moved = libupgradedocsorting.sort_changes_blocks(
-        text, deps, GLOBAL_IMAGES_VALUES, GLOBAL_IMAGES_CANONICAL_NAMES
+        text, libupgradedocsorting.OrderingContext(deps, GLOBAL_IMAGES_VALUES, GLOBAL_IMAGES_CANONICAL_NAMES)
     )
 
     headings = [line for line in new_text.splitlines() if line.startswith("### ")]
@@ -448,7 +497,9 @@ def test_sort_changes_blocks_multiple_global_images_use_their_own_real_suborder(
 
 def test_sort_changes_blocks_fewer_than_two_blocks_is_unchanged(libupgradedocsorting: ModuleType):
     text = "## Changes\n\n### Open Zaak 1.27.3 → 1.27.4\n\nZaak details.\n"
-    new_text, moved = libupgradedocsorting.sort_changes_blocks(text, DEPS, {"openzaak": {}})
+    new_text, moved = libupgradedocsorting.sort_changes_blocks(
+        text, libupgradedocsorting.OrderingContext(DEPS, {"openzaak": {}})
+    )
     assert moved == []
     assert new_text == text
 
@@ -491,7 +542,9 @@ def test_sort_values_delta_sections_reorders_out_of_order_sections(libupgradedoc
         "## openzaak 1.27.4 → 1.29.3\n\n"
         "- Key `openzaak.b` was added.\n"
     )
-    new_text, moved = libupgradedocsorting.sort_values_delta_sections(text, DEPS, {"openzaak": {}, "openinwoner": {}})
+    new_text, moved = libupgradedocsorting.sort_values_delta_sections(
+        text, libupgradedocsorting.OrderingContext(DEPS, {"openzaak": {}, "openinwoner": {}})
+    )
     assert moved == [("openzaak 1.27.4 → 1.29.3", 2, 1), ("openinwoner 2.4.2 → 2.4.3", 1, 2)]
     assert new_text == (
         "## openzaak 1.27.4 → 1.29.3\n\n"
@@ -506,14 +559,18 @@ def test_sort_values_delta_sections_already_in_order_is_unchanged(libupgradedocs
         "## openzaak 1.27.4 → 1.29.3\n\n- Key `openzaak.b` was added.\n\n"
         "## openinwoner 2.4.2 → 2.4.3\n\n- Key `openinwoner.a` was added.\n"
     )
-    new_text, moved = libupgradedocsorting.sort_values_delta_sections(text, DEPS, {"openzaak": {}, "openinwoner": {}})
+    new_text, moved = libupgradedocsorting.sort_values_delta_sections(
+        text, libupgradedocsorting.OrderingContext(DEPS, {"openzaak": {}, "openinwoner": {}})
+    )
     assert moved == []
     assert new_text == text
 
 
 def test_sort_values_delta_sections_fewer_than_two_is_unchanged(libupgradedocsorting: ModuleType):
     text = "## openzaak 1.27.4 → 1.29.3\n\n- Key `openzaak.b` was added.\n"
-    new_text, moved = libupgradedocsorting.sort_values_delta_sections(text, DEPS, {"openzaak": {}})
+    new_text, moved = libupgradedocsorting.sort_values_delta_sections(
+        text, libupgradedocsorting.OrderingContext(DEPS, {"openzaak": {}})
+    )
     assert moved == []
     assert new_text == text
 
@@ -526,7 +583,9 @@ def test_sort_values_delta_sections_never_touches_intro_prose_above(libupgradedo
         "## openinwoner 2.4.2 → 2.4.3\n\n- Key `openinwoner.a` was added.\n\n"
         "## openzaak 1.27.4 → 1.29.3\n\n- Key `openzaak.b` was added.\n"
     )
-    new_text, moved = libupgradedocsorting.sort_values_delta_sections(text, DEPS, {"openzaak": {}, "openinwoner": {}})
+    new_text, moved = libupgradedocsorting.sort_values_delta_sections(
+        text, libupgradedocsorting.OrderingContext(DEPS, {"openzaak": {}, "openinwoner": {}})
+    )
     assert moved
     assert new_text.startswith("# Values deltas — PodiumD 4.8.5 → 4.9.0\n\nSome intro prose.\n\n")
 
@@ -538,7 +597,9 @@ def test_sort_values_delta_sections_reorders_hand_written_sections_too(libupgrad
         "## ZAC 5.0.2 → 5.4.4 — required edits\n\nSome hand-written prose.\n\n"
     )
     values = {"zac": {}, "openinwoner": {}}
-    new_text, moved = libupgradedocsorting.sort_values_delta_sections(text, DEPS, values)
+    new_text, moved = libupgradedocsorting.sort_values_delta_sections(
+        text, libupgradedocsorting.OrderingContext(DEPS, values)
+    )
     assert moved == [("ZAC 5.0.2 → 5.4.4 — required edits", 2, 1), ("openinwoner 2.4.2 → 2.4.3", 1, 2)]
     assert new_text == (
         "## ZAC 5.0.2 → 5.4.4 — required edits\n\nSome hand-written prose.\n\n"
@@ -558,7 +619,7 @@ def test_sort_values_delta_sections_multiple_global_images_use_their_own_real_su
     )
 
     new_text, _moved = libupgradedocsorting.sort_values_delta_sections(
-        text, [], GLOBAL_IMAGES_VALUES, GLOBAL_IMAGES_CANONICAL_NAMES
+        text, libupgradedocsorting.OrderingContext([], GLOBAL_IMAGES_VALUES, GLOBAL_IMAGES_CANONICAL_NAMES)
     )
 
     headings = [line for line in new_text.splitlines() if line.startswith("## ")]

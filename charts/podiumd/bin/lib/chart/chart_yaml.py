@@ -31,17 +31,21 @@ ChartDependency = TypedDict(
 )
 
 
-class ChartYaml(TypedDict):
-    """A Chart.yaml, with the keys this repo reads."""
-
-    apiVersion: str
-    name: str
-    version: str
-    description: NotRequired[str]
-    type: NotRequired[str]
-    # Always a string (see normalize_app_version).
-    appVersion: NotRequired[str]
-    dependencies: NotRequired[list[ChartDependency]]
+# A Chart.yaml, with the keys this repo reads. Functional syntax: as class
+# fields the camelCase keys would be upper-case constants to WPS115.
+ChartYaml = TypedDict(  # noqa: UP013 -- Chart.yaml's camelCase keys, see above
+    "ChartYaml",
+    {
+        "apiVersion": str,
+        "name": str,
+        "version": str,
+        "description": NotRequired[str],
+        "type": NotRequired[str],
+        # Always a string (see normalize_app_version).
+        "appVersion": NotRequired[str],
+        "dependencies": NotRequired[list[ChartDependency]],
+    },
+)
 
 
 _DEPENDENCY_OPTIONAL_STR_KEYS = ("repository", "condition", "alias")
@@ -102,7 +106,7 @@ def dependencies_problem(
         return None  # a bare "dependencies:" key
     if not isinstance(deps, list):
         return f"dependencies: expected a list, got {type(deps).__name__}"
-    return first_problem(*(entry_problem(dep, f"dependencies[{i}]") for i, dep in enumerate(deps)))
+    return first_problem(*(entry_problem(dep, f"dependencies[{index}]") for index, dep in enumerate(deps)))
 
 
 def chart_yaml_problem(mapping: YamlMapping) -> str | None:
@@ -162,6 +166,12 @@ def parse_chart_dependencies(text: str, source: str) -> list[ChartDependency]:
 def load_chart_dependencies(path: Path) -> list[ChartDependency]:
     """parse_chart_dependencies of the file at `path`."""
     return parse_chart_dependencies(path.read_text(encoding="utf-8"), str(path))
+
+
+def chart_dir_dependencies(chart_dir: Path) -> list[ChartDependency]:
+    """load_chart_dependencies of chart_dir's Chart.yaml; [] without one (e.g. a test chart)."""
+    chart_yaml_path = chart_dir / "Chart.yaml"
+    return load_chart_dependencies(chart_yaml_path) if chart_yaml_path.is_file() else []
 
 
 def parse_chart_app_version(text: str, source: str) -> str | None:

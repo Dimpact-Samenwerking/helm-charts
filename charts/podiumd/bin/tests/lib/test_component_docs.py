@@ -6,12 +6,26 @@ update-image-version suites.
 
 from pathlib import Path
 from types import ModuleType
+from typing import TYPE_CHECKING
 
-# --- ensure_images_manifest_changes_header ---
+from lib.chart.chart_state import BaselineState
+from lib.chart.chart_state import ComponentState
+from lib.chart.chart_yaml import ChartDependency
+from lib.checks.upgrade_doc_layout import upgrade_guide_layout_issues
+from lib.checks.upgrade_doc_layout import values_deltas_layout_issues
+from lib.upgradedoc.doc_names import STANDARD_SUFFIXES
+from lib.upgradedoc.doc_names import images_manifest_path
+from lib.upgradedoc.resolve_component_row import ResolutionContext
+from tests.fixture_data import SHA256_B
+
+if TYPE_CHECKING:
+    from lib.yaml_types import YamlMapping
+
+# --- ensure_changes_header ---
 
 
 def test_ensure_images_manifest_changes_header_creates_missing_header(libcomponentdocsheader: ModuleType):
-    """A manifest missing its "# Changes:" header gets one; insert_images_manifest_header_item alone no-ops."""
+    """A manifest missing its "# Changes:" header gets one; insert_header_item alone no-ops."""
     lines = (
         "# Baseline: podiumd 4.9.0. Re-verify before release.\n"
         "#\n"
@@ -24,7 +38,7 @@ def test_ensure_images_manifest_changes_header_creates_missing_header(libcompone
         "  url: redis\n"
     ).splitlines(keepends=True)
 
-    libcomponentdocsheader.ensure_images_manifest_changes_header(lines)
+    libcomponentdocsheader.ensure_changes_header(lines)
 
     text = "".join(lines)
     assert "# Images new or changed in podiumd 4.9.1 vs 4.9.0.\n#\n# Changes:\n#\n" in text
@@ -37,7 +51,7 @@ def test_ensure_images_manifest_changes_header_noop_when_bare_header_exists(libc
     ).splitlines(keepends=True)
     original = list(lines)
 
-    libcomponentdocsheader.ensure_images_manifest_changes_header(lines)
+    libcomponentdocsheader.ensure_changes_header(lines)
 
     assert lines == original
 
@@ -48,7 +62,7 @@ def test_ensure_images_manifest_changes_header_noop_when_counted_header_exists(l
     ).splitlines(keepends=True)
     original = list(lines)
 
-    libcomponentdocsheader.ensure_images_manifest_changes_header(lines)
+    libcomponentdocsheader.ensure_changes_header(lines)
 
     assert lines == original
 
@@ -58,12 +72,12 @@ def test_ensure_images_manifest_changes_header_noop_when_no_intro_anchor_either(
     lines = ("# redis 8.0 -> 8.0\n- name: redis\n  url: redis\n").splitlines(keepends=True)
     original = list(lines)
 
-    libcomponentdocsheader.ensure_images_manifest_changes_header(lines)
+    libcomponentdocsheader.ensure_changes_header(lines)
 
     assert lines == original
 
 
-# --- renumber_images_manifest_changes_items ---
+# --- renumber_changes_items ---
 
 
 def test_renumber_images_manifest_changes_items_fixes_a_gap(libcomponentdocsheader: ModuleType):
@@ -71,7 +85,7 @@ def test_renumber_images_manifest_changes_items_fixes_a_gap(libcomponentdocshead
     lines = ("# Changes:\n#   1. zac 5.0.2 -> 5.4.3.\n#   3. openformulieren 3.4.10 -> 3.5.6.\n").splitlines(
         keepends=True
     )
-    changed = libcomponentdocsheader.renumber_images_manifest_changes_items(lines)
+    changed = libcomponentdocsheader.renumber_changes_items(lines)
     assert changed is True
     assert lines[1] == "#   1. zac 5.0.2 -> 5.4.3.\n"
     assert lines[2] == "#   2. openformulieren 3.4.10 -> 3.5.6.\n"
@@ -82,7 +96,7 @@ def test_renumber_images_manifest_changes_items_already_correct_is_a_noop(libcom
         keepends=True
     )
     original = list(lines)
-    changed = libcomponentdocsheader.renumber_images_manifest_changes_items(lines)
+    changed = libcomponentdocsheader.renumber_changes_items(lines)
     assert changed is False
     assert lines == original
 
@@ -92,7 +106,7 @@ def test_renumber_images_manifest_changes_items_updates_count_word(libcomponentd
     lines = ("# Three changes:\n#   1. zac 5.0.2 -> 5.4.3.\n#   4. openformulieren 3.4.10 -> 3.5.6.\n").splitlines(
         keepends=True
     )
-    changed = libcomponentdocsheader.renumber_images_manifest_changes_items(lines)
+    changed = libcomponentdocsheader.renumber_changes_items(lines)
     assert changed is True
     assert lines[0] == "# Two changes:\n"
     assert lines[2] == "#   2. openformulieren 3.4.10 -> 3.5.6.\n"
@@ -100,122 +114,34 @@ def test_renumber_images_manifest_changes_items_updates_count_word(libcomponentd
 
 def test_renumber_images_manifest_changes_items_no_header_is_a_noop(libcomponentdocsheader: ModuleType):
     lines = ["some: yaml\n"]
-    assert libcomponentdocsheader.renumber_images_manifest_changes_items(lines) is False
+    assert libcomponentdocsheader.renumber_changes_items(lines) is False
 
 
 # --- images_manifest_order_key ---
 
 
-def test_images_manifest_order_key_bare_string_unaffected_by_values(libcomponentdocsheader: ModuleType):
-    """A bare string values_key keeps the (index, is_sidecar) key even when `values` is given."""
-    key_order = ["global", "zac"]
-    values = {"global": {"images": {"nginx": {}, "curl": {}}}, "zac": {}}
-    order_key = libcomponentdocsheader.images_manifest_order_key
-    assert order_key(key_order, "global", is_sidecar=False, values=values) == (0, 0)
-    assert order_key(key_order, "global", is_sidecar=True, values=values) == (0, 1)
+# --- insert_header_item ---
 
 
-def test_images_manifest_order_key_path_tuple_resolves_full_nested_position(libcomponentdocsheader: ModuleType):
-    """A path tuple resolves the full nested position via lib.upgradedoc.values_tree_position."""
-    key_order = ["global"]
-    values = {
-        "global": {
-            "images": {
-                "nginx": {},
-                "curl": {},
-                "busybox": {},
-                "redis": {},
-            }
-        }
-    }
-    order_key = libcomponentdocsheader.images_manifest_order_key
-    keys = [
-        order_key(key_order, ("global", "images", name), is_sidecar=True, values=values)
-        for name in ("nginx", "curl", "busybox", "redis")
-    ]
-    assert keys == sorted(keys)
-    assert len(set(keys)) == 4
-
-
-# --- insert_images_manifest_header_item ---
-
-
-def test_insert_images_manifest_header_item_at_correct_position(libcomponentdocsheader: ModuleType):
-    lines = ("# Changes:\n#   1. openformulieren 3.4.10 -> 3.5.6.\n").splitlines(keepends=True)
-    deps = [
-        {"name": "zaakafhandelcomponent", "alias": "zac", "version": "1.0.297"},
-        {"name": "openformulieren", "version": "1.12.0"},
-    ]
-    key_order = ["zac", "openformulieren"]
-    libcomponentdocsheader.insert_images_manifest_header_item(lines, deps, key_order, (0, 0), "zac 5.0.2 -> 5.4.3.")
-    assert lines == [
-        "# Changes:\n",
-        "#   1. zac 5.0.2 -> 5.4.3.\n",
-        "#   2. openformulieren 3.4.10 -> 3.5.6.\n",
-    ]
-
-
-def test_insert_images_manifest_header_item_fixes_a_preexisting_gap(libcomponentdocsheader: ModuleType):
-    """Inserting renumbers the whole list 1..N, fixing pre-existing gaps ("1, 3" -> "1, 2, 3")."""
+def test_insert_images_manifest_header_item_appends_and_fixes_a_preexisting_gap(libcomponentdocsheader: ModuleType):
+    """The new item goes last and the whole list is renumbered 1..N ("1, 3" -> "1, 2, 3")."""
     lines = ("# Changes:\n#   1. openzaak 1.27.4 -> 1.29.3.\n#   3. zgw-office-addin v0.9.313 -> 0.11.0.\n").splitlines(
         keepends=True
     )
-    deps = [
-        {"name": "openzaak", "version": "1.14.2"},
-        {"name": "zaakafhandelcomponent", "alias": "zac", "version": "1.0.297"},
-        {"name": "zgw-office-addin", "version": "0.0.89"},
-    ]
-    key_order = ["openzaak", "zac", "zgw-office-addin"]
-    libcomponentdocsheader.insert_images_manifest_header_item(lines, deps, key_order, (1, 0), "zac 5.0.2 -> 5.4.3.")
+    libcomponentdocsheader.insert_header_item(lines, "zac 5.0.2 -> 5.4.3.")
     assert lines == [
         "# Changes:\n",
         "#   1. openzaak 1.27.4 -> 1.29.3.\n",
-        "#   2. zac 5.0.2 -> 5.4.3.\n",
-        "#   3. zgw-office-addin v0.9.313 -> 0.11.0.\n",
+        "#   2. zgw-office-addin v0.9.313 -> 0.11.0.\n",
+        "#   3. zac 5.0.2 -> 5.4.3.\n",
     ]
 
 
 # --- images_manifest_path ---
 
 
-def test_images_manifest_path(
-    libcomponentdocs: ModuleType, libcomponentdocsbaselinedocstubs: ModuleType, tmp_path: Path
-):
-    assert libcomponentdocsbaselinedocstubs.images_manifest_path(tmp_path, "4.9.0") == tmp_path / "images-4.9.0.yaml"
-
-
-# --- baseline_doc_paths ---
-
-
-def test_baseline_doc_paths_none_baseline_returns_none_none(
-    libcomponentdocs: ModuleType, libcomponentdocsbaselinedocstubs: ModuleType, tmp_path: Path
-):
-    assert libcomponentdocsbaselinedocstubs.baseline_doc_paths(tmp_path, None, "4.9.0") == (None, None)
-
-
-def test_baseline_doc_paths_missing_upgrade_doc_returns_none_none(
-    libcomponentdocs: ModuleType, libcomponentdocsbaselinedocstubs: ModuleType, tmp_path: Path
-):
-    assert libcomponentdocsbaselinedocstubs.baseline_doc_paths(tmp_path, "4.8.5", "4.9.0") == (None, None)
-
-
-def test_baseline_doc_paths_finds_both(
-    libcomponentdocs: ModuleType, libcomponentdocsbaselinedocstubs: ModuleType, tmp_path: Path
-):
-    (tmp_path / "4.8.5-to-4.9.0-upgrade.md").write_text("x", encoding="utf-8")
-    (tmp_path / "4.8.5-to-4.9.0-values-deltas.md").write_text("x", encoding="utf-8")
-    upgrade_path, values_deltas_path = libcomponentdocsbaselinedocstubs.baseline_doc_paths(tmp_path, "4.8.5", "4.9.0")
-    assert upgrade_path == tmp_path / "4.8.5-to-4.9.0-upgrade.md"
-    assert values_deltas_path == tmp_path / "4.8.5-to-4.9.0-values-deltas.md"
-
-
-def test_baseline_doc_paths_missing_values_deltas_is_none(
-    libcomponentdocs: ModuleType, libcomponentdocsbaselinedocstubs: ModuleType, tmp_path: Path
-):
-    (tmp_path / "4.8.5-to-4.9.0-upgrade.md").write_text("x", encoding="utf-8")
-    upgrade_path, values_deltas_path = libcomponentdocsbaselinedocstubs.baseline_doc_paths(tmp_path, "4.8.5", "4.9.0")
-    assert upgrade_path == tmp_path / "4.8.5-to-4.9.0-upgrade.md"
-    assert values_deltas_path is None
+def test_images_manifest_path(tmp_path: Path):
+    assert images_manifest_path(tmp_path, "4.9.0") == tmp_path / "images-4.9.0.yaml"
 
 
 # --- existing_doc_baselines ---
@@ -303,98 +229,181 @@ def test_create_missing_docs_nothing_to_do_when_all_exist(
     images_dir = tmp_path / "images"
     doc_dir.mkdir()
     images_dir.mkdir()
-    for suffix in libcomponentdocsbaselinedocstubs.STANDARD_SUFFIXES:
+    for suffix in STANDARD_SUFFIXES:
         (doc_dir / f"4.8.5-to-4.9.0-{suffix}.md").write_text("x", encoding="utf-8")
     (images_dir / "images-4.9.0.yaml").write_text("x", encoding="utf-8")
 
     assert libcomponentdocsbaselinedocstubs.create_missing_docs(doc_dir, images_dir, "4.8.5", "4.9.0") == []
 
 
-# --- values_delta_section_heading ---
+# --- the stubs follow docs/_UPGRADE_DOCS_CHECKLIST.md ---
 
 
-def test_values_delta_section_heading_app_changed_chart_unchanged(libcomponentdocsdeltas: ModuleType):
-    heading = libcomponentdocsdeltas.values_delta_section_heading("zac", "5.0.2", "5.4.3", "1.0.297", "1.0.297")
-    assert heading == "## zac 5.0.2 → 5.4.3 (chart 1.0.297, unchanged)\n"
+def _stub(stubs: ModuleType, suffix: str) -> str:
+    return stubs.STUB_TEMPLATES[suffix].format(upgrade_docs_baseline="4.8.5", target="4.9.0")
 
 
-def test_values_delta_section_heading_native_component_omits_chart_clause(libcomponentdocsdeltas: ModuleType):
-    heading = libcomponentdocsdeltas.values_delta_section_heading("frankgateway", "100", "104", None, "-")
-    assert heading == "## frankgateway 100 → 104\n"
+def test_upgrade_stub_has_the_checklist_sections_in_order(libcomponentdocsbaselinedocstubs: ModuleType):
+    text = _stub(libcomponentdocsbaselinedocstubs, "upgrade")
+    level2 = [line.removeprefix("## ") for line in text.splitlines() if line.startswith("## ")]
+    assert level2 == [
+        "Checklist",
+        "A. Once per cluster",
+        "B. Once per values repository",
+        "C. Per environment, before the deploy day",
+        "D. The deploy run",
+        "E. After the deploy",
+        "F. Rollback",
+        "Changes that need no action",
+        "Component versions (4.9.0 vs 4.8.5)",
+        "Changes",
+        "Reference",
+    ]
+    assert "### If the run fails\n\nNothing for this hop.\n" in text
+    assert "For environments already on **4.8.5**." in text
+    assert "](#c-per-environment-before-the-deploy-day)" in text
 
 
-def test_values_delta_section_heading_unresolved_app_version_with_chart(libcomponentdocsdeltas: ModuleType):
-    heading = libcomponentdocsdeltas.values_delta_section_heading("redis-operator", None, None, "0.26.1", "0.27.0")
-    assert heading == (
-        "## redis-operator chart 0.26.1 → 0.27.0 — TODO: describe this component's changes; "
-        "its app version could not be resolved automatically.\n"
+def test_first_changes_block_clears_the_upgrade_stub_todos_and_keeps_the_layout(
+    libcomponentdocsbaselinedocstubs: ModuleType, libcomponentdocschanges: ModuleType
+):
+    """The first "### ..." block lands under "## Changes", before the reference part, and both TODOs go."""
+    section = libcomponentdocschanges.render_changes_section("zac 5.0.2 → 5.4.3", [], [], "4.9.0")
+    text = libcomponentdocschanges.insert_changes_section(
+        _stub(libcomponentdocsbaselinedocstubs, "upgrade"),
+        section,
+        "zac",
+        libcomponentdocschanges.OrderingContext([], {}),
     )
+    assert "TODO" not in text
+    assert "## Changes\n\n### zac 5.0.2 → 5.4.3\n" in text
+    assert text.index("### zac 5.0.2 → 5.4.3") < text.index("## Reference")
+    assert libcomponentdocschanges.strip_upgrade_placeholders(text) == (text, False)
+    assert upgrade_guide_layout_issues("u.md", text, "4.8.5", "4.9.0") == []
 
 
-# --- find_values_delta_section / insert_values_delta_section / append_values_delta_section_body ---
+def test_stale_values_deltas_todo_goes_and_the_stub_opening_stays(
+    libcomponentdocsbaselinedocstubs: ModuleType, libcomponentdocsdeltas: ModuleType
+):
+    """Once a hand-written section is there, only the stub's TODO line goes."""
+    stub = _stub(libcomponentdocsbaselinedocstubs, "values-deltas")
+    section = "## zac 5.0.2 → 5.4.3\n\n```yaml\nzac:\n  x: 1  # new\n```\n"
+    opening = stub.replace("TODO: describe any gemeente `podiumd.yml` changes required for this hop.\n", "")
+    assert "and nothing else." in opening
+    assert values_deltas_layout_issues("v.md", opening + section) == []
+    assert libcomponentdocsdeltas.strip_deltas_todo_stub(f"{stub}\n{section}") == (
+        opening + section,
+        True,
+    )
+    assert libcomponentdocsdeltas.strip_deltas_todo_stub(opening + section) == (opening + section, False)
 
-DEPS = [
+
+def test_values_deltas_writers_skip_a_heading_in_the_openings_code_block(
+    libcomponentdocsbaselinedocstubs: ModuleType,
+    libcomponentdocsdeltas: ModuleType,
+    libupgradedocsorting: ModuleType,
+):
+    """A "## ..." comment in the opening's bash block is no section: the checker and the writers agree."""
+    stub = _stub(libcomponentdocsbaselinedocstubs, "values-deltas")
+    todo = "TODO: describe any gemeente `podiumd.yml` changes required for this hop.\n"
+    scripts = "```bash\n## migrate first\npython3 migrate.py\n```\n\n"
+    sections = "## zac 5.0.2 → 5.4.3\n\nEvery environment.\n\n## keycloak 26.7.3 → 26.8.1\n\nSome.\n"
+    text = "\n".join((stub.replace(todo, f"{scripts}{todo}"), sections))
+    assert [s["heading"] for s in libupgradedocsorting.parse_values_delta_sections(text)] == [
+        "zac 5.0.2 → 5.4.3",
+        "keycloak 26.7.3 → 26.8.1",
+    ]
+    stripped, changed = libcomponentdocsdeltas.strip_deltas_todo_stub(text)
+    assert changed
+    assert stripped == stub.replace(todo, scripts) + sections
+    assert values_deltas_layout_issues("v.md", stripped) == []
+    ordering = libupgradedocsorting.OrderingContext(
+        [{"name": "keycloak", "version": "1"}, {"name": "zaakafhandelcomponent", "alias": "zac", "version": "1"}],
+        {"keycloak": {}, "zac": {}},
+    )
+    sorted_text, moved = libupgradedocsorting.sort_values_delta_sections(stripped, ordering)
+    assert moved
+    assert sorted_text.startswith(stub.replace(todo, scripts))
+
+
+DEPS: list[ChartDependency] = [
     {"name": "zaakafhandelcomponent", "alias": "zac", "version": "1.0.297"},
     {"name": "openformulieren", "version": "1.12.0"},
 ]
 
 
-# --- resolve_component_own_version_change / add_missing_component_rows ---
+# --- resolve_own_version_change / add_missing_component_rows ---
 
 
 def test_resolve_component_own_version_change_true_when_both_unchanged(libcomponentdocschanges: ModuleType):
     """A component whose own chart and app are unchanged resolves unchanged=True."""
-    deps = [{"name": "zaakafhandelcomponent", "alias": "zac", "version": "1.0.297"}]
-    values = {"zac": {"image": {"tag": "5.4.4@sha256:aaaa"}}}
-    state = libcomponentdocschanges.ComponentState(deps, values)
-    resolved = libcomponentdocschanges.resolve_component_own_version_change("zac", state, state, None, [])
+    deps: list[ChartDependency] = [{"name": "zaakafhandelcomponent", "alias": "zac", "version": "1.0.297"}]
+    values: YamlMapping = {"zac": {"image": {"tag": "5.4.4@sha256:aaaa"}}}
+    state = ComponentState(deps, values)
+    resolved = libcomponentdocschanges.resolve_own_version_change("zac", state, state, None, [])
     assert resolved is not None
-    *_rest, unchanged = resolved
-    assert unchanged is True
+    assert resolved.unchanged is True
 
 
 def test_resolve_component_own_version_change_false_when_app_changed(libcomponentdocschanges: ModuleType):
-    deps = [{"name": "zaakafhandelcomponent", "alias": "zac", "version": "1.0.297"}]
-    current = {"zac": {"image": {"tag": "5.4.4@sha256:bbbb"}}}
-    baseline = {"zac": {"image": {"tag": "5.0.2@sha256:aaaa"}}}
-    resolved = libcomponentdocschanges.resolve_component_own_version_change(
+    deps: list[ChartDependency] = [{"name": "zaakafhandelcomponent", "alias": "zac", "version": "1.0.297"}]
+    current: YamlMapping = {"zac": {"image": {"tag": "5.4.4@sha256:bbbb"}}}
+    baseline: YamlMapping = {"zac": {"image": {"tag": "5.0.2@sha256:aaaa"}}}
+    resolved = libcomponentdocschanges.resolve_own_version_change(
         "zac",
-        libcomponentdocschanges.ComponentState(deps, current),
-        libcomponentdocschanges.ComponentState(deps, baseline),
+        ComponentState(deps, current),
+        BaselineState(deps, baseline),
         None,
         [],
     )
-    _dep, _chart_name, _old_chart, _new_chart, old_app, new_app, unchanged = resolved
-    assert (old_app, new_app, unchanged) == ("5.0.2", "5.4.4", False)
+    assert (resolved.old_app, resolved.new_app, resolved.unchanged) == ("5.0.2", "5.4.4", False)
 
 
 def test_resolve_component_own_version_change_false_when_chart_changed(libcomponentdocschanges: ModuleType):
-    deps = [{"name": "zaakafhandelcomponent", "alias": "zac", "version": "1.0.297"}]
-    baseline_deps = [{"name": "zaakafhandelcomponent", "alias": "zac", "version": "1.0.251"}]
-    values = {"zac": {"image": {"tag": "5.4.4@sha256:aaaa"}}}
-    resolved = libcomponentdocschanges.resolve_component_own_version_change(
+    deps: list[ChartDependency] = [{"name": "zaakafhandelcomponent", "alias": "zac", "version": "1.0.297"}]
+    baseline_deps: list[ChartDependency] = [{"name": "zaakafhandelcomponent", "alias": "zac", "version": "1.0.251"}]
+    values: YamlMapping = {"zac": {"image": {"tag": "5.4.4@sha256:aaaa"}}}
+    resolved = libcomponentdocschanges.resolve_own_version_change(
         "zac",
-        libcomponentdocschanges.ComponentState(deps, values),
-        libcomponentdocschanges.ComponentState(baseline_deps, values),
+        ComponentState(deps, values),
+        BaselineState(baseline_deps, values),
         None,
         [],
     )
-    *_rest, unchanged = resolved
-    assert unchanged is False
+    assert resolved.unchanged is False
+
+
+def test_resolve_component_own_version_change_only_sidecar_images_is_unchanged(libcomponentdocschanges: ModuleType):
+    """No own app version on either side and the same chart: a sidecar change needs no row for the parent."""
+    deps: list[ChartDependency] = [{"name": "redis-operator", "version": "0.26.1"}]
+    current: YamlMapping = {
+        "redis-operator": {"redis-ha": {"image": {"repository": "quay.io/opstree/redis", "tag": "8.6.6"}}}
+    }
+    baseline: YamlMapping = {
+        "redis-operator": {"redis-ha": {"image": {"repository": "quay.io/opstree/redis", "tag": "8.6.2"}}}
+    }
+    resolved = libcomponentdocschanges.resolve_own_version_change(
+        "redis-operator",
+        ComponentState(deps, current),
+        BaselineState(deps, baseline),
+        None,
+        [],
+    )
+    assert resolved is not None
+    assert resolved.unchanged is True
 
 
 def test_resolve_component_own_version_change_native_component_ignores_chart(libcomponentdocschanges: ModuleType):
     """A native component (chart "-") is decided by its app version alone."""
-    values = {"frankgateway": {"image": {"tag": "104@sha256:aaaa"}}}
-    state = libcomponentdocschanges.ComponentState([], values)
-    resolved = libcomponentdocschanges.resolve_component_own_version_change("frankgateway", state, state, None, [])
-    *_rest, unchanged = resolved
-    assert unchanged is True
+    values: YamlMapping = {"frankgateway": {"image": {"tag": "104@sha256:aaaa"}}}
+    state = ComponentState([], values)
+    resolved = libcomponentdocschanges.resolve_own_version_change("frankgateway", state, state, None, [])
+    assert resolved.unchanged is True
 
 
 def test_resolve_component_own_version_change_none_for_unmatched_key(libcomponentdocschanges: ModuleType):
-    state = libcomponentdocschanges.ComponentState([], {})
-    resolved = libcomponentdocschanges.resolve_component_own_version_change("ghost", state, state, None, [])
+    state = ComponentState([], {})
+    resolved = libcomponentdocschanges.resolve_own_version_change("ghost", state, state, None, [])
     assert resolved is None
 
 
@@ -424,13 +433,18 @@ def test_resolve_component_own_version_change_vendored_subchart_fallback_applies
             info.size = len(data)
             tar.addfile(info, io.BytesIO(data))
 
-    dep = {"name": "openbao", "version": "0.28.4"}
-    values = {"openbao": {"server": {"image": {"repository": "quay.io/openbao/openbao", "tag": ""}}}}
+    dep: ChartDependency = {"name": "openbao", "version": "0.28.4"}
+    values: YamlMapping = {"openbao": {"server": {"image": {"repository": "quay.io/openbao/openbao", "tag": ""}}}}
 
-    state = libcomponentdocschanges.ComponentState([dep], values)
-    resolved = libcomponentdocschanges.resolve_component_own_version_change("openbao", state, state, tmp_path, [])
-    _dep, _chart_name, old_chart, new_chart, old_app, new_app, unchanged = resolved
-    assert (old_chart, new_chart, old_app, new_app, unchanged) == ("0.28.4", "0.28.4", "v2.5.5", "v2.5.5", True)
+    state = ComponentState([dep], values)
+    resolved = libcomponentdocschanges.resolve_own_version_change("openbao", state, state, tmp_path, [])
+    assert (resolved.old_chart, resolved.new_chart, resolved.old_app, resolved.new_app, resolved.unchanged) == (
+        "0.28.4",
+        "0.28.4",
+        "v2.5.5",
+        "v2.5.5",
+        True,
+    )
 
 
 def test_resolve_component_own_version_change_vendored_fallback_never_used_when_chart_changed(
@@ -455,19 +469,24 @@ def test_resolve_component_own_version_change_vendored_fallback_never_used_when_
             info.size = len(data)
             tar.addfile(info, io.BytesIO(data))
 
-    dep = {"name": "openbao", "version": "0.29.0"}
-    baseline_dep = {"name": "openbao", "version": "0.28.4"}
-    values = {"openbao": {"server": {"image": {"repository": "quay.io/openbao/openbao", "tag": ""}}}}
+    dep: ChartDependency = {"name": "openbao", "version": "0.29.0"}
+    baseline_dep: ChartDependency = {"name": "openbao", "version": "0.28.4"}
+    values: YamlMapping = {"openbao": {"server": {"image": {"repository": "quay.io/openbao/openbao", "tag": ""}}}}
 
-    resolved = libcomponentdocschanges.resolve_component_own_version_change(
+    resolved = libcomponentdocschanges.resolve_own_version_change(
         "openbao",
-        libcomponentdocschanges.ComponentState([dep], values),
-        libcomponentdocschanges.ComponentState([baseline_dep], values),
+        ComponentState([dep], values),
+        BaselineState([baseline_dep], values),
         tmp_path,
         [],
     )
-    _dep, _chart_name, old_chart, new_chart, old_app, new_app, unchanged = resolved
-    assert (old_chart, new_chart, old_app, new_app, unchanged) == ("0.28.4", "0.29.0", None, "v2.6.0", False)
+    assert (resolved.old_chart, resolved.new_chart, resolved.old_app, resolved.new_app, resolved.unchanged) == (
+        "0.28.4",
+        "0.29.0",
+        None,
+        "v2.6.0",
+        False,
+    )
 
 
 def test_resolve_component_own_version_change_eck_operator_now_reads_unchanged(
@@ -492,43 +511,51 @@ def test_resolve_component_own_version_change_eck_operator_now_reads_unchanged(
             info.size = len(data)
             tar.addfile(info, io.BytesIO(data))
 
-    dep = {"name": "eck-operator", "version": "3.5.0", "condition": "eck-operator.enabled"}
-    baseline_values = {"eck-operator": {"enabled": True}}  # no "image:" override, as in 4.9.1
-    target_values = {"eck-operator": {"enabled": True, "image": {"tag": "3.5.0", "digest": "sha256:" + "b" * 64}}}
+    dep: ChartDependency = {"name": "eck-operator", "version": "3.5.0", "condition": "eck-operator.enabled"}
+    baseline_values: YamlMapping = {"eck-operator": {"enabled": True}}  # no "image:" override, as in 4.9.1
+    target_values: YamlMapping = {"eck-operator": {"enabled": True, "image": {"tag": "3.5.0", "digest": SHA256_B}}}
 
-    resolved = libcomponentdocschanges.resolve_component_own_version_change(
+    resolved = libcomponentdocschanges.resolve_own_version_change(
         "eck-operator",
-        libcomponentdocschanges.ComponentState([dep], target_values),
-        libcomponentdocschanges.ComponentState([dep], baseline_values),
+        ComponentState([dep], target_values),
+        BaselineState([dep], baseline_values),
         tmp_path,
         [],
     )
-    _dep, _chart_name, old_chart, new_chart, old_app, new_app, unchanged = resolved
-    assert (old_chart, new_chart, old_app, new_app, unchanged) == ("3.5.0", "3.5.0", "3.5.0", "3.5.0", True)
+    assert (resolved.old_chart, resolved.new_chart, resolved.old_app, resolved.new_app, resolved.unchanged) == (
+        "3.5.0",
+        "3.5.0",
+        "3.5.0",
+        "3.5.0",
+        True,
+    )
 
 
 def test_add_missing_component_rows_skips_own_unchanged_component(libcomponentdocschanges: ModuleType, tmp_path: Path):
     """A changed key whose owner's chart and app are unchanged gets no owner row; sidecars get their own."""
-    deps = [{"name": "zaakafhandelcomponent", "alias": "zac", "version": "1.0.297"}]
-    values = {"zac": {"image": {"tag": "5.4.4@sha256:aaaa"}}}
+    deps: list[ChartDependency] = [{"name": "zaakafhandelcomponent", "alias": "zac", "version": "1.0.297"}]
+    values: YamlMapping = {"zac": {"image": {"tag": "5.4.4@sha256:aaaa"}}}
     text = (
         "## Component versions (4.9.1 vs 4.9.0)\n\n"
         "| Component | App version | Helm chart | Notes |\n"
         "| --- | --- | --- | --- |\n\n"
         "## Changes\n\n"
     )
-    state = libcomponentdocschanges.ComponentState(deps, values)
+    state = ComponentState(deps, values)
     new_text, added_names = libcomponentdocschanges.add_missing_component_rows(
-        text, libcomponentdocschanges.DocContext(tmp_path, "4.9.1"), state, state, {"zac"}
+        text,
+        libcomponentdocschanges.DocContext(tmp_path, "4.9.1"),
+        ResolutionContext(tmp_path, state, BaselineState(deps, values)),
+        {"zac"},
     )
     assert added_names == []
     assert "zac" not in new_text
 
 
 def test_add_missing_component_rows_still_adds_a_real_bump(libcomponentdocschanges: ModuleType, tmp_path: Path):
-    deps = [{"name": "zaakafhandelcomponent", "alias": "zac", "version": "1.0.297"}]
-    current_values = {"zac": {"image": {"tag": "5.4.4@sha256:bbbb"}}}
-    baseline_values = {"zac": {"image": {"tag": "5.0.2@sha256:aaaa"}}}
+    deps: list[ChartDependency] = [{"name": "zaakafhandelcomponent", "alias": "zac", "version": "1.0.297"}]
+    current_values: YamlMapping = {"zac": {"image": {"tag": "5.4.4@sha256:bbbb"}}}
+    baseline_values: YamlMapping = {"zac": {"image": {"tag": "5.0.2@sha256:aaaa"}}}
     text = (
         "## Component versions (4.9.1 vs 4.9.0)\n\n"
         "| Component | App version | Helm chart | Notes |\n"
@@ -538,8 +565,7 @@ def test_add_missing_component_rows_still_adds_a_real_bump(libcomponentdocschang
     new_text, added_names = libcomponentdocschanges.add_missing_component_rows(
         text,
         libcomponentdocschanges.DocContext(tmp_path, "4.9.1"),
-        libcomponentdocschanges.ComponentState(deps, current_values),
-        libcomponentdocschanges.ComponentState(deps, baseline_values),
+        ResolutionContext(tmp_path, ComponentState(deps, current_values), BaselineState(deps, baseline_values)),
         {"zac"},
     )
     assert added_names == ["zac"]
@@ -560,7 +586,7 @@ def test_insert_changes_section_strips_bare_todo_stub_on_first_insertion(libcomp
         text, section_text, "eck-operator", libcomponentdocschanges.OrderingContext([], {})
     )
     assert "TODO" not in new_text
-    assert new_text == "## Changes\n\n" + section_text
+    assert new_text == f"## Changes\n\n{section_text}"
 
 
 def test_insert_changes_section_second_insertion_after_real_block_unaffected(libcomponentdocschanges: ModuleType):
@@ -596,7 +622,7 @@ def test_insert_changes_section_also_strips_the_top_level_intro_todo_on_first_in
 ):
     """The first real block clears both the intro TODO and the "## Changes" TODO."""
     text = (
-        UPGRADE_DOC_INTRO + "TODO: describe this hop's changes.\n\n"
+        f"{UPGRADE_DOC_INTRO}TODO: describe this hop's changes.\n\n"
         "## Component versions (4.9.2 vs 4.9.1)\n\n"
         "## Changes\n\n"
         "TODO\n"
@@ -609,10 +635,10 @@ def test_insert_changes_section_also_strips_the_top_level_intro_todo_on_first_in
         text, section_text, "eck-operator", libcomponentdocschanges.OrderingContext([], {})
     )
     assert "TODO" not in new_text
-    assert new_text == (UPGRADE_DOC_INTRO + "## Component versions (4.9.2 vs 4.9.1)\n\n## Changes\n\n" + section_text)
+    assert new_text == (f"{UPGRADE_DOC_INTRO}## Component versions (4.9.2 vs 4.9.1)\n\n## Changes\n\n{section_text}")
 
 
-# --- strip_stale_upgrade_placeholders (retroactive cleanup, fix-doc-consistency) ---
+# --- strip_upgrade_placeholders (retroactive cleanup, fix-doc-consistency) ---
 
 UPGRADE_DOC_INTRO = (
     "# Upgrade guide: PodiumD 4.9.1 → 4.9.2\n\n"
@@ -626,7 +652,7 @@ def test_strip_stale_upgrade_placeholders_removes_both_leftovers_before_a_real_b
 ):
     """Both leftover TODOs beside a real block are removed together (docs predating the insertion fix)."""
     text = (
-        UPGRADE_DOC_INTRO + "TODO: describe this hop's changes.\n\n"
+        f"{UPGRADE_DOC_INTRO}TODO: describe this hop's changes.\n\n"
         "## Component versions (4.9.2 vs 4.9.1)\n\n"
         "## Changes\n\n"
         "TODO\n\n"
@@ -635,11 +661,11 @@ def test_strip_stale_upgrade_placeholders_removes_both_leftovers_before_a_real_b
         "- Image tag pin `eck-operator.image.tag` `3.5.0` (new) in\n"
         "  `charts/podiumd/values.yaml`.\n"
     )
-    new_text, changed = libcomponentdocschanges.strip_stale_upgrade_placeholders(text)
+    new_text, changed = libcomponentdocschanges.strip_upgrade_placeholders(text)
     assert changed is True
     assert "TODO" not in new_text
     assert new_text == (
-        UPGRADE_DOC_INTRO + "## Component versions (4.9.2 vs 4.9.1)\n\n"
+        f"{UPGRADE_DOC_INTRO}## Component versions (4.9.2 vs 4.9.1)\n\n"
         "## Changes\n\n"
         "### eck-operator 3.5.0 (new) (chart 3.5.0, unchanged)\n\n"
         "PodiumD 4.9.2 introduces **eck-operator** at app version 3.5.0.\n\n"
@@ -651,26 +677,26 @@ def test_strip_stale_upgrade_placeholders_removes_both_leftovers_before_a_real_b
 def test_strip_stale_upgrade_placeholders_leaves_a_still_empty_section_untouched(libcomponentdocschanges: ModuleType):
     """A "## Changes" with only the bare TODO (new doc) is left untouched, intro TODO included."""
     text = (
-        UPGRADE_DOC_INTRO + "TODO: describe this hop's changes.\n\n"
+        f"{UPGRADE_DOC_INTRO}TODO: describe this hop's changes.\n\n"
         "## Component versions (4.9.2 vs 4.9.1)\n\n"
         "## Changes\n\n"
         "TODO\n"
     )
-    new_text, changed = libcomponentdocschanges.strip_stale_upgrade_placeholders(text)
+    new_text, changed = libcomponentdocschanges.strip_upgrade_placeholders(text)
     assert changed is False
     assert new_text == text
 
 
 def test_strip_stale_upgrade_placeholders_never_strips_real_prose_mentioning_todo(libcomponentdocschanges: ModuleType):
     text = (
-        UPGRADE_DOC_INTRO + "TODO: this describes something else entirely, not the stub.\n\n"
+        f"{UPGRADE_DOC_INTRO}TODO: this describes something else entirely, not the stub.\n\n"
         "## Component versions (4.9.2 vs 4.9.1)\n\n"
         "## Changes\n\n"
         "TODO: figure out redis sidecar wording later.\n\n"
         "### eck-operator 3.5.0 (new) (chart 3.5.0, unchanged)\n\n"
         "PodiumD 4.9.2 introduces **eck-operator** at app version 3.5.0.\n\n"
     )
-    new_text, changed = libcomponentdocschanges.strip_stale_upgrade_placeholders(text)
+    new_text, changed = libcomponentdocschanges.strip_upgrade_placeholders(text)
     assert changed is False
     assert "TODO: this describes something else entirely, not the stub." in new_text
     assert "TODO: figure out redis sidecar wording later." in new_text
@@ -678,7 +704,7 @@ def test_strip_stale_upgrade_placeholders_never_strips_real_prose_mentioning_tod
 
 def test_strip_stale_upgrade_placeholders_noop_without_a_changes_heading(libcomponentdocschanges: ModuleType):
     text = "### some other heading\n\nprose\n"
-    new_text, changed = libcomponentdocschanges.strip_stale_upgrade_placeholders(text)
+    new_text, changed = libcomponentdocschanges.strip_upgrade_placeholders(text)
     assert changed is False
     assert new_text == text
 
@@ -688,89 +714,19 @@ def test_strip_stale_upgrade_placeholders_strips_only_the_changes_todo_when_intr
 ):
     """The "## Changes" TODO is still cleared when the intro TODO is already gone."""
     text = (
-        UPGRADE_DOC_INTRO + "## Component versions (4.9.2 vs 4.9.1)\n\n"
+        f"{UPGRADE_DOC_INTRO}## Component versions (4.9.2 vs 4.9.1)\n\n"
         "## Changes\n\n"
         "TODO\n\n"
         "### eck-operator 3.5.0 (new) (chart 3.5.0, unchanged)\n\n"
         "PodiumD 4.9.2 introduces **eck-operator** at app version 3.5.0.\n\n"
     )
-    new_text, changed = libcomponentdocschanges.strip_stale_upgrade_placeholders(text)
+    new_text, changed = libcomponentdocschanges.strip_upgrade_placeholders(text)
     assert changed is True
     assert "TODO" not in new_text
     assert "### eck-operator" in new_text
 
 
-def test_find_values_delta_section_matches_hand_written_heading(libcomponentdocsdeltas: ModuleType):
-    text = "# Values deltas\n\n## KISS 2.2.4 → 3.0.0 — required edits\n\nSome prose.\n"
-    section = libcomponentdocsdeltas.find_values_delta_section(text, "kiss", [{"name": "kiss", "version": "3.0.0"}])
-    assert section is not None
-    assert section["heading"] == "KISS 2.2.4 → 3.0.0 — required edits"
-
-
-def test_find_values_delta_section_no_match_returns_none(libcomponentdocsdeltas: ModuleType):
-    text = "# Values deltas\n\n## zac 5.0.2 → 5.4.3\n\n- Key `zac.a` was added.\n"
-    assert libcomponentdocsdeltas.find_values_delta_section(text, "openformulieren", DEPS) is None
-
-
-def test_insert_values_delta_section_positions_by_values_yaml_order(libcomponentdocsdeltas: ModuleType):
-    text = "# Values deltas\n\n## openformulieren 3.4.10 → 3.5.6\n\n- Key `a` was added.\n"
-    new_text = libcomponentdocsdeltas.insert_values_delta_section(
-        text,
-        "zac",
-        "## zac 5.0.2 → 5.4.3\n",
-        ["- Key `zac.a` was added.\n"],
-        libcomponentdocsdeltas.ValuesDeltaOrdering(DEPS, {"zac": {}, "openformulieren": {}}),
-    )
-    assert new_text.index("## zac") < new_text.index("## openformulieren")
-
-
-def test_insert_values_delta_section_strips_bare_todo_stub_on_first_insertion(libcomponentdocsdeltas: ModuleType):
-    """The first real section clears the scaffolded values-deltas TODO stub."""
-    text = (
-        "# Values deltas — PodiumD 4.9.1 → 4.9.2\n\n"
-        "TODO: describe any gemeente `podiumd.yml` changes required for this hop.\n"
-    )
-    new_text = libcomponentdocsdeltas.insert_values_delta_section(
-        text,
-        "zac",
-        "## zac 5.0.2 → 5.4.3\n",
-        ["- Key `zac.a` was added.\n"],
-        libcomponentdocsdeltas.ValuesDeltaOrdering(DEPS, {"zac": {}}),
-    )
-    assert "TODO" not in new_text
-    assert new_text == (
-        "# Values deltas — PodiumD 4.9.1 → 4.9.2\n\n## zac 5.0.2 → 5.4.3\n\n- Key `zac.a` was added.\n\n"
-    )
-
-
-def test_insert_values_delta_section_second_insertion_unaffected(libcomponentdocsdeltas: ModuleType):
-    """With an existing section the stub-stripping path is not reached."""
-    text = "# Values deltas — PodiumD 4.9.1 → 4.9.2\n\n## openformulieren 3.4.10 → 3.5.6\n\n- Key `a` was added.\n"
-    new_text = libcomponentdocsdeltas.insert_values_delta_section(
-        text,
-        "zac",
-        "## zac 5.0.2 → 5.4.3\n",
-        ["- Key `zac.a` was added.\n"],
-        libcomponentdocsdeltas.ValuesDeltaOrdering(DEPS, {"zac": {}, "openformulieren": {}}),
-    )
-    assert "## openformulieren" in new_text
-    assert "## zac" in new_text
-    assert "TODO" not in new_text
-
-
-def test_insert_values_delta_section_never_strips_real_prose_mentioning_todo(libcomponentdocsdeltas: ModuleType):
-    text = "# Values deltas — PodiumD 4.9.1 → 4.9.2\n\nTODO: check with gemeente X about their override Y.\n"
-    new_text = libcomponentdocsdeltas.insert_values_delta_section(
-        text,
-        "zac",
-        "## zac 5.0.2 → 5.4.3\n",
-        ["- Key `zac.a` was added.\n"],
-        libcomponentdocsdeltas.ValuesDeltaOrdering(DEPS, {"zac": {}}),
-    )
-    assert "TODO: check with gemeente X about their override Y." in new_text
-
-
-# --- strip_stale_values_deltas_todo_stub (retroactive cleanup, fix-doc-consistency) ---
+# --- strip_deltas_todo_stub (retroactive cleanup, fix-doc-consistency) ---
 
 
 def test_strip_stale_values_deltas_todo_stub_removes_leftover_before_a_real_section(libcomponentdocsdeltas: ModuleType):
@@ -781,7 +737,7 @@ def test_strip_stale_values_deltas_todo_stub_removes_leftover_before_a_real_sect
         "## eck-operator 3.5.0 (new) (chart 3.5.0, unchanged)\n\n"
         "- Key `eck-operator.image` was added.\n"
     )
-    new_text, changed = libcomponentdocsdeltas.strip_stale_values_deltas_todo_stub(text)
+    new_text, changed = libcomponentdocsdeltas.strip_deltas_todo_stub(text)
     assert changed is True
     assert "TODO" not in new_text
     assert new_text == (
@@ -797,7 +753,7 @@ def test_strip_stale_values_deltas_todo_stub_leaves_a_still_empty_doc_untouched(
         "# Values deltas — PodiumD 4.9.1 → 4.9.2\n\n"
         "TODO: describe any gemeente `podiumd.yml` changes required for this hop.\n"
     )
-    new_text, changed = libcomponentdocsdeltas.strip_stale_values_deltas_todo_stub(text)
+    new_text, changed = libcomponentdocsdeltas.strip_deltas_todo_stub(text)
     assert changed is False
     assert new_text == text
 
@@ -811,19 +767,19 @@ def test_strip_stale_values_deltas_todo_stub_never_strips_real_prose_mentioning_
         "## eck-operator 3.5.0 (new) (chart 3.5.0, unchanged)\n\n"
         "- Key `eck-operator.image` was added.\n"
     )
-    new_text, changed = libcomponentdocsdeltas.strip_stale_values_deltas_todo_stub(text)
+    new_text, changed = libcomponentdocsdeltas.strip_deltas_todo_stub(text)
     assert changed is False
     assert "TODO: check with gemeente X about their override Y." in new_text
 
 
 def test_strip_stale_values_deltas_todo_stub_noop_without_any_section(libcomponentdocsdeltas: ModuleType):
     text = "# Values deltas — PodiumD 4.9.1 → 4.9.2\n\nSome hand-written prose, no section yet.\n"
-    new_text, changed = libcomponentdocsdeltas.strip_stale_values_deltas_todo_stub(text)
+    new_text, changed = libcomponentdocsdeltas.strip_deltas_todo_stub(text)
     assert changed is False
     assert new_text == text
 
 
-# --- gemeente-specific.md: has_stale_gemeente_specific_placeholder (checker-only, no fixer) ---
+# --- gemeente-specific.md: has_stale_gemeente_placeholder (checker-only, no fixer) ---
 
 GEMEENTE_STUB = (
     "# Gemeente-specific notes — PodiumD 4.9.1 → 4.9.2\n\n"
@@ -841,119 +797,35 @@ GEMEENTE_STUB = (
 
 def test_has_real_gemeente_specific_content_false_for_the_bare_stub(libcomponentdocsdeltas: ModuleType):
     """The stub's example heading inside its commented-out template is not real content."""
-    assert libcomponentdocsdeltas.has_real_gemeente_specific_content(GEMEENTE_STUB) is False
+    assert libcomponentdocsdeltas.has_gemeente_specific_content(GEMEENTE_STUB) is False
 
 
 def test_has_real_gemeente_specific_content_true_for_a_real_section(libcomponentdocsdeltas: ModuleType):
-    text = GEMEENTE_STUB + "\n## Utrecht (prod)\n\n- Some real finding.\n"
-    assert libcomponentdocsdeltas.has_real_gemeente_specific_content(text) is True
+    text = f"{GEMEENTE_STUB}\n## Utrecht (prod)\n\n- Some real finding.\n"
+    assert libcomponentdocsdeltas.has_gemeente_specific_content(text) is True
 
 
 def test_has_stale_gemeente_specific_placeholder_true_when_both_present(libcomponentdocsdeltas: ModuleType):
     """A real finding with the "_None recorded yet._" placeholder still above it is flagged."""
-    text = GEMEENTE_STUB + "\n## Utrecht (prod)\n\n- Some real finding.\n"
-    assert libcomponentdocsdeltas.has_stale_gemeente_specific_placeholder(text) is True
+    text = f"{GEMEENTE_STUB}\n## Utrecht (prod)\n\n- Some real finding.\n"
+    assert libcomponentdocsdeltas.has_stale_gemeente_placeholder(text) is True
 
 
 def test_has_stale_gemeente_specific_placeholder_false_for_the_bare_stub(libcomponentdocsdeltas: ModuleType):
     """A doc with only the bare stub is not flagged."""
-    assert libcomponentdocsdeltas.has_stale_gemeente_specific_placeholder(GEMEENTE_STUB) is False
+    assert libcomponentdocsdeltas.has_stale_gemeente_placeholder(GEMEENTE_STUB) is False
 
 
 def test_has_stale_gemeente_specific_placeholder_false_once_placeholder_removed_by_hand(
     libcomponentdocsdeltas: ModuleType,
 ):
     """Once the placeholder is removed by hand (no automated fixer), the finding stops."""
-    text = GEMEENTE_STUB.replace("_None recorded yet._\n\n", "") + "\n## Utrecht (prod)\n\n- Some real finding.\n"
-    assert libcomponentdocsdeltas.has_stale_gemeente_specific_placeholder(text) is False
+    without_placeholder = GEMEENTE_STUB.replace("_None recorded yet._\n\n", "")
+    text = f"{without_placeholder}\n## Utrecht (prod)\n\n- Some real finding.\n"
+    assert libcomponentdocsdeltas.has_stale_gemeente_placeholder(text) is False
 
 
-def test_append_values_delta_section_body_adds_after_existing_content(libcomponentdocsdeltas: ModuleType):
-    text = "# Values deltas\n\n## KISS — required edits\n\nSome prose.\n\n## PABC\n\nOther prose.\n"
-    sections = libcomponentdocsdeltas.find_values_delta_section(text, "kiss", [{"name": "kiss", "version": "1.0.0"}])
-    new_text = libcomponentdocsdeltas.append_values_delta_section_body(text, sections, ["- Key `kiss.a` was added.\n"])
-    assert "Some prose.\n\n- Key `kiss.a` was added.\n\n## PABC" in new_text
-
-
-def test_remove_values_delta_section_never_removes_multi_identity_heading(libcomponentdocsdeltas: ModuleType):
-    """A hand-written section covering several components at once must
-    never be deleted just because one of them reset to baseline."""
-    text = "# Values deltas\n\n## ZAC and ZGW Office Add-in — no changes\n\nProse.\n"
-    deps = [*DEPS, {"name": "zgw-office-addin", "version": "0.0.89"}]
-    assert libcomponentdocsdeltas.remove_values_delta_section(text, "zac", deps) == (text, False, False)
-
-
-def test_remove_values_delta_section_keeps_hand_written_text(libcomponentdocsdeltas: ModuleType):
-    """Only the generated key lines go; the heading and the user's note stay."""
-    text = (
-        "# Values deltas\n\n## zac 5.4.4 → 5.4.5 (chart 1.0.297, unchanged)\n\n"
-        "- Key `zac.foo` was added.\n\nSet foo per gemeente.\n\n## Other\n\nx\n"
-    )
-    new_text, removed, kept = libcomponentdocsdeltas.remove_values_delta_section(text, "zac", DEPS)
-    assert (removed, kept) == (True, True)
-    assert new_text == (
-        "# Values deltas\n\n## zac 5.4.4 → 5.4.5 (chart 1.0.297, unchanged)\n\nSet foo per gemeente.\n\n## Other\n\nx\n"
-    )
-
-
-def test_write_values_delta_section_replaces_generated_lines_and_keeps_user_text(libcomponentdocsdeltas: ModuleType):
-    """A later bump rewrites the heading and key lines in place; the user's note is not lost."""
-    text = (
-        "# Values deltas\n\n## zac 5.4.4 → 5.4.5 (chart 1.0.297, unchanged)\n\n"
-        "- Key `zac.foo` was added.\n\nSet foo per gemeente.\n"
-    )
-    ordering = libcomponentdocsdeltas.ValuesDeltaOrdering(DEPS, {"zac": {}})
-    new_text = libcomponentdocsdeltas.write_values_delta_section(
-        text,
-        "zac",
-        "## zac 5.4.4 → 5.4.6 (chart 1.0.297, unchanged)\n",
-        ["- Key `zac.foo` was added.\n", "- Key `zac.bar` was removed.\n"],
-        ordering,
-    )
-    assert new_text == (
-        "# Values deltas\n\n## zac 5.4.4 → 5.4.6 (chart 1.0.297, unchanged)\n\n"
-        "- Key `zac.foo` was added.\n- Key `zac.bar` was removed.\n\nSet foo per gemeente.\n"
-    )
-
-
-# --- sync_values_delta_sections ---
-
-
-def test_sync_values_delta_sections_skips_key_with_no_schema_change(libcomponentdocsdeltas: ModuleType, tmp_path: Path):
-    """A pure version bump (no schema change lines) gets no empty section."""
-    text = "# Values deltas\n\nNo gemeente podiumd.yml changes are required for this hop.\n"
-    values = {"zac": {"image": {}}}
-    new_text, created, updated = libcomponentdocsdeltas.sync_values_delta_sections(
-        text,
-        tmp_path,
-        libcomponentdocsdeltas.ValuesDeltaOrdering(DEPS, values),
-        libcomponentdocsdeltas.ValuesDeltaBaseline(DEPS, values),
-        {"zac"},
-    )
-    assert created == []
-    assert updated == []
-    assert new_text == text
-
-
-def test_sync_values_delta_sections_creates_section_only_when_key_lines_exist(
-    libcomponentdocsdeltas: ModuleType, tmp_path: Path
-):
-    text = "# Values deltas\n\nNo gemeente podiumd.yml changes are required for this hop.\n"
-    baseline_values = {"zac": {"image": {}}}
-    target_values = {"zac": {"image": {}, "newFeature": True}}
-    new_text, created, _updated = libcomponentdocsdeltas.sync_values_delta_sections(
-        text,
-        tmp_path,
-        libcomponentdocsdeltas.ValuesDeltaOrdering(DEPS, target_values),
-        libcomponentdocsdeltas.ValuesDeltaBaseline(DEPS, baseline_values),
-        {"zac"},
-    )
-    assert created == ["zac"]
-    assert "## zac" in new_text
-    assert "- Key `zac.newFeature` was added.\n" in new_text
-
-
-# --- prune_empty_values_delta_sections ---
+# --- prune_empty_delta_sections ---
 
 
 def test_prune_empty_values_delta_sections_removes_a_heading_with_nothing_under_it(libcomponentdocsdeltas: ModuleType):
@@ -963,7 +835,7 @@ def test_prune_empty_values_delta_sections_removes_a_heading_with_nothing_under_
         "## openformulieren 3.4.10 → 3.5.6\n\n"
         "- Key `openformulieren.a` was added.\n"
     )
-    new_text, removed = libcomponentdocsdeltas.prune_empty_values_delta_sections(text)
+    new_text, removed = libcomponentdocsdeltas.prune_empty_delta_sections(text)
     assert removed == ["zac 5.0.2 → 5.4.3 (chart 1.0.297, unchanged)"]
     assert "## zac" not in new_text
     assert "## openformulieren" in new_text
@@ -972,14 +844,14 @@ def test_prune_empty_values_delta_sections_removes_a_heading_with_nothing_under_
 
 def test_prune_empty_values_delta_sections_never_removes_hand_written_prose(libcomponentdocsdeltas: ModuleType):
     text = "# Values deltas\n\n## KISS — required edits\n\nSome real prose here.\n"
-    new_text, removed = libcomponentdocsdeltas.prune_empty_values_delta_sections(text)
+    new_text, removed = libcomponentdocsdeltas.prune_empty_delta_sections(text)
     assert removed == []
     assert new_text == text
 
 
 def test_prune_empty_values_delta_sections_no_sections_is_unchanged(libcomponentdocsdeltas: ModuleType):
     text = "# Values deltas\n\nTODO.\n"
-    new_text, removed = libcomponentdocsdeltas.prune_empty_values_delta_sections(text)
+    new_text, removed = libcomponentdocsdeltas.prune_empty_delta_sections(text)
     assert removed == []
     assert new_text == text
 
@@ -990,6 +862,6 @@ def test_images_stub_template_has_a_changes_header(
     """The images stub includes a "# Changes:" anchor, so new entries also get numbered items."""
     text = libcomponentdocsbaselinedocstubs.IMAGES_STUB_TEMPLATE.format(upgrade_docs_baseline="4.8.5", target="4.9.0")
     lines = text.splitlines(keepends=True)
-    header_idx, header_has_count = libcomponentdocsheader.find_images_manifest_changes_header(lines)
+    header_idx, header_has_count = libcomponentdocsheader.find_changes_header(lines)
     assert header_idx is not None
     assert header_has_count is False

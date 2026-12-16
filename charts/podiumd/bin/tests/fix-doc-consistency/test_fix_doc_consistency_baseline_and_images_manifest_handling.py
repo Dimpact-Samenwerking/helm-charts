@@ -1,17 +1,19 @@
 """Baseline/images-manifest helpers, plus main() integration for
 images-<target>.yaml handling and component-version-table correction."""
 
-import subprocess
-
 from pathlib import Path
 from types import ModuleType
 
 import pytest
 import yaml
 
-
-def git(*args, cwd):
-    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True)
+from lib.fix_doc_consistency.baseline_and_manifest import extract_images_baseline
+from lib.fix_doc_consistency.baseline_and_manifest import fix_manifest_header_lines
+from lib.fix_doc_consistency.baseline_and_manifest import update_sibling_doc_refs
+from tests.chart_repo import seed_chart_repo
+from tests.fixture_data import SHA256_A
+from tests.git_repo import commit_all
+from tests.git_repo import commit_tagged
 
 
 def write(path, text):
@@ -24,7 +26,6 @@ def set_argv_and_dir(cdb: ModuleType, monkeypatch: pytest.MonkeyPatch, doc_dir, 
     monkeypatch.setattr(cdb, "DOC_DIR", doc_dir)
     monkeypatch.setattr(cdb, "IMAGES_DIR", doc_dir.parent / "images")
     monkeypatch.setattr(cdb, "CHART_YAML", doc_dir.parents[1] / "Chart.yaml")
-    monkeypatch.setattr(cdb, "VALUES_YAML", doc_dir.parents[1] / "values.yaml")
     monkeypatch.setattr(cdb, "current_chart_version", lambda: target)
 
 
@@ -38,21 +39,21 @@ def test_current_chart_version_reads_chart_yaml(cdb: ModuleType, tmp_path: Path,
     assert cdb.current_chart_version() == "4.9.0"
 
 
-# --- extract_images_baseline / update_sibling_doc_refs / update_images_manifest_baseline ---
+# --- extract_images_baseline / update_sibling_doc_refs / fix_manifest_header_lines ---
 
 
 def test_extract_images_baseline_finds_version(cdb: ModuleType):
     text = "# Baseline: podiumd 4.8.2. Re-verify before release.\n"
-    assert cdb.extract_images_baseline(text) == "4.8.2"
+    assert extract_images_baseline(text) == "4.8.2"
 
 
 def test_extract_images_baseline_none_when_absent(cdb: ModuleType):
-    assert cdb.extract_images_baseline("no header here\n") is None
+    assert extract_images_baseline("no header here\n") is None
 
 
 def test_update_sibling_doc_refs_rewrites_whatever_baseline_is_named(cdb: ModuleType):
     text = "See docs/_UPGRADE_PATHS/4.8.3-to-4.9.0-upgrade.md for details.\n"
-    new_text, changed = cdb.update_sibling_doc_refs(text, "4.9.0", "4.8.5")
+    new_text, changed = update_sibling_doc_refs(text, "4.9.0", "4.8.5")
     assert changed is True
     assert "4.8.5-to-4.9.0-upgrade.md" in new_text
     assert "4.8.3" not in new_text
@@ -60,7 +61,7 @@ def test_update_sibling_doc_refs_rewrites_whatever_baseline_is_named(cdb: Module
 
 def test_update_sibling_doc_refs_ignores_other_targets(cdb: ModuleType):
     text = "See docs/_UPGRADE_PATHS/4.7.8-to-4.8.0-upgrade.md for an older hop.\n"
-    new_text, changed = cdb.update_sibling_doc_refs(text, "4.9.0", "4.8.5")
+    new_text, changed = update_sibling_doc_refs(text, "4.9.0", "4.8.5")
     assert changed is False
     assert new_text == text
 
@@ -70,28 +71,52 @@ def test_update_sibling_doc_refs_already_correct_reference_is_not_reported_chang
     pattern, so `changed` must reflect whether the text differs, or main()
     reports a fix that changed nothing."""
     text = "See docs/_UPGRADE_PATHS/4.8.5-to-4.9.0-upgrade.md for details.\n"
-    new_text, changed = cdb.update_sibling_doc_refs(text, "4.9.0", "4.8.5")
+    new_text, changed = update_sibling_doc_refs(text, "4.9.0", "4.8.5")
     assert changed is False
     assert new_text == text
 
 
-def test_update_images_manifest_baseline_rewrites_both_lines(cdb: ModuleType):
+def test_fix_images_manifest_header_lines_rewrites_both_lines(cdb: ModuleType):
     text = (
         "# Baseline: podiumd 4.8.2 (main @ abc1234). Re-verify before release.\n"
         "#\n"
         "# Images new or changed in podiumd 4.9.0 vs 4.8.2.\n"
     )
-    new_text, changed = cdb.update_images_manifest_baseline(text, "4.9.0", "4.8.5")
+    new_text, changed = fix_manifest_header_lines(text, "4.9.0", "4.8.5")
     assert changed is True
     assert "Baseline: podiumd 4.8.5 (main @ abc1234)" in new_text
     assert "podiumd 4.9.0 vs 4.8.5" in new_text
 
 
-def test_update_images_manifest_baseline_no_match_returns_unchanged(cdb: ModuleType):
-    text = "no baseline lines here\n"
-    new_text, changed = cdb.update_images_manifest_baseline(text, "4.9.0", "4.8.5")
-    assert changed is False
-    assert new_text == text
+def test_fix_images_manifest_header_lines_corrects_a_wrong_target(cdb: ModuleType):
+    text = "# Baseline: podiumd 4.8.5.\n#\n# Images new or changed in podiumd 4.8.9 vs 4.8.5.\n"
+    new_text, changed = fix_manifest_header_lines(text, "4.9.0", "4.8.5")
+    assert changed is True
+    assert "# Images new or changed in podiumd 4.9.0 vs 4.8.5.\n" in new_text
+
+
+def test_fix_images_manifest_header_lines_adds_a_missing_vs_line_after_the_baseline_line(cdb: ModuleType):
+    text = "# Baseline: podiumd 4.8.5. Re-verify before release.\n#\n# Changes:\n#\n"
+    new_text, changed = fix_manifest_header_lines(text, "4.9.0", "4.8.5")
+    assert changed is True
+    assert new_text == (
+        "# Baseline: podiumd 4.8.5. Re-verify before release.\n"
+        "#\n# Images new or changed in podiumd 4.9.0 vs 4.8.5.\n"
+        "#\n# Changes:\n#\n"
+    )
+
+
+def test_fix_images_manifest_header_lines_adds_both_lines_to_a_bare_manifest(cdb: ModuleType):
+    new_text, changed = fix_manifest_header_lines("[]\n", "4.9.0", "4.8.5")
+    assert changed is True
+    assert new_text.startswith(
+        "# Baseline: podiumd 4.8.5. Re-verify before release.\n#\n# Images new or changed in podiumd 4.9.0 vs 4.8.5.\n"
+    )
+
+
+def test_fix_images_manifest_header_lines_correct_lines_are_unchanged(cdb: ModuleType):
+    text = "# Baseline: podiumd 4.8.5.\n#\n# Images new or changed in podiumd 4.9.0 vs 4.8.5.\n"
+    assert fix_manifest_header_lines(text, "4.9.0", "4.8.5") == (text, False)
 
 
 # --- main() integration: images-<target>.yaml handling ---
@@ -138,7 +163,10 @@ def test_main_images_manifest_already_at_baseline_is_noop(
     cdb: ModuleType, repo, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ):
     images_path = repo.parent / "images" / "images-4.9.0.yaml"
-    original = "# Baseline: podiumd 4.8.2 (main @ abc1234). Re-verify before release.\n"
+    original = (
+        "# Baseline: podiumd 4.8.2 (main @ abc1234). Re-verify before release.\n"
+        "#\n# Images new or changed in podiumd 4.9.0 vs 4.8.2.\n"
+    )
     write(images_path, original)
     set_argv_and_dir(cdb, monkeypatch, repo, "4.8.2")
     cdb.main()
@@ -196,33 +224,20 @@ def repo_with_mi_shaped_stale_docs(tmp_path: Path):
     pinned there, so its app version is unresolvable and must render
     "(new)". Row and both headings were written by a buggy run with a stale
     transition and, for the headings, the bare "mi" name."""
-    git("init", "-q", cwd=tmp_path)
-    git("config", "user.email", "test@example.com", cwd=tmp_path)
-    git("config", "user.name", "Test", cwd=tmp_path)
-
-    write(
-        tmp_path / "Chart.yaml",
-        yaml.safe_dump(
+    doc_dir = seed_chart_repo(
+        tmp_path,
+        [
             {
-                "dependencies": [
-                    {
-                        "name": "mi-data",
-                        "alias": "mi",
-                        "version": "1.0.0",
-                        "repository": "file://../mi-data",
-                        "condition": "mi.enabled",
-                    },
-                ],
-            }
-        ),
+                "name": "mi-data",
+                "alias": "mi",
+                "version": "1.0.0",
+                "repository": "file://../mi-data",
+                "condition": "mi.enabled",
+            },
+        ],
+        {"mi": {"enabled": False}},
     )
-    write(tmp_path / "values.yaml", yaml.safe_dump({"mi": {"enabled": False}}))
-    doc_dir = tmp_path / "docs" / "_UPGRADE_PATHS"
-    doc_dir.mkdir(parents=True)
-    (tmp_path / "docs" / "images").mkdir(parents=True)
-    git("add", "-A", cwd=tmp_path)
-    git("commit", "-q", "-m", "baseline state", cwd=tmp_path)
-    git("tag", "podiumd-4.9.0", cwd=tmp_path)
+    commit_tagged(tmp_path, "baseline state", "4.9.0")
 
     write(
         tmp_path / "Chart.yaml",
@@ -246,7 +261,7 @@ def repo_with_mi_shaped_stale_docs(tmp_path: Path):
             {
                 "mi": {
                     "enabled": False,
-                    "image": {"repository": "mcr.microsoft.com/azure-cli", "tag": "2.90.0@sha256:" + "a" * 64},
+                    "image": {"repository": "mcr.microsoft.com/azure-cli", "tag": f"2.90.0@{SHA256_A}"},
                 },
             }
         ),
@@ -268,8 +283,7 @@ def repo_with_mi_shaped_stale_docs(tmp_path: Path):
         "## mi 2.71.0 → 2.90.0 (chart 1.1.0, unchanged)\n\n"
         "- Key `mi.transfer.noEpsv` (optional) added.\n",
     )
-    git("add", "-A", cwd=tmp_path)
-    git("commit", "-q", "-m", "mi bump, stale docs from an old buggy run", cwd=tmp_path)
+    commit_all(tmp_path, "mi bump, stale docs from an old buggy run")
     return doc_dir
 
 
@@ -284,7 +298,7 @@ def test_main_corrects_mi_shaped_stale_name_and_new_dependency_wording_everywher
     values_deltas = (repo_with_mi_shaped_stale_docs / "4.9.0-to-4.9.1-values-deltas.md").read_text(encoding="utf-8")
 
     assert "| mi-data (MI-data exports) | 2.90.0 (new) | 1.0.0 → 1.1.0 | - |" in upgrade
-    assert "### mi-data (MI-data exports) 2.90.0 (new) (chart 1.1.0, unchanged)" in upgrade
-    assert "## mi-data (MI-data exports) 2.90.0 (new) (chart 1.1.0, unchanged)" in values_deltas
+    assert "### mi-data (MI-data exports) 2.90.0 (new) (chart 1.0.0 → 1.1.0)" in upgrade
+    assert "## mi-data (MI-data exports) 2.90.0 (new) (chart 1.0.0 → 1.1.0)" in values_deltas
     assert "2.71.0" not in upgrade
     assert "2.71.0" not in values_deltas

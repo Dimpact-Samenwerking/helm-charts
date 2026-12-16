@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# The help text repeats other scripts' argument explanations on purpose;
+# tests/lib/test_script_help_consistency.py keeps them equal.
+# jscpd:ignore-start
 """
 Check that an image version exists upstream before pinning it.
 
@@ -26,6 +29,7 @@ Examples:
 Exits non-zero when <key> <image-basename> does not match exactly one pin, or
 when <image-version> does not exist.
 """
+# jscpd:ignore-end
 
 import sys
 
@@ -57,11 +61,11 @@ def main():
 
     print(f"Checking image version {image_version!r} for {key!r} {basename!r}:")
     ok = True
-    for r in results:
-        status = "FOUND  " if r["exists"] else "MISSING"
-        suffix = f"  digest={r['digest']}" if r["digest"] else ""
-        print(f"  [{status}] {r['host']}/{r['repo_path']}:{image_version}{suffix}")
-        ok = ok and r["exists"]
+    for result in results:
+        status = "FOUND  " if result["exists"] else "MISSING"
+        suffix = f"  digest={result['digest']}" if result["digest"] else ""
+        print(f"  [{status}] {result['host']}/{result['repo_path']}:{image_version}{suffix}")
+        ok = ok and result["exists"]
 
     print()
     print("OK: image version exists" if ok else "FAIL: image version does not exist yet")

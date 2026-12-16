@@ -1,19 +1,47 @@
 {{- if (index .Values "keycloak-operator").enabled }}
+{{- $name := default "keycloak" .Values.keycloak.name }}
+{{- $image := include "podiumd.image" .Values.keycloak.image }}
 apiVersion: k8s.keycloak.org/v2beta1
 kind: Keycloak
 metadata:
-  name: {{ default "keycloak" .Values.keycloak.name }}
+  name: {{ $name }}
 spec:
   instances: {{ .Values.keycloak.instances }}
+  {{- /* Auto first runs an update Job with the running image to check whether old and
+       new can run side by side. Across a major or minor version that check cannot
+       pass (the operator recreates Keycloak anyway), and on the 26.7 -> 26.8 hop
+       the Job itself fails and stays behind as a failed Job. So when the running
+       Keycloak has another major.minor than the new image, this deploy uses
+       RecreateOnImageChange: the same recreate, without the update Job. The next
+       deploy writes Auto again. Without a cluster (helm template) or without the
+       CRD, lookup finds nothing and Auto stays. */}}
+  {{- $update := deepCopy (.Values.keycloak.update | default dict) }}
+  {{- if and (eq (toString $update.strategy) "Auto") (.Capabilities.APIVersions.Has "k8s.keycloak.org/v2beta1/Keycloak") }}
+  {{- $running := lookup "k8s.keycloak.org/v2beta1" "Keycloak" .Release.Namespace $name | default dict }}
+  {{- $oldVersion := include "podiumd.imageMinorVersion" (dig "spec" "image" "" $running) }}
+  {{- $newVersion := include "podiumd.imageMinorVersion" $image }}
+  {{- if and $oldVersion $newVersion (ne $oldVersion $newVersion) }}
+  {{- $_ := set $update "strategy" "RecreateOnImageChange" }}
+  {{- end }}
+  {{- end }}
+  {{- with $update }}
+  update:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
   image: {{ include "podiumd.image" .Values.keycloak.image }}
+  # With spec.image set the operator starts Keycloak with --optimized, which
+  # needs a pre-built image. The stock image is not, so Keycloak builds at
+  # start. A build in an init container instead breaks the operator's update
+  # Job, which runs the old image over the new image's build.
+  startOptimized: false
   {{- if (index .Values "keycloak-operator").enabled }}
   bootstrapAdmin:
     user:
       secret: keycloak-podiumd-admin
   {{- end }}
   hostname:
-    hostname: {{ coalesce .Values.keycloak.hostname.hostname .Values.keycloak.config.adminFrontendUrl }}
-    admin: {{ coalesce .Values.keycloak.hostname.admin .Values.keycloak.config.adminFrontendUrl }}
+    hostname: {{ include "podiumd.keycloak.hostname" . }}
+    admin: {{ include "podiumd.keycloak.adminHostname" . }}
   http:
     httpEnabled: {{ .Values.keycloak.http.httpEnabled }}
   proxy:
@@ -26,18 +54,23 @@ spec:
     {{- end }}
   {{- end }}
   db:
-    vendor: {{ coalesce .Values.keycloak.db.vendor .Values.keycloak.externalDatabase.vendor }}
-    host: {{ coalesce .Values.keycloak.db.host .Values.keycloak.externalDatabase.host }}
-    port: {{ coalesce .Values.keycloak.db.port .Values.keycloak.externalDatabase.port }}
-    database: {{ coalesce .Values.keycloak.db.database .Values.keycloak.externalDatabase.database }}
-    usernameSecret:
-      name: {{ coalesce .Values.keycloak.db.usernameSecret.name .Values.keycloak.secretsName }}
-      key: {{ default "database_username" .Values.keycloak.db.usernameSecret.key }}
-    passwordSecret:
-      name: {{ coalesce .Values.keycloak.db.passwordSecret.name .Values.keycloak.secretsName }}
-      key: {{ default "database_password" .Values.keycloak.db.passwordSecret.key }}
+    {{- include "podiumd.keycloak.db" . | nindent 4 }}
   ingress:
     enabled: {{ .Values.keycloak.ingress.enabled }}
+  {{- $np := .Values.networkPolicies | default dict }}
+  {{- if and $np.enabled ($np.namespaceIsolation | default dict).enabled }}
+  {{- $kcFrom := (.Values.keycloak.networkPolicy | default dict).extraFrom | default dict }}
+  # Under namespace isolation the operator's own NetworkPolicy gets the same
+  # peers, so 8080/8443/9000 are no longer open to the whole cluster.
+  networkPolicy:
+    enabled: true
+    http:
+      {{- include "podiumd.networkPolicy.keycloakPeers" (dict "np" $np "port" "http" "extra" $kcFrom.http) | nindent 6 }}
+    https:
+      {{- include "podiumd.networkPolicy.keycloakPeers" (dict "np" $np "port" "http" "extra" $kcFrom.http) | nindent 6 }}
+    management:
+      {{- include "podiumd.networkPolicy.keycloakPeers" (dict "np" $np "port" "management" "extra" $kcFrom.management) | nindent 6 }}
+  {{- end }}
   {{- if .Values.keycloak.resources }}
   resources:
 {{ toYaml .Values.keycloak.resources | indent 4 }}
@@ -73,16 +106,6 @@ spec:
         nodeSelector:
 {{ toYaml .Values.nodeSelector | indent 10 }}
 {{- end }}
-{{- if .Values.keycloak.podTemplate.spec.initContainers }}
-        initContainers:
-{{- $initContainers := list }}
-{{- range .Values.keycloak.podTemplate.spec.initContainers }}
-{{- $c := deepCopy . }}
-{{- if not $c.image }}{{- $_ := set $c "image" (include "podiumd.image" $.Values.keycloak.image) }}{{- end }}
-{{- $initContainers = append $initContainers $c }}
-{{- end }}
-{{ toYaml $initContainers | indent 8 }}
-{{- end }}
         containers:
 {{- if .Values.keycloak.podTemplate.spec.containers }}
 {{ toYaml .Values.keycloak.podTemplate.spec.containers | indent 8 }}
@@ -92,9 +115,5 @@ spec:
             resources:
 {{ toYaml .Values.keycloak.resources | indent 14 }}
 {{- end }}
-{{- end }}
-{{- if .Values.keycloak.podTemplate.spec.volumes }}
-        volumes:
-{{ toYaml .Values.keycloak.podTemplate.spec.volumes | indent 8 }}
 {{- end }}
 {{- end }}

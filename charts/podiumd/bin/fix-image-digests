@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
+# The help text repeats other scripts' argument explanations on purpose;
+# tests/lib/test_script_help_consistency.py keeps them equal.
+# jscpd:ignore-start
 """
 Refresh stale image digest pins in charts/podiumd/values.yaml.
 
-For each "<repository>:<tag>@sha256:<digest>" pin, fetches the tag's
-current digest from the registry. When it differs (the tag was
+For each "<repository>:<tag>@sha256:<digest>" pin, and each digest in a
+registered sibling field (keycloak's "sha:"), fetches the tag's current
+digest from the registry. When it differs (the tag was
 re-published), replaces every occurrence of the old digest. Tags labelled
-"(sliding)" float by design; they are refreshed too.
+"(sliding)" float by design; they are refreshed too. Without a target it
+also rewrites every "# host/repo:tag[@sha256:...]" reference comment that
+disagrees with the pin below it (no registry needed for that).
 
 After a write it runs fix-helm-doc (README.md) and fix-doc-consistency
 (docs/images/images-<target>.yaml), which contain the same digests.
@@ -29,9 +35,9 @@ Examples:
     fix-image-digests MULTIPLE redis
     fix-image-digests --dry-run openklant open-klant
 """
+# jscpd:ignore-end
 
 import sys
-import urllib.error
 
 from pathlib import Path
 
@@ -40,20 +46,20 @@ sys.path.insert(0, str(SCRIPT_DIR))
 
 # sys.path must be patched before lib.* can be imported.
 # pylint: disable=wrong-import-position
-from lib.chart.chart_yaml import ChartDependency
-from lib.chart.chart_yaml import load_chart_dependencies
+from lib.chart.chart_yaml import chart_dir_dependencies
 from lib.chart.paths import CHART_DIR
-from lib.chart.repo_and_path_resolution import SubchartValuesCache
-from lib.chart.repo_and_path_resolution import subchart_default_repository
 from lib.chart.repo_and_path_resolution import subchart_needs_vendoring
 from lib.cli import print_section
 from lib.dependencies import check_dependencies as vendor_dependencies
 from lib.dependencies import ensure_repos_configured
-from lib.image.digests import DigestPin
-from lib.image.digests import scan_digest_pins
-from lib.image.version import resolve_scoped_matches
+from lib.image.digests import ImagePin
+from lib.image.digests import ImageTarget
+from lib.image.digests import StaleReferenceComment
+from lib.image.digests import digest_pin_targets
+from lib.image.digests import pin_drift
+from lib.image.digests import sync_reference_comments
+from lib.image.version import resolve_scoped_image_pins
 from lib.procutil import run_script
-from lib.registry import is_sliding_tag
 from lib.registry import parse_repo
 from lib.registry import registry_tag_exists
 
@@ -67,98 +73,69 @@ StaleDigest = tuple[str, str, str, str, list[int], bool]
 FetchError = tuple[str, str, str, list[int]]
 
 
-def _resolve_pin_repositories(
-    pins: list[DigestPin], chart_dir: Path, lines: list[str], deps: list[ChartDependency]
-) -> list[DigestPin]:
-    """Fill missing pin repositories from the vendored subchart default; return pins still unresolved.
+def _resolve_digest_pin_targets(chart_dir: Path):
+    """digest_pin_targets(chart_dir), re-vendoring dependencies once when a pin's subchart .tgz is missing."""
+    pins, targets = digest_pin_targets(chart_dir)
+    deps = chart_dir_dependencies(chart_dir)
+    unresolved = [pin for pin in pins if not pin["repository"]]
+    if not any(subchart_needs_vendoring(chart_dir, deps, pin["path"]) for pin in unresolved):
+        return pins, targets
 
-    Vendors dependencies once and retries when a subchart .tgz is missing.
-    """
-    subchart_cache: SubchartValuesCache = {}
-    for p in pins:
-        if not p["repository"]:
-            p["repository"] = subchart_default_repository(chart_dir, lines, p["line"], deps, subchart_cache)
-
-    still_unresolved = [p for p in pins if not p["repository"]]
-    if any(subchart_needs_vendoring(chart_dir, lines, p["line"], deps) for p in still_unresolved):
-        print(
-            "Some pin(s) rely on their subchart's own default repository, but it isn't "
-            "vendored yet — re-vendoring dependencies once to resolve them too."
-        )
-        ok, msg = ensure_repos_configured(chart_dir)
-        if not ok:
-            print(f"WARNING: {msg} — those pin(s) will stay unresolved", file=sys.stderr)
-        else:
-            ok, msg = vendor_dependencies(chart_dir)
-            if not ok:
-                print(f"WARNING: {msg} — those pin(s) will stay unresolved", file=sys.stderr)
-        subchart_cache.clear()
-        for p in still_unresolved:
-            p["repository"] = subchart_default_repository(chart_dir, lines, p["line"], deps, subchart_cache)
-
-    return [p for p in pins if not p["repository"]]
-
-
-def _fetch_live_digest(host: str, repo_path: str, version: str) -> tuple[str | None, str | None]:
-    """(digest, error) from the registry; retries once on URLError/OSError."""
-    digest, error = None, None
-    for _attempt in range(2):
-        try:
-            exists, digest = registry_tag_exists(host, repo_path, version)
-            error = None if exists else "tag not found upstream"
-            break
-        except (urllib.error.URLError, OSError) as e:
-            error = str(e)
-    return digest, error
+    print(
+        "Some pin(s) rely on their subchart's own default repository, but it isn't "
+        "vendored yet — re-vendoring dependencies once to resolve them too."
+    )
+    ok, msg = ensure_repos_configured(chart_dir)
+    if ok:
+        ok, msg = vendor_dependencies(chart_dir)
+    if not ok:
+        print(f"WARNING: {msg} — those pin(s) will stay unresolved", file=sys.stderr)
+        return pins, targets
+    return digest_pin_targets(chart_dir)
 
 
 def _check_target(
-    repository: str, version: str, group: list[DigestPin], values_path: Path
+    target: ImageTarget, pinned_digest: str, lines_for_pin: list[int], values_path: Path
 ) -> tuple[StaleDigest | None, FetchError | None]:
     """(stale_entry, fetch_error) for one (repository, version); each None when not applicable.
 
     `sliding` in stale_entry only affects the printed label.
     """
+    repository, version = target
     host, repo_path = parse_repo(repository)
-    pinned_digest = group[0]["digest"]
-    lines_for_pin = [p["line"] for p in group]
 
-    digest, error = _fetch_live_digest(host, repo_path, version)
+    # Uncached, unlike check_image_digests: a write needs the live digest.
+    digest, error, drift = pin_drift(
+        lambda: registry_tag_exists(host, repo_path, version), values_path, target, pinned_digest
+    )
 
     if error:
         return None, (repository, version, error, lines_for_pin)
-    if digest and digest != f"sha256:{pinned_digest}":
-        sliding = is_sliding_tag(values_path, host, repo_path, version, digest)
-        return (repository, version, pinned_digest, digest, lines_for_pin, sliding), None
+    if digest is not None and drift is not None:
+        return (repository, version, pinned_digest, digest, lines_for_pin, drift == "sliding"), None
     return None, None
 
 
-def _group_pins_by_target(pins: list[DigestPin]) -> dict[tuple[str, str], list[DigestPin]]:
-    """Pins with a repository, grouped by (repository, version) so each is fetched once."""
-    targets: dict[tuple[str, str], list[DigestPin]] = {}
-    for p in pins:
-        if p["repository"]:
-            targets.setdefault((p["repository"], p["version"]), []).append(p)
-    return targets
-
-
 def find_stale_digests(
-    lines: list[str], values_path: Path
-) -> tuple[list[StaleDigest], list[DigestPin], list[FetchError]]:
-    """(stale, unresolved, fetch_errors) for every digest pin in `lines`."""
-    pins = scan_digest_pins(lines)
+    values_path: Path, scope: tuple[str, str] | None = None
+) -> tuple[list[StaleDigest], list[ImagePin], list[FetchError]]:
+    """(stale, unresolved, fetch_errors) for every digest pin of the chart next to `values_path` (digest_pin_targets).
 
-    chart_dir = values_path.parent
-    chart_yaml_path = chart_dir / "Chart.yaml"
-    deps = load_chart_dependencies(chart_yaml_path) if chart_yaml_path.is_file() else []
-
-    unresolved = _resolve_pin_repositories(pins, chart_dir, lines, deps)
-    targets = _group_pins_by_target(pins)
+    A digest in a registered sibling field (keycloak's "sha:") is found too.
+    `scope` (<key>, <image-basename>) limits it to that image's repository;
+    SystemExit if it identifies none or several.
+    """
+    pins, targets = _resolve_digest_pin_targets(values_path.parent)
+    unresolved = [pin for pin in pins if not pin["repository"]]
+    if scope is not None:
+        repository = resolve_scoped_image_pins(pins, *scope)[0]["repository"]
+        targets = {target: entry for target, entry in targets.items() if target[0] == repository}
+        unresolved = []  # unrelated to the scoped image
 
     stale: list[StaleDigest] = []
     fetch_errors: list[FetchError] = []
-    for (repository, version), group in sorted(targets.items()):
-        stale_entry, fetch_error_entry = _check_target(repository, version, group, values_path)
+    for target, (pinned_digest, pin_lines) in sorted(targets.items()):
+        stale_entry, fetch_error_entry = _check_target(target, pinned_digest, pin_lines, values_path)
         if stale_entry:
             stale.append(stale_entry)
         if fetch_error_entry:
@@ -173,20 +150,20 @@ def _parse_args(argv: list[str]):
         print(__doc__)
         sys.exit(0)
     dry_run = "--dry-run" in argv
-    positional = [a for a in argv if not a.startswith("-")]
-    if len(positional) not in (0, 2):
+    positional = [arg for arg in argv if not arg.startswith("-")]
+    if len(positional) not in {0, 2}:
         print(f"error: expected either no target, or <key> <image-basename> — got: {', '.join(positional)}")
         sys.exit(1)
     key, basename = positional or (None, None)
     return dry_run, key, basename
 
 
-def _report_unresolved_and_errors(unresolved: list[DigestPin], fetch_errors: list[FetchError]) -> None:
+def _report_unresolved_and_errors(unresolved: list[ImagePin], fetch_errors: list[FetchError]) -> None:
     """Print unresolved pins and fetch errors, if any."""
     if unresolved:
         print(f"\n{len(unresolved)} pin(s) could not be resolved to a repository (skipped):")
-        for p in unresolved:
-            print(f"  values.yaml:{p['line']}: {p['version']}")
+        for pin in unresolved:
+            print(f"  values.yaml:{pin['line']}: {pin['version']}")
 
     if fetch_errors:
         print(f"\n{len(fetch_errors)} fetch error(s):")
@@ -208,6 +185,17 @@ def _apply_stale_digests(text: str, to_update: list[StaleDigest], *, dry_run: bo
     return text
 
 
+def _sync_reference_comments(text: str, *, dry_run: bool) -> tuple[str, list[StaleReferenceComment]]:
+    """Print the stale reference comments; return `text` with them rewritten (unchanged when dry_run) and the list."""
+    new_text, stale = sync_reference_comments(text)
+    if stale:
+        print(f"\n{len(stale)} stale reference comment(s){' (dry-run, not writing)' if dry_run else ''}:")
+        for comment in stale:
+            print(f"  values.yaml:{comment.line}: {comment.written.strip()}")
+            print(f"    new: {comment.expected.strip()}")
+    return (text if dry_run else new_text), stale
+
+
 def _regenerate_docs():
     """Run fix-helm-doc and fix-doc-consistency, which embed the digests; exit on failure."""
     print_section("Regenerating README.md (fix-helm-doc)")
@@ -221,42 +209,42 @@ def _regenerate_docs():
         sys.exit(result.returncode)
 
 
+def _write_values(text: str, digest_count: int, comment_count: int) -> None:
+    """Write `text` as values.yaml and regenerate the docs that pin its digests."""
+    VALUES_PATH.write_text(text, encoding="utf-8")
+    print(f"\nWrote {digest_count} updated digest(s) and {comment_count} reference comment(s) to {VALUES_PATH}.")
+    print("Re-render the chart to confirm (verify-podiumd or /helm-render-all) before committing.")
+    _regenerate_docs()
+
+
 def main():
     """CLI entry point; exits 1 on any fetch error, even after a successful write."""
     dry_run, key, basename = _parse_args(sys.argv[1:])
 
     text = VALUES_PATH.read_text(encoding="utf-8")
-    lines = text.splitlines()
-
-    target_repository = None
-    if key is not None and basename is not None:
-        target_repository = resolve_scoped_matches(lines, key, basename)[0]["repository"]
+    scope = (key, basename) if key is not None and basename is not None else None
 
     print(f"Scanning {VALUES_PATH} for digest-pinned images...")
-    stale, unresolved, fetch_errors = find_stale_digests(lines, VALUES_PATH)
-
-    if target_repository:
-        stale = [s for s in stale if s[0] == target_repository]
-        unresolved = []  # unrelated to the scoped target
-        fetch_errors = [f for f in fetch_errors if f[0] == target_repository]
+    stale, unresolved, fetch_errors = find_stale_digests(VALUES_PATH, scope)
 
     _report_unresolved_and_errors(unresolved, fetch_errors)
 
     to_update = stale
-    if not to_update:
-        if target_repository:
-            print(f"\n'{key}' '{basename}' has no stale digest to update — nothing to do.")
+    if to_update:
+        text = _apply_stale_digests(text, to_update, dry_run=dry_run)
+    # Offline, so only on an unscoped run: a scoped run touches its own image only.
+    stale_comments: list[StaleReferenceComment] = []
+    if scope is None:
+        text, stale_comments = _sync_reference_comments(text, dry_run=dry_run)
+    if not to_update and not stale_comments:
+        if scope is None:
+            print("\nNo stale digests or reference comments found — nothing to do.")
         else:
-            print("\nNo stale digests found — nothing to do.")
+            print(f"\n'{key}' '{basename}' has no stale digest to update — nothing to do.")
         sys.exit(1 if fetch_errors else 0)
 
-    text = _apply_stale_digests(text, to_update, dry_run=dry_run)
-
     if not dry_run:
-        VALUES_PATH.write_text(text, encoding="utf-8")
-        print(f"\nWrote {len(to_update)} updated digest(s) to {VALUES_PATH}.")
-        print("Re-render the chart to confirm (verify-podiumd or /helm-render-all) before committing.")
-        _regenerate_docs()
+        _write_values(text, len(to_update), len(stale_comments))
 
     sys.exit(1 if fetch_errors else 0)
 

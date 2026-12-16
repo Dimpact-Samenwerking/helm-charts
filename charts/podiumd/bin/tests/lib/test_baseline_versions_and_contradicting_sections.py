@@ -1,21 +1,21 @@
-"""compare_component_to_baseline and the checks that sections and manifest items match their row (openbao 4.9.3)."""
+"""resolve_component_row and the checks that sections and manifest items match their row (openbao 4.9.3)."""
 
 from pathlib import Path
 
 import pytest
 
+from lib.chart.chart_state import BaselineState
+from lib.chart.chart_state import ComponentState
 from lib.chart.chart_yaml import parse_chart_dependencies
-from lib.component_docs.changes_section import BaselineState
-from lib.component_docs.changes_section import ComponentState
 from lib.component_docs.changes_section import DocContext
-from lib.component_docs.changes_section import OrderingContext
 from lib.component_docs.images_manifest_entries import expected_changes_items
 from lib.component_docs.images_manifest_entries import fix_stale_changes_items
 from lib.component_docs.images_manifest_entries import stale_changes_items
-from lib.image.docs import changes_sections_contradicting_rows
-from lib.image.docs import rebuild_changes_sections_contradicting_rows
+from lib.image.docs import rebuild_contradicting_sections
+from lib.image.docs import sections_contradicting_rows
 from lib.upgradedoc.resolve_component_row import ResolutionContext
-from lib.upgradedoc.resolve_component_row import compare_component_to_baseline
+from lib.upgradedoc.resolve_component_row import resolve_component_row
+from lib.upgradedoc.sorting_and_ordering import OrderingContext
 from lib.yaml_types import parse_yaml_mapping
 
 TARGET_DEPS = parse_chart_dependencies(
@@ -59,7 +59,9 @@ def test_blank_baseline_tag_with_a_changed_chart_resolves_like_the_row(chart_dir
         BaselineState(BASELINE_DEPS, BASELINE_VALUES),
         "4.9.2",
     )
-    assert compare_component_to_baseline(resolution, "openbao") == ("2.5.5", "0.28.4", False)
+    resolved = resolve_component_row("openbao", {}, resolution)
+    assert resolved["kind"] != "unmatched"
+    assert (resolved["baseline_app"], resolved["baseline_chart"]) == ("2.5.5", "0.28.4")
 
 
 DOC = """\
@@ -87,35 +89,35 @@ def _contexts(chart_dir: Path) -> tuple[DocContext, OrderingContext]:
 
 def test_contradicting_section_is_reported_and_rebuilt_from_its_row(chart_dir: Path):
     doc_context, ordering = _contexts(chart_dir)
-    found_list = changes_sections_contradicting_rows(DOC, doc_context, ordering)
+    found_list = sections_contradicting_rows(DOC, doc_context, ordering)
     assert len(found_list) == 1
     found = found_list[0]
     assert found.expected_heading == "openbao 2.5.5 → 2.6.3 (chart 0.28.4 → 0.29.6)"
     assert found.repairable
 
-    text, rebuilt = rebuild_changes_sections_contradicting_rows(DOC, doc_context, ordering)
+    text, rebuilt = rebuild_contradicting_sections(DOC, doc_context, ordering)
 
     assert [s.heading for s in rebuilt] == [found.heading]
     assert "### openbao 2.5.5 → 2.6.3 (chart 0.28.4 → 0.29.6)\n" in text
     assert "PodiumD 4.9.3 upgrades **openbao** from app version 2.5.5\nto 2.6.3.\n" in text
     assert "- Helm chart `openbao` `0.28.4` → `0.29.6` in\n" in text
-    assert not changes_sections_contradicting_rows(text, doc_context, ordering)
+    assert not sections_contradicting_rows(text, doc_context, ordering)
 
 
 def test_rebuild_keeps_hand_written_text_of_the_section(chart_dir: Path):
     """Only the generated heading, intro and bullets are rewritten; the user's note stays in place."""
     note = "Restart the vault pods after the upgrade.\n"
-    doc = DOC.replace("- Image / digest", note + "\n- Image / digest")
+    doc = DOC.replace("- Image / digest", f"{note}\n- Image / digest")
     doc_context, ordering = _contexts(chart_dir)
 
-    text, rebuilt = rebuild_changes_sections_contradicting_rows(doc, doc_context, ordering)
+    text, rebuilt = rebuild_contradicting_sections(doc, doc_context, ordering)
 
     assert len(rebuilt) == 1
     assert "### openbao 2.5.5 → 2.6.3 (chart 0.28.4 → 0.29.6)\n" in text
     assert "PodiumD 4.9.3 upgrades **openbao** from app version 2.5.5\nto 2.6.3.\n" in text
     assert "introduces **openbao**" not in text
     assert note in text
-    assert not changes_sections_contradicting_rows(text, doc_context, ordering)
+    assert not sections_contradicting_rows(text, doc_context, ordering)
 
 
 def test_contradiction_in_a_hand_written_heading_is_reported_but_not_repaired(chart_dir: Path):
@@ -123,10 +125,10 @@ def test_contradiction_in_a_hand_written_heading_is_reported_but_not_repaired(ch
     doc = DOC.replace("### openbao 2.5.5 → 2.6.3 (chart 0.29.6, new)", "### openbao vault bump (chart 0.29.6, new)")
     doc_context, ordering = _contexts(chart_dir)
 
-    found_list = changes_sections_contradicting_rows(doc, doc_context, ordering)
+    found_list = sections_contradicting_rows(doc, doc_context, ordering)
     assert len(found_list) == 1
     assert not found_list[0].repairable
-    text, rebuilt = rebuild_changes_sections_contradicting_rows(doc, doc_context, ordering)
+    text, rebuilt = rebuild_contradicting_sections(doc, doc_context, ordering)
     assert rebuilt == []
     assert text == doc
 
@@ -148,7 +150,7 @@ def _expected_items(chart_dir: Path):
         BaselineState(BASELINE_DEPS, BASELINE_VALUES),
         "4.9.2",
     )
-    return expected_changes_items(["openbao"], {}, resolution)
+    return expected_changes_items(["openbao"], "", {}, resolution)
 
 
 def test_stale_changes_item_is_reported_and_fixed_from_its_row(chart_dir: Path):

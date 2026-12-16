@@ -142,6 +142,42 @@ app.kubernetes.io/instance: {{ .context.Release.Name }}
 {{- end }}
 
 {{/*
+The Keycloak database, as the Keycloak CR's spec.db: keycloak.db with
+keycloak.externalDatabase and keycloak.secretsName as fallbacks. Returns YAML.
+*/}}
+{{- define "podiumd.keycloak.db" -}}
+{{- $kc := .Values.keycloak -}}
+{{- $db := $kc.db | default dict -}}
+{{- $ext := $kc.externalDatabase | default dict -}}
+vendor: {{ coalesce $db.vendor $ext.vendor | quote }}
+host: {{ coalesce $db.host $ext.host | quote }}
+port: {{ coalesce $db.port $ext.port }}
+database: {{ coalesce $db.database $ext.database | quote }}
+usernameSecret:
+  name: {{ coalesce ($db.usernameSecret | default dict).name $kc.secretsName | quote }}
+  key: {{ default "database_username" ($db.usernameSecret | default dict).key | quote }}
+passwordSecret:
+  name: {{ coalesce ($db.passwordSecret | default dict).name $kc.secretsName | quote }}
+  key: {{ default "database_password" ($db.passwordSecret | default dict).key | quote }}
+{{- end -}}
+
+{{/*
+Shell function sa_ready: true when client keycloak-operator logs in to the
+master realm with $CLIENT_SECRET and may list the realms (the admin role).
+*/}}
+{{- define "podiumd.keycloak.saReadyFunction" -}}
+sa_ready() {
+  SA_TOKEN=$(curl -s -X POST "http://keycloak-service:8080/realms/master/protocol/openid-connect/token" \
+    --data-urlencode "grant_type=client_credentials" \
+    --data-urlencode "client_id=keycloak-operator" \
+    --data-urlencode "client_secret=$CLIENT_SECRET" \
+    | sed -n 's/.*"access_token"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+  [ -n "$SA_TOKEN" ] && [ "$(curl -s -o /dev/null -w "%{http_code}" \
+    -H "Authorization: Bearer $SA_TOKEN" "http://keycloak-service:8080/admin/realms")" = "200" ]
+}
+{{- end -}}
+
+{{/*
 Renders a container image from a string or a dict with optional registry,
 repository, tag, and sha. `sha` is a separate digest field (rather than
 embedded in `tag` as "tag@sha256:digest") for an image object that needs
@@ -161,6 +197,19 @@ Usage: {{ include "podiumd.image" .Values.path.to.image }}
 {{- if .registry -}}{{ .registry }}/{{ end -}}
 {{- .repository -}}:{{- .tag -}}
 {{- if .sha -}}@sha256:{{ .sha }}{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+The major.minor version of an image reference ("26.8" for
+quay.io/keycloak/keycloak:v26.8.1@sha256:...), from the tag after the last
+"/"; empty for a digest-only reference or a tag without a version.
+*/}}
+{{- define "podiumd.imageMinorVersion" -}}
+{{- $ref := regexReplaceAll "@.*$" (toString .) "" -}}
+{{- $last := regexReplaceAll "^.*/" $ref "" -}}
+{{- if contains ":" $last -}}
+{{- regexReplaceAll "^v" (regexFind "^v?[0-9]+\\.[0-9]+" (regexReplaceAll "^[^:]*:" $last "")) "" -}}
 {{- end -}}
 {{- end -}}
 
@@ -246,6 +295,41 @@ Usage: {{ include "podiumd.frankgateway.spread" (dict "name" $name "override" $f
     matchLabels:
       app.kubernetes.io/name: {{ .name }}
 {{- end -}}
+{{- end -}}
+
+{{/*
+Frank!Gateway — workload hardening (WH-01).
+
+podSecurity: pod-level fields. No FrankGateway pod talks to the Kubernetes API
+(the scripts only use curl), so the ServiceAccount token is never mounted.
+With securityContext.enabled the pod gets securityContext.pod plus an fsGroup
+of the given user's gid, so a volume (etcd's PVC) is writable for it.
+
+containerSecurity: container-level fields, securityContext.container plus the
+numeric user and group from securityContext.users.<user>. Numeric, because
+several images declare `root` or a user name, and runAsNonRoot needs a number
+it can check. Which paths each container then needs writable is handled with
+emptyDir mounts in the templates.
+
+Usage:
+  {{- include "podiumd.frankgateway.podSecurity" (dict "instance" $fg "user" "gateway") | nindent 6 }}
+  {{- include "podiumd.frankgateway.containerSecurity" (dict "instance" $fg "user" "gateway") | nindent 10 }}
+*/}}
+{{- define "podiumd.frankgateway.podSecurity" -}}
+automountServiceAccountToken: false
+{{- if .instance.securityContext.enabled }}
+{{- $u := index .instance.securityContext.users .user }}
+securityContext:
+  {{- toYaml (mergeOverwrite (deepCopy .instance.securityContext.pod) (dict "fsGroup" $u.gid)) | nindent 2 }}
+{{- end }}
+{{- end -}}
+
+{{- define "podiumd.frankgateway.containerSecurity" -}}
+{{- if .instance.securityContext.enabled }}
+{{- $u := index .instance.securityContext.users .user }}
+securityContext:
+  {{- toYaml (mergeOverwrite (deepCopy .instance.securityContext.container) (dict "runAsUser" $u.uid "runAsGroup" $u.gid)) | nindent 2 }}
+{{- end }}
 {{- end -}}
 
 {{/*
@@ -343,17 +427,22 @@ apisix:
       - port: {{ $fg.tls.port }}
   {{- end }}
 
+  # Control API: unauthenticated, and nothing in this chart uses it, so it
+  # only listens on the pod's loopback (NW-15).
   enable_control: true
   control:
-    ip: "0.0.0.0"
+    ip: "127.0.0.1"
     port: 9092
 
 deployment:
   admin:
-    # ClusterIP-only Service; the Admin API is additionally protected by
-    # the random admin key below. Tighten per-env if required.
+    # Source addresses APISIX accepts on the Admin API, in addition to the
+    # random admin key below (NW-05). Default: private ranges only (pod and
+    # loopback addresses); set admin.allowFrom to the cluster's pod CIDR to
+    # narrow it further. The NetworkPolicy limits port 9180 to the jobs that
+    # call it.
     allow_admin:
-      - 0.0.0.0/0
+      {{- toYaml $fg.admin.allowFrom | nindent 6 }}
 
     admin_key:
       - name: "admin"
@@ -390,7 +479,14 @@ plugin_attr:
 # NAMES appear in this config; the token VALUE reaches the container from a
 # Secret and never lands in etcd, git or a ConfigMap.
 nginx_config:
+  # The image links logs/error.log and logs/access.log to /dev/stderr and
+  # /dev/stdout, but the logs emptyDir (readOnlyRootFilesystem) hides those
+  # links: write to the streams directly, so kubectl logs, Loki and Alloy
+  # keep the gateway logs and nothing grows in the emptyDir.
+  error_log: /dev/stderr
   http:
+    access_log: /dev/stdout
+    client_max_body_size: {{ $fg.buffering.clientMaxBodySize | quote }}
     # Pod-wide memory for files/frankgateway/openbao-client.lua's last-good
     # copies. Lua state is otherwise per nginx worker (worker_processes auto:
     # one per CPU), so a last-good value known to one worker would be unknown
@@ -408,6 +504,25 @@ nginx_config:
     # split, so one Loki query can separate inway from outway from internal.
     access_log_format_escape: json
     access_log_format: '{"time":"$time_iso8601","instance_name":"{{ .name }}","client":"$remote_addr","method":"$request_method","host":"$host","uri":"$uri","query":"$args","status":$status,"bytes_sent":$body_bytes_sent,"request_time":$request_time,"upstream_addr":"$upstream_addr","upstream_status":"$upstream_status","upstream_response_time":"$upstream_response_time","request_id":"$request_id","referer":"$http_referer","user_agent":"$http_user_agent","consumer":"$http_x_consumer_username"}'
+  {{- end }}
+  # nginx's default temp paths sit under /usr/local/apisix, which is read-only
+  # with readOnlyRootFilesystem; /tmp is an emptyDir (WH-01).
+  http_configuration_snippet: |
+    client_body_temp_path /tmp/client_body_temp;
+    proxy_temp_path /tmp/proxy_temp;
+    fastcgi_temp_path /tmp/fastcgi_temp;
+    uwsgi_temp_path /tmp/uwsgi_temp;
+    scgi_temp_path /tmp/scgi_temp;
+    # Stream upstream responses instead of spooling up to 1 GiB per response
+    # into the size-limited /tmp emptyDir.
+    proxy_max_temp_file_size 0;
+  {{- if (dig "upstreamTls" "verify" true $fg) }}
+  # Check https upstream certificates (frankgateway.upstreamTls.verify). The
+  # image already sets proxy_ssl_trusted_certificate to the system CA bundle
+  # and sends the upstream host as SNI.
+  http_server_configuration_snippet: |
+    proxy_ssl_verify on;
+    proxy_ssl_verify_depth 5;
   {{- end }}
   main_configuration_snippet: |
     env OPENBAO_TOKEN;
@@ -630,8 +745,8 @@ put() { # put <kind/id> <file>
 # SSL object. An OpenBao read that fails while a last-good object is in place
 # is a warning here, not a failed deploy — the CronJob keeps retrying, and the
 # gateway keeps presenting the certificate it has. (TEMPORARY step: goes away
-# with the next Frank!Gateway release, when the SSL object references OpenBao
-# itself through $secret://.)
+# once the SSL object references OpenBao itself through $secret://, which
+# APISIX 3.21 in Frank!Gateway 1.3.1 supports, and that is tested on a cluster.)
 sh /scripts/client-cert-sync/sync.sh; ccrc=$?
 case "${ccrc}" in 0) ;; 2) warn=1 ;; *) rc=1 ;; esac
 {{- end }}
@@ -688,10 +803,11 @@ Frank!Gateway — sync.sh that pulls one instance's client certificates from
 OpenBao into APISIX SSL objects (type client), run by the seed hook at deploy
 time and by the <instance>-client-cert-sync CronJob afterwards.
 
-Why a job and not `$secret://`: on APISIX 3.16 a secret reference is resolved
-for consumer credentials and for the server certificate on the handshake path,
-but NOT for upstream.tls.client_cert/client_key nor via client_cert_id. APISIX
-3.18 changes that; until Frank!Gateway ships on it, OpenBao is the source of
+Why a job and not `$secret://`: on APISIX 3.16 (Frank!Gateway 1.1.0) a secret
+reference was resolved for consumer credentials and for the server certificate
+on the handshake path, but NOT for upstream.tls.client_cert/client_key nor via
+client_cert_id. APISIX 3.18 changed that, and Frank!Gateway 1.3.1 runs 3.21;
+until native references are tested on a cluster, OpenBao is the source of
 truth and etcd a copy that this script keeps current.
 
 Exit codes, because the two callers must react differently:
@@ -709,15 +825,15 @@ because APISIX's JSON encoder may escape the PEM differently from OpenBao's.
 Usage: {{ include "podiumd.frankgateway.clientCertSyncScript" (dict "root" $root "instance" $fg "name" $name) }}
 */}}
 {{- define "podiumd.frankgateway.clientCertSyncScript" -}}
-{{- /* TEMPORARY — superseded by the next Frank!Gateway release. This script
-     exists because Frank!Gateway 1.1.0 runs APISIX 3.16, which cannot resolve
-     a $secret:// reference for an upstream client certificate. The next
-     release can; the SSL object then references OpenBao directly and this
-     helper, its ConfigMap and CronJob are deleted. */ -}}
+{{- /* TEMPORARY — a bridge from Frank!Gateway 1.1.0 (APISIX 3.16), which
+     cannot resolve a $secret:// reference for an upstream client certificate.
+     Frank!Gateway 1.3.1 (APISIX 3.21) can; once that is tested on a cluster,
+     the SSL object references OpenBao directly and this helper, its ConfigMap
+     and CronJob are deleted. */ -}}
 {{- $fg := .instance -}}
 {{- $name := .name -}}
-# TEMPORARY: bridge for APISIX 3.16 — replaced by a native $secret:// reference
-# in the SSL object with the next Frank!Gateway release (see
+# TEMPORARY: bridge from APISIX 3.16 — replaced by a native $secret:// reference
+# in the SSL object once that is tested on APISIX 3.21 (see
 # docs/apps/frankgateway/frankgateway-routes.md).
 set -u
 ADMIN="http://{{ $name }}:9180/apisix/admin"
@@ -821,20 +937,102 @@ failed until a second upgrade made the lookup succeed.
 Usage: {{ include "podiumd.frankgateway.oidcClientSecret" (dict "root" $ "clientId" $clientId) }}
 */}}
 {{- define "podiumd.frankgateway.oidcClientSecret" -}}
-{{- $root := .root -}}
-{{- $id := .clientId -}}
-{{- if not (hasKey $root.Values "__frankgatewayCredsOidc") -}}{{- $_ := set $root.Values "__frankgatewayCredsOidc" dict -}}{{- end -}}
-{{- $cache := index $root.Values "__frankgatewayCredsOidc" -}}
-{{- if not (hasKey $cache $id) -}}
-{{-   $val := "" -}}
-{{-   $existing := lookup "v1" "Secret" $root.Release.Namespace "keycloak-podiumd-realm-secrets" -}}
-{{-   with $existing -}}
-{{-     $val = index .data (printf "%s-oidc-secret" $id) | default "" | b64dec -}}
-{{-   end -}}
-{{-   if eq $val "" -}}{{- $val = randAlphaNum 32 -}}{{- end -}}
-{{-   $_ := set $cache $id $val -}}
+{{- include "podiumd.keycloak.realmSecret" (dict "root" .root "key" (printf "%s-oidc-secret" .clientId) "value" "") -}}
 {{- end -}}
-{{- get $cache $id -}}
+
+{{/*
+Keycloak — the value of one key of the keycloak-podiumd-realm-secrets Secret,
+which keycloak-config-cli imports as a client secret.
+
+ONE definition for every key: the Secret itself, the import Job's name hash
+and the Frank!Gateway dashboards' oauth2-proxy all read it.
+- `value` is the configured secret. It is used as-is unless it is empty or a
+  placeholder (podiumd.validation.isPlaceholder, e.g. "changeme"), which must
+  never become a working client secret. An enabled component with such a
+  value fails the render in validations.yaml first.
+- Otherwise the value from the existing Secret is kept, so a generated secret
+  is stable across upgrades, unless that is empty or a placeholder too.
+- Otherwise a random 32-character secret is generated: a first install, a
+  key that is new to the Secret, or a Secret that was deleted.
+The result is cached per render in .Values.__keycloakRealmSecrets, so every
+template sees the same value: `lookup` cannot see a Secret that this same
+release is still rendering, and a second randAlphaNum would differ. The
+lookup tolerates a missing Secret, a Secret without data and a missing key.
+Under `helm template` there is no cluster: generated values are random on
+every render.
+
+Usage: {{ include "podiumd.keycloak.realmSecret" (dict "root" $ "key" "zac-auth-secret" "value" .Values.zac.auth.secret) }}
+*/}}
+{{- define "podiumd.keycloak.realmSecret" -}}
+{{- $root := .root -}}
+{{- if not (hasKey $root.Values "__keycloakRealmSecrets") -}}{{- $_ := set $root.Values "__keycloakRealmSecrets" dict -}}{{- end -}}
+{{- $cache := index $root.Values "__keycloakRealmSecrets" -}}
+{{- if not (hasKey $cache .key) -}}
+{{-   $val := toString (.value | default "") -}}
+{{-   if or (eq (trim $val) "") (include "podiumd.validation.isPlaceholder" $val) -}}
+{{-     $existing := lookup "v1" "Secret" $root.Release.Namespace "keycloak-podiumd-realm-secrets" | default dict -}}
+{{-     $data := get $existing "data" | default dict -}}
+{{-     $val = get $data .key | default "" | b64dec -}}
+{{-     if or (eq (trim $val) "") (include "podiumd.validation.isPlaceholder" $val) -}}{{- $val = randAlphaNum 32 -}}{{- end -}}
+{{-   end -}}
+{{-   $_ := set $cache .key $val -}}
+{{- end -}}
+{{- get $cache .key -}}
+{{- end -}}
+
+{{/*
+Keycloak — the stringData of the keycloak-podiumd-realm-secrets Secret, one
+`key: "value"` line per client secret. keycloak-podiumd-realm-secrets.yaml
+renders it; the import Job hashes it into its name, so the Job runs again
+whenever any client secret changes, generated ones included.
+
+- Per-component clients (openzaak, ...): configuration.secrets.keycloak_client_secret,
+  else configuration.oidcSecret, else generated (podiumd.keycloak.realmSecret).
+- kiss, zac, zac-admin, ita and pabc: their configured secret is used; an
+  empty or placeholder one is generated instead.
+- A generated secret stays here while its component is disabled and its
+  client is left out of the realm, so the client comes back with the same
+  secret.
+- monitoring, datamigratie and zaakbrug: as configured (validated in
+  validations.yaml for an enabled client).
+- One client per Frank!Gateway dashboard with SSO.
+*/}}
+{{- define "podiumd.keycloak.realmSecretsData" -}}
+{{- $root := . -}}
+{{- $secrets := dict -}}
+{{- range $comp := list "openzaak" "openarchiefbeheer" "opennotificaties" "objecten" "openklant" "openformulieren" "openinwoner" "referentielijsten" "openbeheer" "openvtb" "openbao" -}}
+{{-   $cfg := index (index $root.Values $comp) "configuration" | default dict -}}
+{{-   $configured := coalesce (index (index $cfg "secrets" | default dict) "keycloak_client_secret") (index $cfg "oidcSecret") | default "" -}}
+{{-   $key := printf "%s-oidc-secret" $comp -}}
+{{-   $_ := set $secrets $key (include "podiumd.keycloak.realmSecret" (dict "root" $root "key" $key "value" $configured)) -}}
+{{- end -}}
+{{- range $s := list
+      (list "kiss-oidc-secret" $root.Values.kiss.settings.oidc.clientSecret)
+      (list "zac-auth-secret" $root.Values.zac.auth.secret)
+      (list "zac-keycloak-admin-secret" $root.Values.zac.keycloak.adminClient.secret)
+      (list "ita-oidc-secret" $root.Values.ita.web.oidc.clientSecret)
+      (list "pabc-oidc-secret" $root.Values.pabc.settings.oidc.clientSecret)
+      (list "pabc-keycloak-admin-secret" $root.Values.pabc.settings.keycloakAdmin.clientSecret) -}}
+{{-   $_ := set $secrets (index $s 0) (include "podiumd.keycloak.realmSecret" (dict "root" $root "key" (index $s 0) "value" (index $s 1))) -}}
+{{- end -}}
+{{- $clients := $root.Values.keycloak.config.clients -}}
+{{- $_ := set $secrets "monitoring-client-secret" (toString ($clients.monitoring.secret | default "")) -}}
+{{- $_ := set $secrets "datamigratie-client-secret" (toString ($clients.datamigratie.secret | default "")) -}}
+{{- if $root.Values.zaakbrug.enabled -}}
+{{-   $_ := set $secrets "zaakbrug-client-secret" (toString ($clients.zaakbrug.secret | default "")) -}}
+{{- end -}}
+{{- if $root.Values.frankgateway.enabled -}}
+{{-   range $key, $override := $root.Values.frankgateway.instances -}}
+{{-     $fg := include "podiumd.frankgateway.instanceValues" (dict "root" $root "key" $key "override" $override) | fromYaml -}}
+{{-     if and $fg.enabled $fg.dashboard.enabled $fg.dashboard.auth.enabled -}}
+{{-       $clientId := include "podiumd.frankgateway.oidcClientId" (dict "key" $key) -}}
+{{-       $_ := set $secrets (printf "%s-oidc-secret" $clientId) (include "podiumd.frankgateway.oidcClientSecret" (dict "root" $root "clientId" $clientId)) -}}
+{{-     end -}}
+{{-   end -}}
+{{- end -}}
+{{- range $k := keys $secrets | sortAlpha }}
+{{ $k }}: {{ get $secrets $k | quote }}
+{{- end -}}
 {{- end -}}
 
 {{/*
@@ -1043,3 +1241,197 @@ verified by the byte-identical default-render check.
 {{- $c := printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 -}}
 {{- regexReplaceAll "[^a-zA-Z0-9]+$" $c "" -}}
 {{- end }}
+
+{{/*
+kcadm.sh login for the Keycloak repair jobs: defines kc(), logs in to the master
+realm as the keycloak-operator client and waits until $REALM exists (the realm
+import job may still be running). Expects KEYCLOAK_URL, REALM and CLIENT_SECRET.
+*/}}
+{{- define "podiumd.kcadmLogin" -}}
+# kcadm.sh passes KC_OPTS to java. Each call is a short-lived JVM: skipping the
+# optimising compiler and reusing a class data archive halve its start.
+export KC_OPTS="-XX:TieredStopAtLevel=1 -XX:+UseSerialGC -XX:+AutoCreateSharedArchive -XX:SharedArchiveFile=/tmp/kcadm.jsa"
+kc() { /opt/keycloak/bin/kcadm.sh "$@" --config /tmp/kcadm.config; }
+
+echo "Logging in to $KEYCLOAK_URL as keycloak-operator..."
+for i in $(seq 1 60); do
+  if kc config credentials --server "$KEYCLOAK_URL" --realm master \
+       --client keycloak-operator --secret "$CLIENT_SECRET" >/dev/null 2>&1 \
+     && kc get "realms/$REALM" --fields realm >/dev/null 2>&1; then
+    break
+  fi
+  if [ "$i" = 60 ]; then echo "Timed out waiting for Keycloak realm $REALM"; exit 1; fi
+  echo "Waiting for Keycloak realm $REALM ($i/60)..."
+  sleep 10
+done
+{{- end }}
+
+{{/*
+Container command that reruns the given command every 5 s until it succeeds,
+for at most 10 minutes. A Job whose dependency is not ready yet (Keycloak, the
+realm, an API client) otherwise fails its pod and waits in the Job back-off
+(10 s, 20 s, 40 s, ... up to 6 minutes) for its next try. The command runs as a
+process of its own, so a script's `set -e` still works. The container's args
+are appended to it. No `&` in the script: toJson escapes it.
+Usage: command: {{ include "podiumd.retryCommand" (list "/bin/bash" "-c") }}
+*/}}
+{{- define "podiumd.retryCommand" -}}
+{{- $retry := `end=$(($(date +%s) + 600)); until "$@"; do [ "$(date +%s)" -lt "$end" ] || exit 1; echo "Failed; retrying in 5 s"; sleep 5; done` -}}
+{{- toJson (concat (list "/bin/sh" "-c" $retry "retry") .) -}}
+{{- end -}}
+
+{{/*
+keycloak-config-cli's command: the ENTRYPOINT of its image, which the realm
+import Jobs wrap in podiumd.retryCommand.
+*/}}
+{{- define "podiumd.keycloakConfigCli.command" -}}
+{{- include "podiumd.retryCommand" (list "/bin/sh" "-c" "exec java $JAVA_OPTS -jar /app/keycloak-config-cli.jar") -}}
+{{- end -}}
+
+{{/*
+Whether a subchart dependency is enabled, decided the way Helm decides its
+`condition: <component>.enabled`: only a boolean false turns it off. An unset,
+null or non-boolean value leaves the subchart enabled (Helm warns and ignores
+a non-boolean condition). Templates that belong to a subchart use this, so they
+render exactly when the subchart does.
+Usage: {{- if include "podiumd.dependencyEnabled" .Values.openzaak }}
+*/}}
+{{- define "podiumd.dependencyEnabled" -}}
+{{- if not (and (kindIs "bool" .enabled) (not .enabled)) -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+Keycloak's public hostname and admin hostname, as the Keycloak CR sets them
+(a URL or a bare host).
+*/}}
+{{- define "podiumd.keycloak.hostname" -}}
+{{- $kc := .Values.keycloak -}}
+{{- if $kc.hostname.useRealmFrontendUrl -}}
+{{- coalesce $kc.hostname.hostname $kc.config.realmFrontendUrl $kc.config.adminFrontendUrl -}}
+{{- else -}}
+{{- coalesce $kc.hostname.hostname $kc.config.adminFrontendUrl -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "podiumd.keycloak.adminHostname" -}}
+{{- coalesce .Values.keycloak.hostname.admin .Values.keycloak.config.adminFrontendUrl -}}
+{{- end -}}
+
+{{/*
+The lower-case host name of a URL or a bare host ("Keycloak.example.nl:443/x"
+gives "keycloak.example.nl"); empty for an empty value.
+*/}}
+{{- define "podiumd.hostOf" -}}
+{{- $u := trim (toString (. | default "")) -}}
+{{- /* Regular expressions instead of urlParse, which fails the render on a malformed URL
+     before the caller can name the app and key. */ -}}
+{{- $u = regexReplaceAll "^[A-Za-z][A-Za-z0-9+.-]*://" $u "" -}}
+{{- $u = regexReplaceAll "^[^/?#]*@" $u "" -}}
+{{- lower (regexFind "^[^/:?#]*" $u) -}}
+{{- end -}}
+
+{{/*
+The setup-configuration data of a Maykin-style subchart, parsed the way the
+subchart renders it: through tpl, in the subchart's own scope (its .Values
+with the umbrella's global, .Chart, .Files). Empty when the app,
+global.configuration, the app's configuration or its setup-configuration Job is
+off, or the data is empty. Returns YAML; a map with an "Error" key when the
+data is not YAML.
+Usage: {{- $data := include "podiumd.configurationData" (dict "root" $ "component" "openzaak") | fromYaml -}}
+*/}}
+{{- define "podiumd.configurationData" -}}
+{{- /* A disabled subchart is not in .Subcharts. */ -}}
+{{- $sc := index (.root.Subcharts | default dict) .component -}}
+{{- if $sc -}}
+{{- $cfg := $sc.Values.configuration | default dict -}}
+{{- $job := $cfg.job | default dict -}}
+{{- if and (($sc.Values.global | default dict).configuration | default dict).enabled $cfg.enabled $cfg.data (include "podiumd.dependencyEnabled" $job) -}}
+{{- $raw := $cfg.data -}}
+{{- if not (kindIs "string" $raw) -}}{{- $raw = toYaml $raw -}}{{- end -}}
+{{- if contains "{{" $raw -}}{{- $raw = tpl $raw $sc -}}{{- end -}}
+{{- $raw | fromYaml | toYaml -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+The zgw_consumers services that setup-configuration creates for one component,
+as a list of {identifier, api_root}; empty when setup-configuration does not
+run or zgw_consumers_config_enable is not "true".
+Usage: {{- $svcs := include "podiumd.zgwServices" (dict "root" $ "component" "openformulieren") | fromYamlArray -}}
+*/}}
+{{- define "podiumd.zgwServices" -}}
+{{- $data := include "podiumd.configurationData" . | fromYaml -}}
+{{- $out := list -}}
+{{- if and $data (eq (toString (index $data "zgw_consumers_config_enable")) "true") -}}
+{{- range $svc := (index $data "zgw_consumers" | default dict).services | default list -}}
+{{- if and (kindIs "map" $svc) $svc.identifier (kindIs "string" $svc.api_root) -}}
+{{- $out = append $out (dict "identifier" (toString $svc.identifier) "api_root" $svc.api_root) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- toYaml $out -}}
+{{- end -}}
+
+{{/* The Maykin-style components whose setup-configuration creates zgw_consumers services. */}}
+{{- define "podiumd.setupConfigurationComponents" -}}
+{{- toYaml (list "openzaak" "opennotificaties" "objecten" "openarchiefbeheer" "openklant" "openformulieren" "openinwoner" "referentielijsten" "openbeheer" "openvtb") -}}
+{{- end -}}
+
+{{/*
+The fullname a subchart gives its resources with the standard Helm
+<chart>.fullname helper: fullnameOverride, else <release>-<nameOverride or
+chart name>, or just <release> when that already contains the name. For
+resources the parent chart must name exactly as the subchart does (eck-stack
+0.20.0's KISS Elastic resources, KISS's crawler hook Job).
+Usage: {{ include "podiumd.subchartFullname" (dict "v" .Values.kiss "chart" "kiss" "release" .Release.Name) }}
+"chart" is the dependency alias when it has one: Helm renames an aliased subchart.
+*/}}
+{{- define "podiumd.subchartFullname" -}}
+{{- if .v.fullnameOverride -}}
+{{- .v.fullnameOverride | trunc 63 | trimSuffix "-" -}}
+{{- else -}}
+{{- $name := default .chart .v.nameOverride -}}
+{{- if contains $name .release -}}
+{{- .release | trunc 63 | trimSuffix "-" -}}
+{{- else -}}
+{{- printf "%s-%s" .release $name | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+ClamAV — whether this chart deploys ClamAV (clamav.enabled; a missing key
+counts as on, like the subchart condition in Chart.yaml). Used by
+networkpolicies.yaml and by the configure-clamav Jobs.
+*/}}
+{{- define "podiumd.clamav.enabled" -}}
+{{- include "podiumd.dependencyEnabled" (.Values.clamav | default dict) -}}
+{{- end -}}
+
+{{/*
+ClamAV — whether a component's configure-clamav Job renders: the Job is
+enabled, and its clamavHost is reachable: this chart's ClamAV is deployed, or
+clamavHost points at a clamd outside this chart (anything other than the
+default "clamav"). So the default-on Job is left out where no ClamAV runs,
+without dropping a Job that an environment enabled for an external clamd.
+
+Usage: {{ include "podiumd.clamavConfigJob.enabled" (dict "root" $ "job" .Values.openformulieren.clamavConfigJob) }}
+*/}}
+{{- define "podiumd.clamavConfigJob.enabled" -}}
+{{- $job := .job | default dict -}}
+{{- if and $job.enabled (or (include "podiumd.clamav.enabled" .root) (ne (toString ($job.clamavHost | default "clamav")) "clamav")) -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+Keycloak — whether the realm import gets the client of a component that is
+not part of this chart (keycloak.config.clients.monitoring, .datamigratie):
+its enabled flag is not false and its oidcUrl is set. This chart cannot see
+whether that component is installed; an environment that runs it sets the
+oidcUrl the client's redirect URIs come from.
+
+Usage: {{ include "podiumd.keycloak.externalClientEnabled" .Values.keycloak.config.clients.monitoring }}
+*/}}
+{{- define "podiumd.keycloak.externalClientEnabled" -}}
+{{- if and (ne (toString .enabled) "false") (trim (toString (.oidcUrl | default ""))) -}}true{{- end -}}
+{{- end -}}

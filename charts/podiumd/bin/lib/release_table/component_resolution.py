@@ -7,7 +7,7 @@ from collections.abc import Collection
 from collections.abc import Sequence
 from pathlib import Path
 
-from lib.chart.chart_yaml import load_chart_dependencies
+from lib.chart.chart_yaml import chart_dir_dependencies
 from lib.chart.registered_paths import native_components
 from lib.chart.values_tree_primitives import mapping_at
 from lib.chart.values_tree_primitives import text_at
@@ -34,7 +34,8 @@ def _candidate_parts(name: str) -> list[str]:
     parts = [name]
     match = BRACKETED_RE.search(name)
     if match:
-        parts += [name[: match.start()] + name[match.end() :], match.group(1)]
+        rest = name[: match.start()] + name[match.end() :]
+        parts += [rest, match.group(1)]
     return [part for part in parts if normalize_name(part)]
 
 
@@ -45,10 +46,7 @@ DependencyNames = tuple[str, str]
 
 def chart_dependencies(chart_dir: Path) -> list[DependencyNames]:
     """[(dependency_name, alias_or_empty), ...] in Chart.yaml order; [] without a Chart.yaml."""
-    chart_yaml_path = chart_dir / "Chart.yaml"
-    if not chart_yaml_path.is_file():
-        return []
-    return [(dep["name"], dep.get("alias", "")) for dep in load_chart_dependencies(chart_yaml_path)]
+    return [(dep["name"], dep.get("alias", "")) for dep in chart_dir_dependencies(chart_dir)]
 
 
 def orphan_values_yaml_keys(chart_dir: Path, dependencies: Sequence[DependencyNames]) -> list[DependencyNames]:
@@ -169,9 +167,9 @@ def component_and_alias(
 
 
 def _exact_options(text: str, options: Collection[str]) -> set[str]:
-    """{o for o in options if normalize_name(o) is one of name_candidates(text)}."""
+    """The `options` whose normalize_name is one of name_candidates(text)."""
     candidates = name_candidates(text)
-    return {o for o in options if normalize_name(o) in candidates}
+    return {option for option in options if normalize_name(option) in candidates}
 
 
 def exact_match(text: str, options: Collection[str]) -> str | None:

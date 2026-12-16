@@ -1,32 +1,32 @@
-"""fix-doc-consistency: repair "Component versions" table cells and Changes/values-deltas heading app versions."""
+"""fix-doc-consistency: repair "Component versions" table cells and Changes/values-deltas heading versions."""
 
 import re
 
 from dataclasses import dataclass
+from typing import NamedTuple
 
-from lib.chart.historical_baselines import historical_app_version_for_path
-from lib.chart.pull_and_subchart_resolution import global_image_paths
-from lib.chart.registered_paths import image_paths_for
-from lib.chart.repo_and_path_resolution import canonical_sidecar_row_names
-from lib.component_docs.changes_section import OrderingContext
+from lib.chart.values_tree_primitives import ValuesPath
 from lib.component_docs.changes_section import remove_changes_section
 from lib.component_docs.changes_section import remove_component_row
-from lib.upgradedoc.app_version_and_image_paths import ImagePath
-from lib.upgradedoc.app_version_and_image_paths import find_image_tag_paths
 from lib.upgradedoc.images_manifest_ordering import header_name_segment
 from lib.upgradedoc.resolve_component_row import ResolutionContext
 from lib.upgradedoc.resolve_component_row import ResolvedRow
-from lib.upgradedoc.resolve_component_row import changes_heading_has_app_version
+from lib.upgradedoc.resolve_component_row import UnmatchedRow
+from lib.upgradedoc.resolve_component_row import heading_has_app_version
+from lib.upgradedoc.resolve_component_row import is_resolved_row_unchanged
 from lib.upgradedoc.resolve_component_row import resolve_component_row
-from lib.upgradedoc.resolve_component_row import resolved_row_unchanged
+from lib.upgradedoc.resolve_component_row import strip_chart_clause
 from lib.upgradedoc.sorting_and_ordering import HeadingBlock
-from lib.upgradedoc.sorting_and_ordering import parse_upgrade_doc_changes_blocks
+from lib.upgradedoc.sorting_and_ordering import OrderingContext
+from lib.upgradedoc.sorting_and_ordering import parse_changes_blocks
 from lib.upgradedoc.sorting_and_ordering import parse_values_delta_sections
 from lib.upgradedoc.string_and_parsing_basics import TableRow
-from lib.upgradedoc.string_and_parsing_basics import changes_heading_identities
 from lib.upgradedoc.string_and_parsing_basics import parse_upgrade_doc_rows
-from lib.upgradedoc.version_cells_and_key_changes import canonical_version_cell
-from lib.upgradedoc.version_cells_and_key_changes import component_version_cell
+from lib.upgradedoc.string_and_parsing_basics import set_row_cells
+from lib.upgradedoc.string_and_parsing_basics import single_heading_identity
+from lib.upgradedoc.version_cells import canonical_version_cell
+from lib.upgradedoc.version_cells import chart_version_suffix
+from lib.upgradedoc.version_cells import component_version_cell
 
 
 @dataclass
@@ -34,109 +34,80 @@ class HeadingFixInputs:
     """The caller-varying inputs of _fix_heading_app_versions ("###" vs "##" docs)."""
 
     resolved_by_values_key: dict[str, tuple[str, ResolvedRow]]
-    canonical_names: dict[str, ImagePath]
+    canonical_names: dict[str, ValuesPath]
     blocks: list[HeadingBlock]
     heading_marker: str
 
 
-def _dep_old_app_for_new_dependency(resolution: ResolutionContext, resolved: ResolvedRow) -> str | None:
-    """The old app version of a dependency with no baseline value, from past images-<version>.yaml manifests.
-
-    None if not found there either (genuinely new). Shared by the table-row and
-    heading fixes so both agree on a new dependency's old app version."""
-    if resolved["dep"] is None or resolved["target_app"] is None:
-        return None
-    old_app = None
-    for path in image_paths_for(resolved["dep"]["name"], resolution.chart_dir):
-        old_app = historical_app_version_for_path(
-            resolution.chart_dir,
-            resolution.target.deps,
-            resolution.target.values,
-            (resolved["values_key"], *tuple(path.split("."))),
-            resolution.upgrade_docs_baseline,
-        )
-        if old_app is not None:
-            break
-    return old_app
+# Native components and sidecars have no chart: "-" is what the checker expects.
+NO_CHART = "-"
 
 
-def _new_dependency_row_update(
-    lines: list[str], row: TableRow, resolved: ResolvedRow, resolution: ResolutionContext
-) -> tuple[str, str, str] | None:
+# A rewritten "Component versions" row as (row_name, app_cell, chart_cell).
+type RowUpdate = tuple[str, str, str]
+
+
+def _new_dependency_row_update(lines: list[str], row: TableRow, resolved: ResolvedRow) -> RowUpdate | None:
     """Rewrite a baseline_resolved=False row to "<target> (new)" cells.
 
-    Returns (row_name, app_cell, chart_cell) if the row changed, else None."""
-    actual_target_chart, actual_target_app = resolved["target_chart"], resolved["target_app"]
-
-    # The chart cell is "(new)" regardless; the app may predate the dependency.
-    old_app_for_cell = _dep_old_app_for_new_dependency(resolution, resolved)
-
-    row_changed = False
-    line = lines[row["line_index"]]
-    cells = [c.strip() for c in line.strip().strip("|").split("|")]
-
-    if actual_target_app is not None:
-        new_app_cell = component_version_cell(old_app_for_cell, actual_target_app)
-        if cells[1] != new_app_cell:
-            cells[1] = new_app_cell
-            row_changed = True
-    if actual_target_chart is not None:
-        new_chart_cell = component_version_cell(None, actual_target_chart)
-        if cells[2] != new_chart_cell:
-            cells[2] = new_chart_cell
-            row_changed = True
-    elif cells[2] != "-":
-        # Native components and sidecars have no chart: "-" is what the checker expects.
-        cells[2] = "-"
-        row_changed = True
-
-    if not row_changed:
-        return None
-    suffix = "\n" if line.endswith("\n") else ""
-    lines[row["line_index"]] = "| " + " | ".join(cells) + " |" + suffix
-    return (row["name"], cells[1], cells[2])
+    The chart cell is "(new)" regardless; the app may predate the dependency
+    (resolved["baseline_app"] from a past manifest). Returns (row_name,
+    app_cell, chart_cell) if the row changed, else None."""
+    target_chart, target_app = resolved["target_chart"], resolved["target_app"]
+    cells = set_row_cells(
+        lines,
+        row,
+        None if target_app is None else component_version_cell(resolved["baseline_app"], target_app),
+        NO_CHART if target_chart is None else component_version_cell(None, target_chart),
+    )
+    return (row["name"], cells[1], cells[2]) if cells else None
 
 
-def _existing_row_update(lines: list[str], row: TableRow, resolved: ResolvedRow) -> tuple[str, str, str] | None:
+def _existing_row_update(lines: list[str], row: TableRow, resolved: ResolvedRow) -> RowUpdate | None:
     """Rewrite a baseline_resolved=True row to source-to-target cells.
 
-    Returns (row_name, app_cell, chart_cell) if the row changed, else None."""
-    actual_target_chart, actual_target_app = resolved["target_chart"], resolved["target_app"]
-    actual_baseline_chart, actual_baseline_app = resolved["baseline_chart"], resolved["baseline_app"]
-
-    row_changed = False
-    line = lines[row["line_index"]]
-    cells = [c.strip() for c in line.strip().strip("|").split("|")]
-
-    if actual_target_app is not None:
-        # component_version_cell: the baseline app can be None even when the
-        # dependency existed (image pinned only this hop), rendering "(new)".
-        # Compare full cell text so a stale "(new)"/"(unchanged)" gets fixed.
-        new_app_cell = component_version_cell(actual_baseline_app, actual_target_app)
-        if cells[1] != new_app_cell:
-            cells[1] = new_app_cell
-            row_changed = True
-
-    if actual_target_chart is not None and actual_baseline_chart is not None:
-        new_chart_cell = canonical_version_cell(actual_baseline_chart, actual_target_chart)
-        if cells[2] != new_chart_cell:
-            cells[2] = new_chart_cell
-            row_changed = True
-    elif actual_target_chart is None and cells[2] != "-":
-        # See the identical branch in _new_dependency_row_update.
-        cells[2] = "-"
-        row_changed = True
-
-    if not row_changed:
-        return None
-    suffix = "\n" if line.endswith("\n") else ""
-    lines[row["line_index"]] = "| " + " | ".join(cells) + " |" + suffix
-    return (row["name"], cells[1], cells[2])
+    The baseline app can be None even when the dependency existed (image
+    pinned only this hop), rendering "(new)"; full cell text is compared so a
+    stale "(new)"/"(unchanged)" gets fixed. Returns (row_name, app_cell,
+    chart_cell) if the row changed, else None."""
+    target_chart, target_app = resolved["target_chart"], resolved["target_app"]
+    baseline_chart = resolved["baseline_chart"]
+    if target_chart is None:
+        # A native component that was a chart at the baseline shows that chart going away.
+        chart_cell = component_version_cell(baseline_chart, NO_CHART)
+    elif baseline_chart is None:
+        chart_cell = None
+    else:
+        chart_cell = canonical_version_cell(baseline_chart, target_chart)
+    cells = set_row_cells(
+        lines,
+        row,
+        None if target_app is None else component_version_cell(resolved["baseline_app"], target_app),
+        chart_cell,
+    )
+    return (row["name"], cells[1], cells[2]) if cells else None
 
 
-def fix_component_version_table(
-    text: str, resolution: ResolutionContext
-) -> tuple[str, list[tuple[str, str, str]], list[str], list[str]]:
+class ComponentTableFix(NamedTuple):
+    """fix_component_version_table's result."""
+
+    text: str
+    changed_rows: list[RowUpdate]
+    unmatched_names: list[str]
+    unresolved_names: list[str]
+
+
+def _is_baseline_unresolved(resolved: ResolvedRow) -> bool:
+    """Whether the row's baseline, or for a sidecar its current tag, can't be resolved."""
+    if resolved["baseline_resolved"] is None:
+        return True
+    # For a sidecar, baseline_resolved False can also mean its current tag
+    # didn't resolve (broken, not new); a missing target_app tells them apart.
+    sidecar_unresolved = resolved["dep"] is None and resolved["target_app"] is None
+    return resolved["baseline_resolved"] is False and sidecar_unresolved
+
+
+def fix_component_version_table(text: str, resolution: ResolutionContext) -> ComponentTableFix:
     """Rewrite each "Component versions" row's App/Helm-chart cells to the actual baseline and target versions.
 
     A row is rewritten only when source and target are verifiable, except a
@@ -144,56 +115,37 @@ def fix_component_version_table(
     whose current version can't be resolved is left as-is and reported.
 
     A canonical sidecar/shared-image row name (see canonical_sidecar_row_names)
-    is corrected against its own resolved tag, not match_dependency, whose fuzzy
+    is corrected against its own resolved tag, not match_component, whose fuzzy
     match could hit an unrelated dependency sharing the leading word (e.g.
-    "redis-operator - redis"). Its chart cell is "-". Returns (new_text,
-    changed_rows, unmatched_names, unresolved_names)."""
+    "redis-operator - redis"). Its chart cell is "-"."""
     lines = text.splitlines(keepends=True)
-    rows = parse_upgrade_doc_rows(text)
-    changed_rows: list[tuple[str, str, str]] = []
-    unmatched_names: list[str] = []
-    unresolved_names: list[str] = []
+    result = ComponentTableFix("", [], [], [])
+    canonical_names = resolution.target_index.canonical_names
 
-    current_paths = dict(find_image_tag_paths(resolution.target.values))
-    current_paths.update(global_image_paths(resolution.target.values))
-    canonical_names = canonical_sidecar_row_names(
-        resolution.chart_dir, resolution.target.deps, resolution.target.values, current_paths.keys()
-    )
-
-    for row in rows:
+    for row in parse_upgrade_doc_rows(text):
         # Same resolver as the checker, so fixer and checker can't drift apart.
-        resolved = resolve_component_row(row["name"], canonical_names, resolution)
-        if resolved["kind"] == "unmatched":
-            # A "<key> - <image-basename>" row without a resolvable repository is
-            # unresolved, never matched against a dependency sharing its first word.
-            if " - " in row["name"]:
-                unresolved_names.append(row["name"])
-            else:
-                unmatched_names.append(row["name"])
-            continue
+        _fix_row(lines, row, resolve_component_row(row["name"], canonical_names, resolution), result)
+    return result._replace(text="".join(lines))
 
-        if resolved["baseline_resolved"] is None:
-            unresolved_names.append(row["name"])
-            continue
 
-        if resolved["baseline_resolved"] is False:
-            # For a sidecar, False can also mean its current tag didn't
-            # resolve (broken, not new); a missing target_app tells them apart.
-            if resolved["dep"] is None and resolved["target_app"] is None:
-                unresolved_names.append(row["name"])
-                continue
-            changed = _new_dependency_row_update(lines, row, resolved, resolution)
-        else:
-            changed = _existing_row_update(lines, row, resolved)
-
-        if changed:
-            changed_rows.append(changed)
-
-    return "".join(lines), changed_rows, unmatched_names, unresolved_names
+def _fix_row(lines: list[str], row: TableRow, resolved: UnmatchedRow | ResolvedRow, result: ComponentTableFix) -> None:
+    """Rewrite one row's cells in `lines`, or record on `result` why it can't be."""
+    if resolved["kind"] == "unmatched":
+        # A "<key> - <image-basename>" row without a resolvable repository is
+        # unresolved, never matched against a dependency sharing its first word.
+        (result.unresolved_names if " - " in row["name"] else result.unmatched_names).append(row["name"])
+        return
+    if _is_baseline_unresolved(resolved):
+        result.unresolved_names.append(row["name"])
+        return
+    row_update = _new_dependency_row_update if resolved["baseline_resolved"] is False else _existing_row_update
+    changed = row_update(lines, row, resolved)
+    if changed:
+        result.changed_rows.append(changed)
 
 
 def _resolved_rows_by_values_key(
-    upgrade_doc_text: str, resolution: ResolutionContext, canonical_names: dict[str, ImagePath]
+    upgrade_doc_text: str, resolution: ResolutionContext, canonical_names: dict[str, ValuesPath]
 ) -> dict[str, tuple[str, ResolvedRow]]:
     """{values_key: (row_name, resolved)} for every resolvable row of the upgrade doc's table.
 
@@ -215,16 +167,26 @@ def _chart_clause(heading: str):
     return match.group(0) if match else ""
 
 
+def _expected_chart_clause(heading: str, resolved: ResolvedRow):
+    """The heading's chart clause with the row's chart versions, when both are known; else as it is.
+
+    Only an existing clause is rewritten: a heading without one stays without."""
+    current = _chart_clause(heading)
+    if not current or resolved["baseline_chart"] is None or resolved["target_chart"] is None:
+        return current
+    return chart_version_suffix(resolved["baseline_chart"], resolved["target_chart"])
+
+
 def _heading_resolved_row(
-    heading: str, resolution: ResolutionContext, inputs: HeadingFixInputs, canonical_path_to_name: dict[ImagePath, str]
-) -> tuple[str, ResolvedRow, str | None, str | None] | None:
-    """(row_name, resolved, old_app, expected_bare_name) for heading, or None if it doesn't apply.
+    heading: str, resolution: ResolutionContext, inputs: HeadingFixInputs, canonical_path_to_name: dict[ValuesPath, str]
+) -> tuple[str, ResolvedRow, str | None] | None:
+    """(row_name, resolved, expected_bare_name) for heading, or None if it doesn't apply.
 
     None for an ambiguous or orphaned identity, or one without row data."""
-    idents = changes_heading_identities(heading, resolution.target.deps, inputs.canonical_names)
-    if len(idents) != 1:
+    identity = single_heading_identity(heading, resolution.target.deps, inputs.canonical_names)
+    if identity is None:
         return None
-    kind, values_key = next(iter(idents))
+    kind, values_key = identity
     if kind == "sidecar" and isinstance(values_key, tuple):
         lookup_key = ".".join(values_key)
         expected_bare_name = canonical_path_to_name.get(values_key)
@@ -237,48 +199,51 @@ def _heading_resolved_row(
         return None
     row_name, resolved = inputs.resolved_by_values_key[lookup_key]
 
-    if resolved["baseline_resolved"] is False:
-        old_app = _dep_old_app_for_new_dependency(resolution, resolved)
-    elif resolved["baseline_resolved"] is True:
-        old_app = resolved["baseline_app"]
-    else:
+    if resolved["baseline_resolved"] is None:
         return None
-    return row_name, resolved, old_app, expected_bare_name
+    return row_name, resolved, expected_bare_name
 
 
 def _heading_replacement(
     block: HeadingBlock,
     resolution: ResolutionContext,
     inputs: HeadingFixInputs,
-    canonical_path_to_name: dict[ImagePath, str],
+    canonical_path_to_name: dict[ValuesPath, str],
 ) -> tuple[str, str] | None:
     """(new_heading_line, original_heading) when block's heading needs correcting, else None."""
     heading = block["heading"]
     # Headings without a version marker (e.g. "## zaakbrug") are free-form.
-    if not changes_heading_has_app_version(heading):
+    if not heading_has_app_version(heading):
         return None
     found = _heading_resolved_row(heading, resolution, inputs, canonical_path_to_name)
     if found is None:
         return None
-    row_name, resolved, old_app, expected_bare_name = found
+    row_name, resolved, expected_bare_name = found
 
-    expected_app_heading = component_version_cell(old_app, resolved["target_app"])
+    expected_app_heading = component_version_cell(resolved["baseline_app"], resolved["target_app"])
     if expected_app_heading is None:
         return None  # no app version on either side to write into the heading
-    without_chart_clause = re.sub(r"\(chart[^)]*\)", "", heading)
-    current_name = header_name_segment(heading)
+    without_chart_clause = strip_chart_clause(heading)
+    # The name ends at the app version, so it is read without the chart clause:
+    # "x 2.4.7 (unchanged) (chart 2.4.0 → 2.6.0)" has a version pair only there.
+    current_name = header_name_segment(without_chart_clause)
     # Replace the name only if it is still the auto-written bare name; a
     # hand-customized heading name is an editorial choice and must be kept.
     corrected_name = row_name if current_name == expected_bare_name else current_name
-    if expected_app_heading in without_chart_clause and corrected_name == current_name:
+    chart_clause = _expected_chart_clause(heading, resolved)
+    if (
+        expected_app_heading in without_chart_clause
+        and corrected_name == current_name
+        and chart_clause == _chart_clause(heading)
+    ):
         return None
-    return f"{inputs.heading_marker} {corrected_name} {expected_app_heading}{_chart_clause(heading)}", heading
+    return f"{inputs.heading_marker} {corrected_name} {expected_app_heading}{chart_clause}", heading
 
 
 def _fix_heading_app_versions(
     text: str, resolution: ResolutionContext, inputs: HeadingFixInputs
 ) -> tuple[str, list[str]]:
-    """Rewrite stale heading names/app versions in inputs.blocks; shared by the "###" and "##" fixes.
+    """Rewrite stale heading names, app and chart versions in inputs.blocks; shared by the "###" and "##" fixes.
 
     Both callers pass the same _resolved_rows_by_values_key map so the two docs
     can't disagree. A sidecar identity (a values path tuple) is looked up by its
@@ -299,10 +264,11 @@ def _fix_heading_app_versions(
     return "".join(lines), updated_headings
 
 
-def fix_changes_heading_app_versions(text: str, resolution: ResolutionContext):
-    """Rewrite "### ..." Changes headings' name and app version to match the table row.
+def fix_heading_app_versions(text: str, resolution: ResolutionContext):
+    """Rewrite "### ..." Changes headings' name, app and chart versions to match the table row.
 
-    The "(chart ...)" clause and body are untouched. Old/new are re-resolved via
+    An existing "(chart ...)" clause gets the row's chart versions when both are
+    known; the body is untouched. Old/new are re-resolved via
     resolve_component_row rather than parsed from the rendered row cell, because
     "<v> (new)" and "<v> (unchanged)" cells extract to the same pair.
 
@@ -310,30 +276,20 @@ def fix_changes_heading_app_versions(text: str, resolution: ResolutionContext):
     version is touched; ambiguous, orphaned, unverifiable or already-correct
     headings are left as-is. Returns (new_text, updated_headings), the latter
     the original heading texts."""
-    current_paths = dict(find_image_tag_paths(resolution.target.values))
-    current_paths.update(global_image_paths(resolution.target.values))
-    canonical_names = canonical_sidecar_row_names(
-        resolution.chart_dir, resolution.target.deps, resolution.target.values, current_paths.keys()
-    )
+    canonical_names = resolution.target_index.canonical_names
     resolved_by_values_key = _resolved_rows_by_values_key(text, resolution, canonical_names)
-    blocks = parse_upgrade_doc_changes_blocks(text)
+    blocks = parse_changes_blocks(text)
     return _fix_heading_app_versions(
         text, resolution, HeadingFixInputs(resolved_by_values_key, canonical_names, blocks, "###")
     )
 
 
-def fix_values_delta_heading_app_versions(
-    upgrade_doc_text: str, values_deltas_text: str, resolution: ResolutionContext
-):
-    """fix_changes_heading_app_versions for the values-deltas doc's "## ..." headings.
+def fix_delta_heading_app_versions(upgrade_doc_text: str, values_deltas_text: str, resolution: ResolutionContext):
+    """fix_heading_app_versions for the values-deltas doc's "## ..." headings.
 
     upgrade_doc_text (already corrected) supplies the row data, since the
     values-deltas doc has no table of its own."""
-    current_paths = dict(find_image_tag_paths(resolution.target.values))
-    current_paths.update(global_image_paths(resolution.target.values))
-    canonical_names = canonical_sidecar_row_names(
-        resolution.chart_dir, resolution.target.deps, resolution.target.values, current_paths.keys()
-    )
+    canonical_names = resolution.target_index.canonical_names
     resolved_by_values_key = _resolved_rows_by_values_key(upgrade_doc_text, resolution, canonical_names)
     blocks = parse_values_delta_sections(values_deltas_text)
     return _fix_heading_app_versions(
@@ -341,21 +297,17 @@ def fix_values_delta_heading_app_versions(
     )
 
 
-def remove_unchanged_component_rows(text: str, resolution: ResolutionContext) -> tuple[str, list[str]]:
+def remove_unchanged_rows(text: str, resolution: ResolutionContext) -> tuple[str, list[str]]:
     """Delete every row whose app and chart versions equal the baseline's, with its Changes section.
 
     A row whose baseline can't be resolved stays. Returns (new_text, removed_names)."""
-    current_paths = dict(find_image_tag_paths(resolution.target.values))
-    current_paths.update(global_image_paths(resolution.target.values))
-    canonical_names = canonical_sidecar_row_names(
-        resolution.chart_dir, resolution.target.deps, resolution.target.values, current_paths.keys()
-    )
+    canonical_names = resolution.target_index.canonical_names
     ordering = OrderingContext(resolution.target.deps, resolution.target.values, canonical_names)
 
     removed_names: list[str] = []
     for row in parse_upgrade_doc_rows(text):
         resolved = resolve_component_row(row["name"], canonical_names, resolution)
-        if resolved["kind"] == "unmatched" or not resolved_row_unchanged(resolved):
+        if resolved["kind"] == "unmatched" or not is_resolved_row_unchanged(resolved):
             continue
         removed_names.append(row["name"])
     for name in removed_names:

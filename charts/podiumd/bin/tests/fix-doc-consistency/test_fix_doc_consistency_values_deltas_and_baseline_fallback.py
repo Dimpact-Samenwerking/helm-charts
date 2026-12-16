@@ -1,17 +1,15 @@
 """main() integration: missing values-deltas.md mentions, "# Changes:"
 renumbering, and the images-baseline.yaml fallback for new components."""
 
-import subprocess
-
 from pathlib import Path
 from types import ModuleType
 
 import pytest
 import yaml
 
-
-def git(*args, cwd):
-    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True)
+from tests.chart_repo import tagged_baseline_repo
+from tests.git_repo import commit_all
+from tests.git_repo import git
 
 
 def write(path, text):
@@ -24,7 +22,6 @@ def set_argv_and_dir(cdb: ModuleType, monkeypatch: pytest.MonkeyPatch, doc_dir, 
     monkeypatch.setattr(cdb, "DOC_DIR", doc_dir)
     monkeypatch.setattr(cdb, "IMAGES_DIR", doc_dir.parent / "images")
     monkeypatch.setattr(cdb, "CHART_YAML", doc_dir.parents[1] / "Chart.yaml")
-    monkeypatch.setattr(cdb, "VALUES_YAML", doc_dir.parents[1] / "values.yaml")
     monkeypatch.setattr(cdb, "current_chart_version", lambda: target)
 
 
@@ -35,27 +32,13 @@ def set_argv_and_dir(cdb: ModuleType, monkeypatch: pytest.MonkeyPatch, doc_dir, 
 def repo_with_unmentioned_component_bump(tmp_path: Path):
     """zaakbrug's tag and schema changed, but values-deltas.md has no section.
     The schema change is needed: a version-only bump gets no section."""
-    git("init", "-q", cwd=tmp_path)
-    git("config", "user.email", "test@example.com", cwd=tmp_path)
-    git("config", "user.name", "Test", cwd=tmp_path)
-
-    write(
-        tmp_path / "Chart.yaml",
-        yaml.safe_dump(
-            {
-                "dependencies": [
-                    {"name": "zaakbrug", "version": "2.3.28", "repository": "https://wearefrank.github.io/charts"},
-                ],
-            }
-        ),
+    doc_dir = tagged_baseline_repo(
+        tmp_path,
+        [
+            {"name": "zaakbrug", "version": "2.3.28", "repository": "https://wearefrank.github.io/charts"},
+        ],
+        {"zaakbrug": {"image": {"tag": "1.26.14@sha256:aaaa"}}},
     )
-    write(tmp_path / "values.yaml", yaml.safe_dump({"zaakbrug": {"image": {"tag": "1.26.14@sha256:aaaa"}}}))
-    doc_dir = tmp_path / "docs" / "_UPGRADE_PATHS"
-    doc_dir.mkdir(parents=True)
-    (tmp_path / "docs" / "images").mkdir(parents=True)
-    git("add", "-A", cwd=tmp_path)
-    git("commit", "-q", "-m", "baseline state", cwd=tmp_path)
-    git("tag", "podiumd-4.8.5", cwd=tmp_path)
 
     write(
         tmp_path / "values.yaml",
@@ -69,27 +52,8 @@ def repo_with_unmentioned_component_bump(tmp_path: Path):
         doc_dir / "4.8.3-to-4.9.0-values-deltas.md",
         "# Values deltas — PodiumD 4.8.3 → 4.9.0\n\nNo unrelated changes.\n",
     )
-    git("add", "-A", cwd=tmp_path)
-    git("commit", "-q", "-m", "bump zaakbrug, no values-deltas mention", cwd=tmp_path)
+    commit_all(tmp_path, "bump zaakbrug, no values-deltas mention")
     return doc_dir
-
-
-def test_main_adds_missing_values_delta_bullet(
-    cdb: ModuleType,
-    repo_with_unmentioned_component_bump,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-):
-    set_argv_and_dir(cdb, monkeypatch, repo_with_unmentioned_component_bump, "4.8.5")
-    cdb.main()
-
-    deltas = (repo_with_unmentioned_component_bump / "4.8.5-to-4.9.0-values-deltas.md").read_text(encoding="utf-8")
-    assert "## zaakbrug 1.26.14 → 1.26.15 (chart 2.3.28, unchanged)\n" in deltas
-    assert "- Key `zaakbrug.newFeature` was added.\n" in deltas
-    assert "No unrelated changes." in deltas  # existing content preserved
-    out = capsys.readouterr().out
-    assert "Adding new component section(s)" in out
-    assert "zaakbrug" in out
 
 
 def test_main_collapses_pre_existing_double_blank_line_in_values_deltas(
@@ -103,70 +67,30 @@ def test_main_collapses_pre_existing_double_blank_line_in_values_deltas(
 
     deltas = (repo_with_unmentioned_component_bump / "4.8.5-to-4.9.0-values-deltas.md").read_text(encoding="utf-8")
     assert "\n\n\n" not in deltas
-    assert "## zaakbrug 1.26.14 → 1.26.15 (chart 2.3.28, unchanged)\n" in deltas  # the real edit still happened
-
-
-def test_main_does_not_duplicate_already_mentioned_component_bullet(
-    cdb: ModuleType,
-    repo_with_unmentioned_component_bump,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-):
-    doc = repo_with_unmentioned_component_bump / "4.8.3-to-4.9.0-values-deltas.md"
-    doc.write_text(
-        "# Values deltas — PodiumD 4.8.3 → 4.9.0\n\n"
-        "## zaakbrug 1.26.14 → 1.26.15 (chart 2.3.28, unchanged)\n\n"
-        "- Key `zaakbrug.newFeature` was added.\n",
-        encoding="utf-8",
-    )
-    set_argv_and_dir(cdb, monkeypatch, repo_with_unmentioned_component_bump, "4.8.5")
-    cdb.main()
-
-    deltas = (repo_with_unmentioned_component_bump / "4.8.5-to-4.9.0-values-deltas.md").read_text(encoding="utf-8")
-    assert deltas.count("## zaakbrug") == 1
-    assert deltas.count("zaakbrug.newFeature") == 1
-    out = capsys.readouterr().out
-    assert "Adding new component section(s)" not in out
-    assert "Adding missing key-change mention(s)" not in out
 
 
 @pytest.fixture
 def repo_with_pure_version_bump_and_stale_empty_section(tmp_path: Path):
     """A heading-only section for a schema-less version bump is pruned, not
     re-added."""
-    git("init", "-q", cwd=tmp_path)
-    git("config", "user.email", "test@example.com", cwd=tmp_path)
-    git("config", "user.name", "Test", cwd=tmp_path)
-
-    write(
-        tmp_path / "Chart.yaml",
-        yaml.safe_dump(
-            {
-                "dependencies": [
-                    {"name": "zaakbrug", "version": "2.3.28", "repository": "https://wearefrank.github.io/charts"},
-                ],
-            }
-        ),
+    doc_dir = tagged_baseline_repo(
+        tmp_path,
+        [
+            {"name": "zaakbrug", "version": "2.3.28", "repository": "https://wearefrank.github.io/charts"},
+        ],
+        {"zaakbrug": {"image": {"tag": "1.26.14@sha256:aaaa"}}},
     )
-    write(tmp_path / "values.yaml", yaml.safe_dump({"zaakbrug": {"image": {"tag": "1.26.14@sha256:aaaa"}}}))
-    doc_dir = tmp_path / "docs" / "_UPGRADE_PATHS"
-    doc_dir.mkdir(parents=True)
-    (tmp_path / "docs" / "images").mkdir(parents=True)
-    git("add", "-A", cwd=tmp_path)
-    git("commit", "-q", "-m", "baseline state", cwd=tmp_path)
-    git("tag", "podiumd-4.8.5", cwd=tmp_path)
 
     write(tmp_path / "values.yaml", yaml.safe_dump({"zaakbrug": {"image": {"tag": "1.26.15@sha256:bbbb"}}}))
     write(
         doc_dir / "4.8.3-to-4.9.0-values-deltas.md",
         "# Values deltas — PodiumD 4.8.3 → 4.9.0\n\n## zaakbrug 1.26.14 → 1.26.15 (chart 2.3.28, unchanged)\n",
     )
-    git("add", "-A", cwd=tmp_path)
-    git("commit", "-q", "-m", "bump zaakbrug, pure version bump", cwd=tmp_path)
+    commit_all(tmp_path, "bump zaakbrug, pure version bump")
     return doc_dir
 
 
-def test_main_prunes_stale_empty_section_without_recreating_it(
+def test_main_prunes_stale_empty_section(
     cdb: ModuleType,
     repo_with_pure_version_bump_and_stale_empty_section,
     monkeypatch: pytest.MonkeyPatch,
@@ -182,7 +106,6 @@ def test_main_prunes_stale_empty_section_without_recreating_it(
     out = capsys.readouterr().out
     assert "Removing empty section(s)" in out
     assert "'## zaakbrug 1.26.14 → 1.26.15 (chart 2.3.28, unchanged)'" in out
-    assert "Adding new component section(s)" not in out
 
 
 @pytest.fixture
@@ -190,35 +113,16 @@ def repo_with_unmentioned_native_component_bump(tmp_path: Path):
     """frankgateway (native, no Chart.yaml dependency) with tag and schema
     changes: covers the NATIVE_COMPONENTS branches of add_missing_component_rows
     and sync_values_delta_sections together."""
-    git("init", "-q", cwd=tmp_path)
-    git("config", "user.email", "test@example.com", cwd=tmp_path)
-    git("config", "user.name", "Test", cwd=tmp_path)
-
-    write(
-        tmp_path / "Chart.yaml",
-        yaml.safe_dump(
-            {
-                "dependencies": [
-                    {"name": "zaakbrug", "version": "2.3.28", "repository": "https://wearefrank.github.io/charts"},
-                ],
-            }
-        ),
+    doc_dir = tagged_baseline_repo(
+        tmp_path,
+        [
+            {"name": "zaakbrug", "version": "2.3.28", "repository": "https://wearefrank.github.io/charts"},
+        ],
+        {
+            "zaakbrug": {"image": {"tag": "1.26.15@sha256:aaaa"}},
+            "frankgateway": {"image": {"tag": "100@sha256:aaaa"}},
+        },
     )
-    write(
-        tmp_path / "values.yaml",
-        yaml.safe_dump(
-            {
-                "zaakbrug": {"image": {"tag": "1.26.15@sha256:aaaa"}},
-                "frankgateway": {"image": {"tag": "100@sha256:aaaa"}},
-            }
-        ),
-    )
-    doc_dir = tmp_path / "docs" / "_UPGRADE_PATHS"
-    doc_dir.mkdir(parents=True)
-    (tmp_path / "docs" / "images").mkdir(parents=True)
-    git("add", "-A", cwd=tmp_path)
-    git("commit", "-q", "-m", "baseline state", cwd=tmp_path)
-    git("tag", "podiumd-4.8.5", cwd=tmp_path)
 
     write(
         tmp_path / "values.yaml",
@@ -242,12 +146,11 @@ def repo_with_unmentioned_native_component_bump(tmp_path: Path):
         doc_dir / "4.8.3-to-4.9.0-values-deltas.md",
         "# Values deltas — PodiumD 4.8.3 → 4.9.0\n\nNo unrelated changes.\n",
     )
-    git("add", "-A", cwd=tmp_path)
-    git("commit", "-q", "-m", "bump frankgateway, no row or values-deltas mention", cwd=tmp_path)
+    commit_all(tmp_path, "bump frankgateway, no row or values-deltas mention")
     return doc_dir
 
 
-def test_main_adds_missing_native_component_row_and_bullet(
+def test_main_adds_missing_native_component_row(
     cdb: ModuleType,
     repo_with_unmentioned_native_component_bump,
     monkeypatch: pytest.MonkeyPatch,
@@ -258,91 +161,27 @@ def test_main_adds_missing_native_component_row_and_bullet(
 
     upgrade = (repo_with_unmentioned_native_component_bump / "4.8.5-to-4.9.0-upgrade.md").read_text(encoding="utf-8")
     assert "| frankgateway | 100 → 104 | - | - |" in upgrade
-
-    deltas = (repo_with_unmentioned_native_component_bump / "4.8.5-to-4.9.0-values-deltas.md").read_text(
-        encoding="utf-8"
-    )
-    assert "## frankgateway 100 → 104\n" in deltas
-    assert "- Key `frankgateway.nodeSelector` was added.\n" in deltas
-
-    out = capsys.readouterr().out
-    assert "Adding missing component row(s)" in out
-    assert "Adding new component section(s)" in out
+    assert "Adding missing component row(s)" in capsys.readouterr().out
 
 
-def test_main_adds_todo_bullet_when_app_version_unresolvable(
-    cdb: ModuleType, repo_with_undocumented_component_bumps, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-    """Chart-only redis-operator with a new key, for the values-deltas heading
-    (a schema-less chart bump would get no section)."""
-    write(
-        tmp_path / "values.yaml",
-        yaml.safe_dump(
-            {
-                "zac": {"image": {"tag": "5.0.2@sha256:bbbb"}},
-                "openformulieren": {"image": {"tag": "3.5.6@sha256:dddd"}},
-                "keycloak-operator": {"operator": {"config": {"keycloakImage": {"tag": "26.7.3", "sha": "ffff"}}}},
-                "redis-operator": {"redisOperator": {"newFeature": True}},
-            }
-        ),
-    )
-    write(
-        repo_with_undocumented_component_bumps / "4.8.3-to-4.9.0-values-deltas.md",
-        "# Values deltas — PodiumD 4.8.3 → 4.9.0\n\nNo unrelated changes.\n",
-    )
-    git("add", "-A", cwd=repo_with_undocumented_component_bumps)
-    git(
-        "commit",
-        "-q",
-        "-m",
-        "add values-deltas doc + redis-operator schema key",
-        cwd=repo_with_undocumented_component_bumps,
-    )
-    set_argv_and_dir(cdb, monkeypatch, repo_with_undocumented_component_bumps, "4.8.5")
-    cdb.main()
-
-    deltas = (repo_with_undocumented_component_bumps / "4.8.5-to-4.9.0-values-deltas.md").read_text(encoding="utf-8")
-    assert "## redis-operator chart 0.26.1 → 0.27.0 — TODO: describe this component's changes" in deltas
-    assert "- Key `redis-operator.redisOperator` was added.\n" in deltas
-
-
-# --- main() integration: values-deltas.md missing key-change mentions ---
+# --- main() integration: values-deltas.md key lines are user text ---
 
 
 @pytest.fixture
 def repo_with_undocumented_schema_change(tmp_path: Path):
     """zac drops "brpApi.extendWithZaaktype" but values-deltas.md doesn't mention it."""
-    git("init", "-q", cwd=tmp_path)
-    git("config", "user.email", "test@example.com", cwd=tmp_path)
-    git("config", "user.name", "Test", cwd=tmp_path)
-
-    write(
-        tmp_path / "Chart.yaml",
-        yaml.safe_dump(
-            {
-                "dependencies": [
-                    {"name": "zaakafhandelcomponent", "alias": "zac", "version": "1.0.297", "repository": "@zac"},
-                ],
-            }
-        ),
+    doc_dir = tagged_baseline_repo(
+        tmp_path,
+        [
+            {"name": "zaakafhandelcomponent", "alias": "zac", "version": "1.0.297", "repository": "@zac"},
+        ],
+        {
+            "zac": {
+                "image": {"tag": "5.0.2@sha256:bbbb"},
+                "brpApi": {"protocollering": {"verwerking": {"extendWithZaaktype": False, "otherKey": True}}},
+            },
+        },
     )
-    write(
-        tmp_path / "values.yaml",
-        yaml.safe_dump(
-            {
-                "zac": {
-                    "image": {"tag": "5.0.2@sha256:bbbb"},
-                    "brpApi": {"protocollering": {"verwerking": {"extendWithZaaktype": False, "otherKey": True}}},
-                },
-            }
-        ),
-    )
-    doc_dir = tmp_path / "docs" / "_UPGRADE_PATHS"
-    doc_dir.mkdir(parents=True)
-    (tmp_path / "docs" / "images").mkdir(parents=True)
-    git("add", "-A", cwd=tmp_path)
-    git("commit", "-q", "-m", "baseline state", cwd=tmp_path)
-    git("tag", "podiumd-4.8.5", cwd=tmp_path)
 
     write(
         tmp_path / "values.yaml",
@@ -360,75 +199,8 @@ def repo_with_undocumented_schema_change(tmp_path: Path):
         doc_dir / "4.8.3-to-4.9.0-values-deltas.md",
         "# Values deltas — PodiumD 4.8.3 → 4.9.0\n\nNo gemeente podiumd.yml changes are required for this hop.\n",
     )
-    git("add", "-A", cwd=tmp_path)
-    git("commit", "-q", "-m", "bump zac, schema change undocumented", cwd=tmp_path)
+    commit_all(tmp_path, "bump zac, schema change undocumented")
     return doc_dir
-
-
-def test_main_adds_missing_key_change_mention(
-    cdb: ModuleType,
-    repo_with_undocumented_schema_change,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-):
-    set_argv_and_dir(cdb, monkeypatch, repo_with_undocumented_schema_change, "4.8.5")
-    cdb.main()
-
-    deltas = (repo_with_undocumented_schema_change / "4.8.5-to-4.9.0-values-deltas.md").read_text(encoding="utf-8")
-    # No section names zac yet, so a new one carries the key-change line.
-    assert "## zac 5.0.2 → 5.1.0 (chart 1.0.297, unchanged)\n" in deltas
-    assert "- Key `zac.brpApi.protocollering.verwerking.extendWithZaaktype` was removed.\n" in deltas
-    assert "No gemeente podiumd.yml changes are required" in deltas  # existing content preserved
-    out = capsys.readouterr().out
-    assert "Adding new component section(s)" in out
-
-
-def test_main_does_not_duplicate_already_mentioned_key_change(
-    cdb: ModuleType,
-    repo_with_undocumented_schema_change,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-):
-    doc = repo_with_undocumented_schema_change / "4.8.3-to-4.9.0-values-deltas.md"
-    doc.write_text(
-        "# Values deltas — PodiumD 4.8.3 → 4.9.0\n\n"
-        "Removed `zac.brpApi.protocollering.verwerking.extendWithZaaktype` — no longer needed.\n",
-        encoding="utf-8",
-    )
-    set_argv_and_dir(cdb, monkeypatch, repo_with_undocumented_schema_change, "4.8.5")
-    cdb.main()
-
-    deltas = (repo_with_undocumented_schema_change / "4.8.5-to-4.9.0-values-deltas.md").read_text(encoding="utf-8")
-    assert deltas.count("extendWithZaaktype") == 1
-    out = capsys.readouterr().out
-    assert "Adding missing key-change mention(s)" not in out
-
-
-def test_main_ignores_mention_inside_fenced_code_block_and_does_not_duplicate(
-    cdb: ModuleType,
-    repo_with_undocumented_schema_change,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-):
-    """Regression: an unbalanced backtick inside an earlier fenced block
-    desynced backtick pairing, so an existing mention looked missing and was
-    duplicated (see strip_fenced_code_blocks)."""
-    doc = repo_with_undocumented_schema_change / "4.8.3-to-4.9.0-values-deltas.md"
-    doc.write_text(
-        "# Values deltas — PodiumD 4.8.3 → 4.9.0\n\n"
-        "```yaml\n"
-        "some: `unbalanced backtick example\n"
-        "```\n\n"
-        "Removed `zac.brpApi.protocollering.verwerking.extendWithZaaktype` — no longer needed.\n",
-        encoding="utf-8",
-    )
-    set_argv_and_dir(cdb, monkeypatch, repo_with_undocumented_schema_change, "4.8.5")
-    cdb.main()
-
-    deltas = (repo_with_undocumented_schema_change / "4.8.5-to-4.9.0-values-deltas.md").read_text(encoding="utf-8")
-    assert deltas.count("extendWithZaaktype") == 1
-    out = capsys.readouterr().out
-    assert "Adding missing key-change mention(s)" not in out
 
 
 # --- main() integration: renumbering a pre-existing "# Changes:" gap ---
@@ -439,43 +211,24 @@ def repo_with_fully_documented_images_but_a_numbering_gap(tmp_path: Path):
     """Everything is correct except a numbering gap in the manifest's
     "# Changes:" list (a hand-removed item); dedupe and sort alone never
     renumber this."""
-    git("init", "-q", cwd=tmp_path)
-    git("config", "user.email", "test@example.com", cwd=tmp_path)
-    git("config", "user.name", "Test", cwd=tmp_path)
-
-    write(
-        tmp_path / "Chart.yaml",
-        yaml.safe_dump(
+    doc_dir = tagged_baseline_repo(
+        tmp_path,
+        [
+            {"name": "zaakafhandelcomponent", "version": "1.0.297", "repository": "@zac", "alias": "zac"},
             {
-                "dependencies": [
-                    {"name": "zaakafhandelcomponent", "version": "1.0.297", "repository": "@zac", "alias": "zac"},
-                    {
-                        "name": "openforms",
-                        "version": "1.12.0",
-                        "repository": "@maykinmedia",
-                        "alias": "openformulieren",
-                    },
-                ],
-            }
-        ),
-    )
-    write(
-        tmp_path / "values.yaml",
-        yaml.safe_dump(
-            {
-                "zac": {"image": {"tag": "5.0.2@sha256:aaaa"}},
-                "openformulieren": {"image": {"tag": "3.4.10@sha256:bbbb"}},
+                "name": "openforms",
+                "version": "1.12.0",
+                "repository": "@maykinmedia",
+                "alias": "openformulieren",
             },
-            sort_keys=False,
-        ),
+        ],
+        {
+            "zac": {"image": {"tag": "5.0.2@sha256:aaaa"}},
+            "openformulieren": {"image": {"tag": "3.4.10@sha256:bbbb"}},
+        },
+        sort_values=False,
     )
-    doc_dir = tmp_path / "docs" / "_UPGRADE_PATHS"
     images_dir = tmp_path / "docs" / "images"
-    doc_dir.mkdir(parents=True)
-    images_dir.mkdir(parents=True)
-    git("add", "-A", cwd=tmp_path)
-    git("commit", "-q", "-m", "baseline state", cwd=tmp_path)
-    git("tag", "podiumd-4.8.5", cwd=tmp_path)
 
     write(
         tmp_path / "values.yaml",
@@ -519,8 +272,7 @@ def repo_with_fully_documented_images_but_a_numbering_gap(tmp_path: Path):
         '  version: "3.5.6"\n'
         '  digest: "sha256:dddd"\n',
     )
-    git("add", "-A", cwd=tmp_path)
-    git("commit", "-q", "-m", "bump both, images-manifest header has a gap", cwd=tmp_path)
+    commit_all(tmp_path, "bump both, images-manifest header has a gap")
     return doc_dir, images_dir
 
 
@@ -550,28 +302,14 @@ def repo_with_new_component_pinned_to_a_known_mirrored_image(tmp_path: Path):
     """A new dependency pinned to an image already recorded in an earlier
     images-4.8.0.yaml: git baseline has nothing to compare, but a known
     mirrored pin must not be listed as changed in images-4.9.0.yaml."""
-    git("init", "-q", cwd=tmp_path)
-    git("config", "user.email", "test@example.com", cwd=tmp_path)
-    git("config", "user.name", "Test", cwd=tmp_path)
-
-    write(
-        tmp_path / "Chart.yaml",
-        yaml.safe_dump(
-            {
-                "dependencies": [
-                    {"name": "zaakbrug", "version": "2.3.28", "repository": "https://wearefrank.github.io/charts"},
-                ],
-            }
-        ),
+    doc_dir = tagged_baseline_repo(
+        tmp_path,
+        [
+            {"name": "zaakbrug", "version": "2.3.28", "repository": "https://wearefrank.github.io/charts"},
+        ],
+        {"zaakbrug": {"image": {"tag": "1.26.15@sha256:aaaa"}}},
     )
-    write(tmp_path / "values.yaml", yaml.safe_dump({"zaakbrug": {"image": {"tag": "1.26.15@sha256:aaaa"}}}))
-    doc_dir = tmp_path / "docs" / "_UPGRADE_PATHS"
     images_dir = tmp_path / "docs" / "images"
-    doc_dir.mkdir(parents=True)
-    images_dir.mkdir(parents=True)
-    git("add", "-A", cwd=tmp_path)
-    git("commit", "-q", "-m", "baseline state", cwd=tmp_path)
-    git("tag", "podiumd-4.8.5", cwd=tmp_path)
 
     write(
         tmp_path / "Chart.yaml",
@@ -629,8 +367,7 @@ def repo_with_new_component_pinned_to_a_known_mirrored_image(tmp_path: Path):
         '  version: "2.7.0"\n'
         '  digest: "sha256:bbbb"\n',
     )
-    git("add", "-A", cwd=tmp_path)
-    git("commit", "-q", "-m", "add brppersonenmock, pinned to an already-mirrored image", cwd=tmp_path)
+    commit_all(tmp_path, "add brppersonenmock, pinned to an already-mirrored image")
     return doc_dir, images_dir
 
 
@@ -685,3 +422,24 @@ def test_main_new_component_row_annotated_unchanged_when_known_in_historical_man
 
     upgrade_doc = (doc_dir / "4.8.5-to-4.9.0-upgrade.md").read_text(encoding="utf-8")
     assert "| brppersonenmock | 2.7.0 (unchanged) | 1.2.9 (new) | - |" in upgrade_doc
+
+
+@pytest.mark.parametrize(
+    "key_line",
+    [
+        "- Key `zac.brpApi.protocollering.verwerking.extendWithZaaktype` was removed.\n",
+        "- Key `zac.notAKey` was added.\n",
+    ],
+)
+def test_main_leaves_key_lines_alone(
+    cdb: ModuleType, repo_with_undocumented_schema_change, monkeypatch: pytest.MonkeyPatch, key_line: str
+):
+    """Key lines are user text: neither checked against values.yaml nor written."""
+    body = f"## zac 5.0.2 → 5.1.0 (chart 1.0.297, unchanged)\n\n{key_line}\nNo longer needed.\n"
+    doc = repo_with_undocumented_schema_change / "4.8.3-to-4.9.0-values-deltas.md"
+    doc.write_text(f"# Values deltas — PodiumD 4.8.3 → 4.9.0\n\n{body}", encoding="utf-8")
+    set_argv_and_dir(cdb, monkeypatch, repo_with_undocumented_schema_change, "4.8.5")
+    cdb.main()
+
+    deltas = (repo_with_undocumented_schema_change / "4.8.5-to-4.9.0-values-deltas.md").read_text(encoding="utf-8")
+    assert deltas == f"# Values deltas — PodiumD 4.8.5 → 4.9.0\n\n{body}"

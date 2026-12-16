@@ -5,12 +5,15 @@
 
 from pathlib import Path
 from types import ModuleType
+from typing import TYPE_CHECKING
 
 import pytest
 import yaml
 
-from lib.chart.chart_yaml import ChartDependency
-from lib.yaml_types import YamlMapping
+from lib.release_baseline import BaselineChartState
+
+if TYPE_CHECKING:
+    from lib.yaml_types import YamlMapping
 
 # --- find_dependency ---
 
@@ -79,7 +82,9 @@ def test_require_dependency_exits_naming_the_chart_yaml(
 
 def test_find_app_versions_single_image(libchartvaluestreeprimitives: ModuleType):
     values = {"zac": {"image": {"tag": "5.0.2@sha256:abc"}}}
-    assert libchartvaluestreeprimitives.find_app_versions(values, "zac", ["image"]) == [("image", "5.0.2@sha256:abc")]
+    assert libchartvaluestreeprimitives.find_app_versions(values, "zac", [("image", "image.tag")]) == [
+        ("image", "5.0.2@sha256:abc")
+    ]
 
 
 def test_find_app_versions_multi_image(libchartvaluestreeprimitives: ModuleType):
@@ -90,18 +95,29 @@ def test_find_app_versions_multi_image(libchartvaluestreeprimitives: ModuleType)
         }
     }
     result = libchartvaluestreeprimitives.find_app_versions(
-        values, "zgw-office-addin", ["frontend.image", "backend.image"]
+        values, "zgw-office-addin", [("frontend.image", "frontend.image.tag"), ("backend.image", "backend.image.tag")]
     )
     assert result == [("frontend.image", "v0.9.313@sha256:a"), ("backend.image", "v0.9.313@sha256:b")]
 
 
 def test_find_app_versions_missing_key_returns_empty(libchartvaluestreeprimitives: ModuleType):
-    assert libchartvaluestreeprimitives.find_app_versions({}, "zac", ["image"]) == []
+    assert libchartvaluestreeprimitives.find_app_versions({}, "zac", [("image", "image.tag")]) == []
+
+
+def test_find_app_versions_bare_version_field(libchartvaluestreeprimitives: ModuleType):
+    """A split image field (redis-operator) holds its version in the field itself, not in ".tag"."""
+    values = {
+        "redis-operator": {"redisOperator": {"imageName": "quay.io/opstree/redis-operator", "imageTag": "v0.26.0"}}
+    }
+    pins = [("redisOperator.imageTag", "redisOperator.imageTag")]
+    assert libchartvaluestreeprimitives.find_app_versions(values, "redis-operator", pins) == [
+        ("redisOperator.imageTag", "v0.26.0")
+    ]
 
 
 def test_find_app_versions_empty_tag_is_skipped(libchartvaluestreeprimitives: ModuleType):
     values = {"zac": {"image": {"tag": ""}}}
-    assert libchartvaluestreeprimitives.find_app_versions(values, "zac", ["image"]) == []
+    assert libchartvaluestreeprimitives.find_app_versions(values, "zac", [("image", "image.tag")]) == []
 
 
 # --- component_state_at_baseline ---
@@ -112,11 +128,11 @@ def test_find_app_versions_empty_tag_is_skipped(libchartvaluestreeprimitives: Mo
 def test_component_state_at_baseline_success(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, libchartrepoandpathresolution: ModuleType
 ):
-    """Needs a real chart_dir: image_paths_for reads etc/settings.yaml (missing, so ["image"])."""
+    """Needs a real chart_dir: pin_paths_for reads etc/settings.yaml (missing, so ["image"])."""
     monkeypatch.setattr(
         libchartrepoandpathresolution,
         "resolve_baseline_chart_state",
-        lambda chart_dir, baseline: (
+        lambda chart_dir, baseline: BaselineChartState(
             "podiumd-4.8.5",
             [{"name": "zaakafhandelcomponent", "alias": "zac", "version": "1.0.297"}],
             {"zac": {"image": {"tag": "5.0.2@sha256:abc"}}},
@@ -125,16 +141,60 @@ def test_component_state_at_baseline_success(
         ),
     )
 
-    ref, dep, values_key, image_paths, app_versions, error = libchartrepoandpathresolution.component_state_at_baseline(
-        tmp_path, "charts/podiumd", "4.8.5", "zac"
+    state = libchartrepoandpathresolution.component_state_at_baseline(tmp_path, "charts/podiumd", "4.8.5", "zac")
+
+    assert state.error is None
+    assert state.baseline_ref == "podiumd-4.8.5"
+    assert state.dep["name"] == "zaakafhandelcomponent"
+    assert state.values_key == "zac"
+    assert state.image_paths == ["image"]
+    assert state.app_versions == [("image", "5.0.2@sha256:abc")]
+
+
+def test_component_state_at_baseline_split_image_fields(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, libchartrepoandpathresolution: ModuleType
+):
+    """redis-operator has no "image:" block: its registered bare version fields hold the versions."""
+    (tmp_path / "etc").mkdir()
+    (tmp_path / "etc" / "settings.yaml").write_text(
+        "component_resolution:\n"
+        "  version_paths:\n"
+        '    redis-operator: ["redisOperator.imageTag", "redisOperator.initContainerImageTag"]\n'
+        "  version_repository_paths:\n"
+        "    redis-operator: redisOperator.imageName\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        libchartrepoandpathresolution,
+        "resolve_baseline_chart_state",
+        lambda chart_dir, baseline: BaselineChartState(
+            "podiumd-4.9.4",
+            [{"name": "redis-operator", "version": "0.26.1"}],
+            {
+                "redis-operator": {
+                    "redisOperator": {
+                        "imageName": "quay.io/opstree/redis-operator",
+                        "imageTag": "v0.26.0@sha256:abc",
+                        "initContainerImageTag": "v0.26.0@sha256:abc",
+                    }
+                }
+            },
+            [],
+            None,
+        ),
     )
 
-    assert error is None
-    assert ref == "podiumd-4.8.5"
-    assert dep["name"] == "zaakafhandelcomponent"
-    assert values_key == "zac"
-    assert image_paths == ["image"]
-    assert app_versions == [("image", "5.0.2@sha256:abc")]
+    state = libchartrepoandpathresolution.component_state_at_baseline(
+        tmp_path, "charts/podiumd", "4.9.4", "redis-operator"
+    )
+
+    assert state.error is None
+    assert state.baseline_ref == "podiumd-4.9.4"
+    assert state.image_paths == ["redisOperator.imageTag", "redisOperator.initContainerImageTag"]
+    assert state.app_versions == [
+        ("redisOperator.imageTag", "v0.26.0@sha256:abc"),
+        ("redisOperator.initContainerImageTag", "v0.26.0@sha256:abc"),
+    ]
 
 
 def test_component_state_at_baseline_propagates_resolve_baseline_chart_state_error(
@@ -143,15 +203,16 @@ def test_component_state_at_baseline_propagates_resolve_baseline_chart_state_err
     monkeypatch.setattr(
         libchartrepoandpathresolution,
         "resolve_baseline_chart_state",
-        lambda chart_dir, baseline: (None, [], {}, [], "could not resolve baseline '9.9.9' to a git ref (tried ...)"),
+        lambda chart_dir, baseline: BaselineChartState(
+            None, [], {}, [], "could not resolve baseline '9.9.9' to a git ref (tried ...)"
+        ),
     )
 
-    ref, dep, values_key, image_paths, app_versions, error = libchartrepoandpathresolution.component_state_at_baseline(
-        "chart_dir", "charts/podiumd", "9.9.9", "zac"
-    )
+    state = libchartrepoandpathresolution.component_state_at_baseline("chart_dir", "charts/podiumd", "9.9.9", "zac")
 
-    assert ref is dep is values_key is image_paths is app_versions is None
-    assert error == "could not resolve baseline '9.9.9' to a git ref (tried ...)"
+    assert state == libchartrepoandpathresolution.BaselineComponentState(
+        error="could not resolve baseline '9.9.9' to a git ref (tried ...)"
+    )
 
 
 def test_component_state_at_baseline_dependency_not_found(
@@ -160,15 +221,16 @@ def test_component_state_at_baseline_dependency_not_found(
     monkeypatch.setattr(
         libchartrepoandpathresolution,
         "resolve_baseline_chart_state",
-        lambda chart_dir, baseline: ("podiumd-4.8.5", [], {}, [], None),
+        lambda chart_dir, baseline: BaselineChartState("podiumd-4.8.5", [], {}, [], None),
     )
 
-    ref, dep, values_key, image_paths, app_versions, error = libchartrepoandpathresolution.component_state_at_baseline(
+    state = libchartrepoandpathresolution.component_state_at_baseline(
         tmp_path, "charts/podiumd", "4.8.5", "totally-unknown"
     )
 
-    assert ref is dep is values_key is image_paths is app_versions is None
-    assert error == ("no dependency named or aliased 'totally-unknown' in charts/podiumd/Chart.yaml at podiumd-4.8.5")
+    assert state == libchartrepoandpathresolution.BaselineComponentState(
+        error="no dependency named or aliased 'totally-unknown' in charts/podiumd/Chart.yaml at podiumd-4.8.5"
+    )
 
 
 def test_component_state_at_baseline_native_component(
@@ -178,20 +240,18 @@ def test_component_state_at_baseline_native_component(
     without a Chart.yaml dependency: dep None, its own name as the key."""
     values: YamlMapping = {"frankgateway": {"image": {"tag": "104@sha256:abc"}}}
 
-    def baseline_state(
-        _chart_dir: Path, _baseline: str
-    ) -> tuple[str, list[ChartDependency], YamlMapping, list[str], None]:
-        return "podiumd-4.9.1", [], values, [], None
+    def baseline_state(_chart_dir: Path, _baseline: str) -> BaselineChartState:
+        return BaselineChartState("podiumd-4.9.1", [], values, [], None)
 
     monkeypatch.setattr(libchartrepoandpathresolution, "resolve_baseline_chart_state", baseline_state)
 
-    ref, dep, values_key, image_paths, app_versions, error = libchartrepoandpathresolution.component_state_at_baseline(
+    state = libchartrepoandpathresolution.component_state_at_baseline(
         tmp_path, "charts/podiumd", "4.9.1", "FrankGateway"
     )
 
-    assert (ref, dep, values_key, error) == ("podiumd-4.9.1", None, "frankgateway", None)
-    assert image_paths == ["image"]
-    assert app_versions == [("image", "104@sha256:abc")]
+    assert state == libchartrepoandpathresolution.BaselineComponentState(
+        "podiumd-4.9.1", None, "frankgateway", ["image"], [("image", "104@sha256:abc")], None
+    )
 
 
 # --- chart_ref ---

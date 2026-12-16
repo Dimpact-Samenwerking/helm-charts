@@ -81,7 +81,7 @@ def test_find_preceding_comment_none_when_absent(libupgradedoccomments: ModuleTy
     assert libupgradedoccomments.find_preceding_comment(lines, 0) == ""
 
 
-# --- find_grouped_preceding_comment / find_grouped_preceding_comment_line ---
+# --- find_grouped_preceding_comment / find_grouped_comment_line ---
 
 ZGW_GROUPED_LINES = [
     "# ZGW Office Add-in — v0.9.313 -> v0.9.352\n",
@@ -101,12 +101,12 @@ ZGW_ENTRY_LINE_INDICES = [1, 4]
 def component_of(entry):
     if "zgw-office-addin" in entry["name"]:
         return "zgw-office-addin"
-    if entry["name"] in ("zac", "opa"):
+    if entry["name"] in {"zac", "opa"}:
         return "zac"
     return None
 
 
-def same_group(entry_a, entry_b):
+def is_same_group(entry_a, entry_b):
     """Grouping predicate used by check_images_manifest_format: same component and same version.
 
     The version check separates lockstep bumps (zgw-office-addin frontend/backend) from independently
@@ -120,14 +120,14 @@ def same_group(entry_a, entry_b):
 
 def test_find_grouped_preceding_comment_uses_own_comment_when_present(libupgradedoccomments: ModuleType):
     comment = libupgradedoccomments.find_grouped_preceding_comment(
-        ZGW_GROUPED_LINES, ZGW_ENTRIES, ZGW_ENTRY_LINE_INDICES, 0, same_group
+        ZGW_GROUPED_LINES, ZGW_ENTRIES, ZGW_ENTRY_LINE_INDICES, 0, is_same_group
     )
     assert comment == "# ZGW Office Add-in — v0.9.313 -> v0.9.352"
 
 
 def test_find_grouped_preceding_comment_inherits_sibling_comment_across_blank_line(libupgradedoccomments: ModuleType):
     comment = libupgradedoccomments.find_grouped_preceding_comment(
-        ZGW_GROUPED_LINES, ZGW_ENTRIES, ZGW_ENTRY_LINE_INDICES, 1, same_group
+        ZGW_GROUPED_LINES, ZGW_ENTRIES, ZGW_ENTRY_LINE_INDICES, 1, is_same_group
     )
     assert comment == "# ZGW Office Add-in — v0.9.313 -> v0.9.352"
 
@@ -138,7 +138,7 @@ def test_find_grouped_preceding_comment_does_not_inherit_across_different_compon
     entries = [*ZGW_ENTRIES, {"name": "zac", "version": "5.1.0"}]
     entry_line_indices = [*ZGW_ENTRY_LINE_INDICES, 7]
 
-    comment = libupgradedoccomments.find_grouped_preceding_comment(lines, entries, entry_line_indices, 2, same_group)
+    comment = libupgradedoccomments.find_grouped_preceding_comment(lines, entries, entry_line_indices, 2, is_same_group)
     assert comment == ""
 
 
@@ -155,7 +155,7 @@ def test_find_grouped_preceding_comment_does_not_override_own_distinct_comment(l
     entries = [{"name": "zac", "version": "5.1.0"}, {"name": "opa", "version": "1.19.0-static"}]
     entry_line_indices = [1, 4]
 
-    comment = libupgradedoccomments.find_grouped_preceding_comment(lines, entries, entry_line_indices, 1, same_group)
+    comment = libupgradedoccomments.find_grouped_preceding_comment(lines, entries, entry_line_indices, 1, is_same_group)
     assert comment == "# ZAC OPA sidecar — 1.17.1-static -> 1.19.0-static"
 
 
@@ -172,20 +172,20 @@ def test_find_grouped_preceding_comment_does_not_inherit_when_versions_differ(li
     entries = [{"name": "zac", "version": "5.1.0"}, {"name": "opa", "version": "1.19.0-static"}]
     entry_line_indices = [1, 4]
 
-    comment = libupgradedoccomments.find_grouped_preceding_comment(lines, entries, entry_line_indices, 1, same_group)
+    comment = libupgradedoccomments.find_grouped_preceding_comment(lines, entries, entry_line_indices, 1, is_same_group)
     assert comment == ""
 
 
 def test_find_grouped_preceding_comment_line_uses_own_line_when_present(libupgradedoccomments: ModuleType):
-    idx = libupgradedoccomments.find_grouped_preceding_comment_line(
-        ZGW_GROUPED_LINES, ZGW_ENTRIES, ZGW_ENTRY_LINE_INDICES, 0, same_group
+    idx = libupgradedoccomments.find_grouped_comment_line(
+        ZGW_GROUPED_LINES, ZGW_ENTRIES, ZGW_ENTRY_LINE_INDICES, 0, is_same_group
     )
     assert idx == 0
 
 
 def test_find_grouped_preceding_comment_line_inherits_sibling_line_across_blank_line(libupgradedoccomments: ModuleType):
-    idx = libupgradedoccomments.find_grouped_preceding_comment_line(
-        ZGW_GROUPED_LINES, ZGW_ENTRIES, ZGW_ENTRY_LINE_INDICES, 1, same_group
+    idx = libupgradedoccomments.find_grouped_comment_line(
+        ZGW_GROUPED_LINES, ZGW_ENTRIES, ZGW_ENTRY_LINE_INDICES, 1, is_same_group
     )
     assert idx == 0
 
@@ -195,91 +195,8 @@ def test_find_grouped_preceding_comment_line_none_for_different_component(libupg
     entries = [*ZGW_ENTRIES, {"name": "zac", "version": "5.1.0"}]
     entry_line_indices = [*ZGW_ENTRY_LINE_INDICES, 7]
 
-    idx = libupgradedoccomments.find_grouped_preceding_comment_line(lines, entries, entry_line_indices, 2, same_group)
+    idx = libupgradedoccomments.find_grouped_comment_line(lines, entries, entry_line_indices, 2, is_same_group)
     assert idx is None
-
-
-# --- diff_keys / flatten_leaf_keys / pair_renames ---
-
-
-def test_diff_keys_finds_added_and_removed(libupgradedoccomments: ModuleType):
-    baseline = {"a": 1, "b": {"x": 1}}
-    current = {"a": 1, "c": {"y": 1}}
-    diffs = sorted(libupgradedoccomments.diff_keys(baseline, current))
-    assert ("added", ("c",)) in diffs
-    assert ("removed", ("b",)) in diffs
-
-
-def test_diff_keys_ignores_scalar_value_changes(libupgradedoccomments: ModuleType):
-    baseline = {"a": 1}
-    current = {"a": 2}
-    assert list(libupgradedoccomments.diff_keys(baseline, current)) == []
-
-
-def test_diff_keys_recurses_into_shared_keys(libupgradedoccomments: ModuleType):
-    baseline = {"a": {"x": 1}}
-    current = {"a": {"x": 1, "y": 2}}
-    assert list(libupgradedoccomments.diff_keys(baseline, current)) == [("added", ("a", "y"))]
-
-
-def test_flatten_leaf_keys_collects_nested_leaf_names_only(libupgradedoccomments: ModuleType):
-    node = {"host": "h", "auth": {"user": "u", "password": "p"}}
-    assert libupgradedoccomments.flatten_leaf_keys(node) == {"host", "user", "password"}
-
-
-def test_diff_keys_yields_keys_in_sorted_order(libupgradedoccomments: ModuleType):
-    """Output is sorted, so pair_renames sees the same input order in every process."""
-    names = [f"key{i:02d}" for i in range(20)]
-    baseline = {name: {"x": 1} for name in reversed(names[:10])} | {"shared": dict.fromkeys(reversed(names[:5]), 1)}
-    current = {name: {"x": 1} for name in reversed(names[10:])} | {"shared": dict.fromkeys(reversed(names[5:10]), 1)}
-    diffs = list(libupgradedoccomments.diff_keys(baseline, current))
-    assert diffs == (
-        [("added", (name,)) for name in names[10:]]
-        + [("removed", (name,)) for name in names[:10]]
-        + [("added", ("shared", name)) for name in names[5:10]]
-        + [("removed", ("shared", name)) for name in names[:5]]
-    )
-
-
-def test_flatten_leaf_keys_excludes_intermediate_keys(libupgradedoccomments: ModuleType):
-    """Dict/list-valued keys are not leaves; counting them would inflate pair_renames' similarity ratio."""
-    node = {"a": {"x": 1, "y": [{"z": 2}]}}
-    assert libupgradedoccomments.flatten_leaf_keys(node) == {"x", "z"}
-
-
-def test_pair_renames_ignores_shared_intermediate_keys(libupgradedoccomments: ModuleType):
-    """Sharing only an intermediate key ("auth") is an unrelated add and remove, not a rename."""
-    baseline = {"old": {"auth": {"user": "u", "password": "p"}}}
-    current = {"new": {"auth": {"token": "t"}}}
-    renamed, added, removed = libupgradedoccomments.pair_renames([("new",)], [("old",)], baseline, current)
-    assert renamed == []
-    assert added == [("new",)]
-    assert removed == [("old",)]
-
-
-def test_flatten_leaf_keys_walks_lists(libupgradedoccomments: ModuleType):
-    node = [{"a": 1}, {"b": 2}]
-    assert libupgradedoccomments.flatten_leaf_keys(node) == {"a", "b"}
-
-
-def test_pair_renames_pairs_similar_subtrees(libupgradedoccomments: ModuleType):
-    baseline = {"mi": {"sftp": {"host": "h", "user": "u", "password": "p"}}}
-    current = {"mi": {"transfer": {"host": "h", "user": "u", "password": "p"}}}
-    added = [("mi", "transfer")]
-    removed = [("mi", "sftp")]
-    renamed, added_left, removed_left = libupgradedoccomments.pair_renames(added, removed, baseline, current)
-    assert renamed == [(("mi", "sftp"), ("mi", "transfer"))]
-    assert added_left == [] and removed_left == []
-
-
-def test_pair_renames_leaves_unrelated_add_remove_alone(libupgradedoccomments: ModuleType):
-    baseline = {"a": {"x": 1}}
-    current = {"b": {"totally": "different", "shape": True}}
-    added = [("b",)]
-    removed = [("a",)]
-    renamed, added_left, removed_left = libupgradedoccomments.pair_renames(added, removed, baseline, current)
-    assert renamed == []
-    assert added_left == [("b",)] and removed_left == [("a",)]
 
 
 # --- parse_changes_block ---
@@ -302,6 +219,26 @@ def test_parse_changes_block_parses_numbered_items(libupgradedoccomments: Module
     assert items[0]["app"] == "5.4.3"
     assert items[1]["chart_source"] == "0.0.89"
     assert items[1]["chart"] == "0.0.92"
+
+
+def test_parse_changes_block_parses_items_without_a_version_pair(libupgradedoccomments: ModuleType):
+    text = (
+        "# Changes:\n"
+        "#   1. kiss 3.1.1 (new) (chart 3.1.1, new).\n"
+        "#   2. zac 5.4.4 (digest changed) (chart 1.0.297, unchanged).\n"
+        "#   3. curl 8.1.0 (unchanged).\n"
+    )
+    items = libupgradedoccomments.parse_changes_block(text)
+    assert [(i["name"], i["app_source"], i["app"]) for i in items] == [
+        ("kiss", None, "3.1.1"),
+        ("zac", "5.4.4", "5.4.4"),
+        ("curl", "8.1.0", "8.1.0"),
+    ]
+
+
+def test_parse_changes_block_item_without_a_version_keeps_its_text_as_name(libupgradedoccomments: ModuleType):
+    items = libupgradedoccomments.parse_changes_block("# Changes:\n#   1. keycloak-operator (unchanged).\n")
+    assert [(i["name"], i["app_source"], i["app"]) for i in items] == [("keycloak-operator (unchanged).", None, None)]
 
 
 def test_parse_changes_block_no_header_returns_empty(libupgradedoccomments: ModuleType):
@@ -382,6 +319,12 @@ def test_parse_changes_block_strips_trailing_sentence_period_even_on_a_single_li
     assert len(items) == 1
     assert items[0]["app_source"] == "8.20.0"
     assert items[0]["app"] == "8.21.0"
+
+
+def test_parse_changes_block_strips_a_period_after_a_single_version(libupgradedoccomments: ModuleType):
+    """Regression: a period right after a version without an arrow is not part of the version."""
+    items = libupgradedoccomments.parse_changes_block("# Changes:\n#   1. foo 1.2.3. (unchanged)\n")
+    assert [(i["name"], i["app_source"], i["app"]) for i in items] == [("foo", "1.2.3", "1.2.3")]
 
 
 def test_parse_changes_block_trailing_remark_does_not_get_absorbed_into_last_item(libupgradedoccomments: ModuleType):

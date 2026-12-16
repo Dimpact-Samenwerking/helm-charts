@@ -1,12 +1,12 @@
-"""Pure YAML/text helpers, parse_repo through update_values_yaml."""
+"""Pure YAML/text helpers of update-component-version."""
 
 from pathlib import Path
 from types import ModuleType
 
 import pytest
-import yaml
 
 from lib.chart import values_tag_sha_lines as tag_sha_lines
+from tests.fixture_data import write_chart_dependencies
 
 # --- parse_repo ---
 
@@ -182,7 +182,7 @@ def test_replace_scalar_value_preserves_trailing_comment(ucv: ModuleType):
 
 
 def write_chart_yaml(path, deps):
-    path.write_text(yaml.safe_dump({"dependencies": deps}), encoding="utf-8")
+    write_chart_dependencies(path, deps)
 
 
 def test_update_chart_yaml_bumps_only_matching_dependency(
@@ -215,73 +215,3 @@ def test_update_chart_yaml_missing_dependency_raises(ucv: ModuleType, tmp_path: 
     monkeypatch.setattr(ucv, "CHART_YAML", chart_yaml)
     with pytest.raises(SystemExit):
         ucv.update_chart_yaml("totally-unknown", "9.9.9")
-
-
-# --- update_values_yaml ---
-
-
-def test_update_values_yaml_single_image(ucv: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    values_yaml = tmp_path / "values.yaml"
-    values_yaml.write_text(
-        'zac:\n  image:\n    tag: "5.0.2@sha256:aaaa"\n  opa:\n    image:\n      tag: "1.17.1-static@sha256:bbbb"\n',
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(ucv, "VALUES_YAML", values_yaml)
-    changes = ucv.update_values_yaml("zac", ["image"], {"image": "5.4.3@sha256:cccc"})
-    assert len(changes) == 1
-    updated = values_yaml.read_text(encoding="utf-8")
-    assert '"5.4.3@sha256:cccc"' in updated
-    assert '"1.17.1-static@sha256:bbbb"' in updated  # sidecar untouched
-
-
-def test_update_values_yaml_multi_image_lockstep(ucv: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    values_yaml = tmp_path / "values.yaml"
-    values_yaml.write_text(
-        "zgw-office-addin:\n"
-        "  frontend:\n"
-        "    image:\n"
-        '      tag: "v0.9.313@sha256:aaaa"\n'
-        "  backend:\n"
-        "    image:\n"
-        '      tag: "v0.9.313@sha256:bbbb"\n',
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(ucv, "VALUES_YAML", values_yaml)
-    changes = ucv.update_values_yaml(
-        "zgw-office-addin",
-        ["frontend.image", "backend.image"],
-        {"frontend.image": "v0.9.352@sha256:cccc", "backend.image": "v0.9.352@sha256:dddd"},
-    )
-    assert len(changes) == 2
-    updated = values_yaml.read_text(encoding="utf-8")
-    assert '"v0.9.352@sha256:cccc"' in updated
-    assert '"v0.9.352@sha256:dddd"' in updated
-    assert "v0.9.313" not in updated
-
-
-def test_update_values_yaml_missing_path_raises(ucv: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    values_yaml = tmp_path / "values.yaml"
-    values_yaml.write_text('zac:\n  image:\n    tag: "5.0.2@sha256:aaaa"\n', encoding="utf-8")
-    monkeypatch.setattr(ucv, "VALUES_YAML", values_yaml)
-    with pytest.raises(SystemExit):
-        ucv.update_values_yaml("zac", ["frontend.image"], {"frontend.image": "1.0.0@sha256:zzzz"})
-
-
-# --- _load_split_tag_sha_paths ---
-
-
-def test_load_split_tag_sha_paths_skips_writable_entry_without_sibling_field(
-    ucv: ModuleType, monkeypatch: pytest.MonkeyPatch
-):
-    # A writable entry without sibling_field has no split pin; keeping it
-    # would write a literal "None:" key next to its tag.
-    monkeypatch.setattr(
-        ucv,
-        "digest_pinning_exceptions",
-        lambda _chart_dir: {
-            ("keycloak", "image"): {"sibling_field": "sha", "writable": True},
-            ("zac", "image"): {"sibling_field": None, "writable": True},
-            ("omc", "image"): {"sibling_field": "digest", "writable": False},
-        },
-    )
-    assert ucv._load_split_tag_sha_paths() == {("keycloak", "image"): "sha"}

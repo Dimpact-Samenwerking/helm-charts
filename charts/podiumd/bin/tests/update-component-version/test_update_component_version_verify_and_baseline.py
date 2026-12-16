@@ -1,27 +1,21 @@
-"""verify_component_version, baseline_doc_paths and load_baseline_values."""
+"""verify_component_version, check_chart_version_lockstep and refuse_unwritable_pins."""
 
-import subprocess
-
-from pathlib import Path
 from types import ModuleType
+from types import SimpleNamespace
 
 import pytest
 
-
-def git(*args, cwd):
-    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True)
-
+from tests.fixture_data import SHA256_C
 
 # --- verify_component_version ---
 
 
 def test_verify_component_version_returns_upstream_image_results(ucv: ModuleType, monkeypatch: pytest.MonkeyPatch):
     dep = {"name": "openforms", "alias": "openformulieren", "version": "1.11.0", "repository": "@maykinmedia"}
-    digest = "sha256:" + "c" * 64
+    digest = SHA256_C
 
     monkeypatch.setattr(
-        ucv,
-        "resolve_chart_values",
+        "lib.chart.pull_and_subchart_resolution.resolve_chart_values",
         lambda chart_dir, dep_arg, version, allow_pull=True: (
             {"image": {"repository": "maykinmedia/open-forms"}},
             "pulled",
@@ -31,7 +25,7 @@ def test_verify_component_version_returns_upstream_image_results(ucv: ModuleType
     monkeypatch.setattr(
         ucv,
         "check_image_versions",
-        lambda values, image_paths, app_version: [
+        lambda _chart_dir, _dep, values, pins, app_version: [
             {
                 "path": "image",
                 "repository": "maykinmedia/open-forms",
@@ -42,7 +36,7 @@ def test_verify_component_version_returns_upstream_image_results(ucv: ModuleType
             }
         ],
     )
-    result = ucv.verify_component_version(dep, ["image"], "3.5.6", "1.12.0")
+    result = ucv.verify_component_version(dep, [ucv.PinPath("image", "image.tag")], "3.5.6", "1.12.0")
     assert result == {
         "image": {
             "path": "image",
@@ -58,20 +52,18 @@ def test_verify_component_version_returns_upstream_image_results(ucv: ModuleType
 def test_verify_component_version_exits_on_pull_failure(ucv: ModuleType, monkeypatch: pytest.MonkeyPatch):
     dep = {"name": "openforms", "repository": "@maykinmedia"}
     monkeypatch.setattr(
-        ucv,
-        "resolve_chart_values",
+        "lib.chart.pull_and_subchart_resolution.resolve_chart_values",
         lambda chart_dir, dep_arg, version, allow_pull=True: (None, None, "chart version not found"),
     )
     with pytest.raises(SystemExit):
-        ucv.verify_component_version(dep, ["image"], "3.5.6", "9.9.9")
+        ucv.verify_component_version(dep, [ucv.PinPath("image", "image.tag")], "3.5.6", "9.9.9")
 
 
 def test_verify_component_version_exits_when_image_does_not_exist(ucv: ModuleType, monkeypatch: pytest.MonkeyPatch):
     dep = {"name": "openforms", "repository": "@maykinmedia"}
 
     monkeypatch.setattr(
-        ucv,
-        "resolve_chart_values",
+        "lib.chart.pull_and_subchart_resolution.resolve_chart_values",
         lambda chart_dir, dep_arg, version, allow_pull=True: (
             {"image": {"repository": "maykinmedia/open-forms"}},
             "pulled",
@@ -81,7 +73,7 @@ def test_verify_component_version_exits_when_image_does_not_exist(ucv: ModuleTyp
     monkeypatch.setattr(
         ucv,
         "check_image_versions",
-        lambda values, image_paths, app_version: [
+        lambda _chart_dir, _dep, values, pins, app_version: [
             {
                 "path": "image",
                 "repository": "maykinmedia/open-forms",
@@ -93,7 +85,7 @@ def test_verify_component_version_exits_when_image_does_not_exist(ucv: ModuleTyp
         ],
     )
     with pytest.raises(SystemExit):
-        ucv.verify_component_version(dep, ["image"], "9.9.9", "1.12.0")
+        ucv.verify_component_version(dep, [ucv.PinPath("image", "image.tag")], "9.9.9", "1.12.0")
 
 
 def _checked_repositories(ucv: ModuleType, monkeypatch: pytest.MonkeyPatch, component_values):
@@ -102,17 +94,20 @@ def _checked_repositories(ucv: ModuleType, monkeypatch: pytest.MonkeyPatch, comp
     dep = {"name": "openforms", "alias": "openformulieren", "version": "1.11.0", "repository": "@maykinmedia"}
     upstream = {"image": {"repository": "maykinmedia/open-forms", "tag": "3.5.5"}}
     monkeypatch.setattr(
-        ucv, "resolve_chart_values", lambda chart_dir, dep_arg, version, allow_pull=True: (upstream, "pulled", None)
+        "lib.chart.pull_and_subchart_resolution.resolve_chart_values",
+        lambda chart_dir, dep_arg, version, allow_pull=True: (upstream, "pulled", None),
     )
     checked = []
 
-    def fake_check(values, image_paths, app_version):
+    def fake_check(_chart_dir, _dep, values, pins, app_version):
         repo = values["image"]["repository"]
         checked.append(repo)
         return [{"path": "image", "repository": repo, "host": "x", "repo_path": repo, "exists": True, "digest": None}]
 
     monkeypatch.setattr(ucv, "check_image_versions", fake_check)
-    ucv.verify_component_version(dep, ["image"], "3.5.6", "1.12.0", component_values=component_values)
+    ucv.verify_component_version(
+        dep, [ucv.PinPath("image", "image.tag")], "3.5.6", "1.12.0", component_values=component_values
+    )
     assert upstream == {"image": {"repository": "maykinmedia/open-forms", "tag": "3.5.5"}}, "pulled values mutated"
     return checked
 
@@ -127,97 +122,13 @@ def test_verify_component_version_falls_back_to_upstream_repository(ucv: ModuleT
     assert _checked_repositories(ucv, monkeypatch, component_values) == ["maykinmedia/open-forms"]
 
 
-# --- baseline_doc_paths ---
-
-
-def test_baseline_doc_paths_finds_pair(ucv: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(ucv, "DOC_DIR", tmp_path)
-    write(tmp_path / "4.8.5-to-4.9.0-upgrade.md", "x")
-    write(tmp_path / "4.8.5-to-4.9.0-values-deltas.md", "x")
-    upgrade_path, values_deltas_path = ucv.baseline_doc_paths("4.8.5", "4.9.0")
-    assert upgrade_path == tmp_path / "4.8.5-to-4.9.0-upgrade.md"
-    assert values_deltas_path == tmp_path / "4.8.5-to-4.9.0-values-deltas.md"
-
-
-def test_baseline_doc_paths_missing_values_deltas_is_none(
-    ucv: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-    monkeypatch.setattr(ucv, "DOC_DIR", tmp_path)
-    write(tmp_path / "4.8.5-to-4.9.0-upgrade.md", "x")
-    upgrade_path, values_deltas_path = ucv.baseline_doc_paths("4.8.5", "4.9.0")
-    assert upgrade_path == tmp_path / "4.8.5-to-4.9.0-upgrade.md"
-    assert values_deltas_path is None
-
-
-def test_baseline_doc_paths_no_upgrade_doc_returns_none_none(
-    ucv: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-    monkeypatch.setattr(ucv, "DOC_DIR", tmp_path)
-    assert ucv.baseline_doc_paths("4.8.5", "4.9.0") == (None, None)
-
-
-def test_baseline_doc_paths_no_baseline_returns_none_none(
-    ucv: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-    monkeypatch.setattr(ucv, "DOC_DIR", tmp_path)
-    write(tmp_path / "4.8.5-to-4.9.0-upgrade.md", "x")
-    assert ucv.baseline_doc_paths(None, "4.9.0") == (None, None)
-
-
-def write(path, text):
-    path.write_text(text, encoding="utf-8")
-
-
-# --- load_baseline_values ---
-
-
-def init_git_repo(root):
-    git("init", "-q", cwd=root)
-    git("config", "user.email", "test@example.com", cwd=root)
-    git("config", "user.name", "Test", cwd=root)
-
-
-def test_load_baseline_values_resolves_real_baseline(ucv: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    values_yaml = tmp_path / "values.yaml"
-    init_git_repo(tmp_path)
-    values_yaml.write_text('zac:\n  image:\n    tag: "5.0.2@sha256:aaaa"\n', encoding="utf-8")
-    git("add", "-A", cwd=tmp_path)
-    git("commit", "-q", "-m", "baseline", cwd=tmp_path)
-    git("tag", "podiumd-4.8.5", cwd=tmp_path)
-
-    monkeypatch.setattr(ucv, "VALUES_YAML", values_yaml)
-    assert ucv.load_baseline_values("4.8.5") == {"zac": {"image": {"tag": "5.0.2@sha256:aaaa"}}}
-
-
-def test_load_baseline_values_none_when_baseline_tag_missing(
-    ucv: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-    values_yaml = tmp_path / "values.yaml"
-    init_git_repo(tmp_path)
-    values_yaml.write_text("zac: {}\n", encoding="utf-8")
-    git("add", "-A", cwd=tmp_path)
-    git("commit", "-q", "-m", "only commit, no baseline tag", cwd=tmp_path)
-
-    monkeypatch.setattr(ucv, "VALUES_YAML", values_yaml)
-    assert ucv.load_baseline_values("9.9.9") is None
-
-
-def test_load_baseline_values_none_outside_git_repo(ucv: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    values_yaml = tmp_path / "values.yaml"
-    values_yaml.write_text("zac: {}\n", encoding="utf-8")
-    monkeypatch.setattr(ucv, "VALUES_YAML", values_yaml)
-    assert ucv.load_baseline_values("4.8.5") is None
-
-
 # --- check_chart_version_lockstep ---
 
 
 def test_check_chart_version_lockstep_refuses_differing_versions(
     ucv: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ):
-    monkeypatch.setattr(
-        ucv, "chart_version_lockstep_components", lambda chart_dir: frozenset({"internetaakafhandeling"})
-    )
+    monkeypatch.setattr(ucv, "chart_lockstep_components", lambda chart_dir: frozenset(("internetaakafhandeling",)))
 
     with pytest.raises(SystemExit) as exc_info:
         ucv.check_chart_version_lockstep("internetaakafhandeling", "3.3.3", "3.3.2", no_chart=False)
@@ -227,19 +138,44 @@ def test_check_chart_version_lockstep_refuses_differing_versions(
 
 
 def test_check_chart_version_lockstep_accepts_equal_versions(ucv: ModuleType, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(
-        ucv, "chart_version_lockstep_components", lambda chart_dir: frozenset({"internetaakafhandeling"})
-    )
+    monkeypatch.setattr(ucv, "chart_lockstep_components", lambda chart_dir: frozenset(("internetaakafhandeling",)))
     ucv.check_chart_version_lockstep("internetaakafhandeling", "3.3.3", "3.3.3", no_chart=False)
 
 
 def test_check_chart_version_lockstep_ignores_unregistered_component(ucv: ModuleType, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(
-        ucv, "chart_version_lockstep_components", lambda chart_dir: frozenset({"internetaakafhandeling"})
-    )
+    monkeypatch.setattr(ucv, "chart_lockstep_components", lambda chart_dir: frozenset(("internetaakafhandeling",)))
     ucv.check_chart_version_lockstep("zac", "5.4.3", "1.0.297", no_chart=False)
 
 
 def test_check_chart_version_lockstep_ignores_native_component(ucv: ModuleType, monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(ucv, "chart_version_lockstep_components", lambda chart_dir: frozenset({"frankgateway"}))
+    monkeypatch.setattr(ucv, "chart_lockstep_components", lambda chart_dir: frozenset(("frankgateway",)))
     ucv.check_chart_version_lockstep("frankgateway", "104", "native", no_chart=True)
+
+
+# --- refuse_unwritable_pins ---
+
+
+def _pins_ctx(ucv: ModuleType, chart_name: str, values_key: str) -> SimpleNamespace:
+    return SimpleNamespace(chart_name=chart_name, values_key=values_key, pins=ucv.pin_paths_for(chart_name))
+
+
+def test_refuse_unwritable_pins_refuses_bare_version_fields_without_a_repository_field(
+    ucv: ModuleType, capsys: pytest.CaptureFixture[str]
+):
+    """eck-stack's "*.version" fields have no pin line to rewrite: refused before any registry call."""
+    with pytest.raises(SystemExit) as exc:
+        ucv.refuse_unwritable_pins(_pins_ctx(ucv, "eck-stack", "kiss-eck"))
+    assert exc.value.code == 1
+    out = capsys.readouterr().out
+    assert (
+        "kiss-eck.eck-elasticsearch.version, kiss-eck.eck-kibana.version, kiss-eck.eck-enterprise-search.version "
+        "are bare version fields"
+    ) in out
+
+
+@pytest.mark.parametrize(
+    ("chart_name", "values_key"), [("redis-operator", "redis-operator"), ("zaakafhandelcomponent", "zac")]
+)
+def test_refuse_unwritable_pins_accepts_writable_pins(ucv: ModuleType, chart_name: str, values_key: str):
+    """redis-operator's split fields have their imageName; image blocks are always writable."""
+    ucv.refuse_unwritable_pins(_pins_ctx(ucv, chart_name, values_key))

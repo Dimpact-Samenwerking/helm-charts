@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
+# The help text repeats other scripts' argument explanations on purpose;
+# tests/lib/test_script_help_consistency.py keeps them equal.
+# jscpd:ignore-start
 """
 Bump a component's app image version and Helm chart version.
 
 Checks both versions exist upstream before writing; a version already
 at the requested value is left as is. Refuses when the component is in
 etc/settings.yaml's chart_version_lockstep_components and the two
-versions differ. Writes Chart.yaml and values.yaml, updates the target
-version's docs (upgrade doc, values-deltas, images-<target>.yaml), runs
-fix-helm-doc, re-vendors the bumped sub-chart and runs
-fix-doc-consistency (which also regenerates images-baseline.yaml).
+versions differ. Writes Chart.yaml and values.yaml, runs fix-helm-doc,
+re-vendors the bumped sub-chart and runs fix-doc-consistency, which
+writes the target version's docs (upgrade doc, values-deltas,
+images-<target>.yaml, images-baseline.yaml).
 
 Usage:
     update-component-version <component> <app-version> <chart-version>
@@ -28,6 +31,7 @@ Examples:
 
 Re-render the chart (verify-podiumd) before committing.
 """
+# jscpd:ignore-end
 
 import re
 import sys
@@ -42,21 +46,22 @@ sys.path.insert(0, str(SCRIPT_DIR))
 # pylint: disable=wrong-import-position
 from lib.chart.chart_yaml import ChartDependency
 from lib.chart.chart_yaml import load_chart_dependencies
+from lib.chart.nested_subchart_identity import version_repository_path_for
 from lib.chart.paths import CHART_DIR
 from lib.chart.paths import CHART_YAML
-from lib.chart.paths import DOC_DIR
-from lib.chart.paths import IMAGES_DIR
 from lib.chart.paths import VALUES_YAML
-from lib.chart.pull_and_subchart_resolution import check_image_versions
 from lib.chart.pull_and_subchart_resolution import component_check_values
-from lib.chart.pull_and_subchart_resolution import print_image_version_results
-from lib.chart.pull_and_subchart_resolution import resolve_chart_values
-from lib.chart.registered_paths import chart_version_lockstep_components
-from lib.chart.registered_paths import image_paths_for
+from lib.chart.pull_and_subchart_resolution import own_full_repository
+from lib.chart.pull_and_subchart_resolution import require_image_versions
+from lib.chart.pull_and_subchart_resolution import verify_chart_version
+from lib.chart.registered_paths import PinPath
+from lib.chart.registered_paths import chart_lockstep_components
 from lib.chart.registered_paths import is_native_chart_version
+from lib.chart.registered_paths import pin_paths_for
 from lib.chart.registered_paths import resolve_native_component
 from lib.chart.release_baseline_basics import chart_version as _chart_version
-from lib.chart.release_baseline_basics import upgrade_docs_baseline as _read_upgrade_docs_baseline
+from lib.chart.repo_and_path_resolution import check_image_versions
+from lib.chart.repo_and_path_resolution import pin_repositories
 from lib.chart.values_tag_sha_lines import SiblingWrite
 from lib.chart.values_tag_sha_lines import find_block_end
 from lib.chart.values_tag_sha_lines import find_child_key_line
@@ -73,48 +78,24 @@ from lib.chart.yaml_alias_groups import alias_groups
 from lib.cli import network_errors
 from lib.cli import positional_args
 from lib.cli import print_section
-from lib.component_docs.baseline_doc_stubs import baseline_doc_paths as _baseline_doc_paths
-from lib.component_docs.baseline_doc_stubs import images_manifest_path as _images_manifest_path
-from lib.component_docs.baseline_doc_stubs import load_baseline_state as _load_baseline_state
-from lib.component_docs.baseline_doc_stubs import load_baseline_values as _load_baseline_values
-from lib.component_docs.changes_section import BaselineState
-from lib.component_docs.changes_section import ComponentIdentity
-from lib.component_docs.changes_section import ComponentState
-from lib.component_docs.changes_section import OrderingContext
-from lib.component_docs.changes_section import VersionChange
-from lib.component_docs.changes_section import make_changes_section
-from lib.component_docs.doc_updates import ValuesDeltaEntry
 from lib.component_docs.doc_updates import complete_docs_and_finish
-from lib.component_docs.doc_updates import print_missing_upgrade_doc
-from lib.component_docs.doc_updates import reset_upgrade_doc
-from lib.component_docs.doc_updates import rewrite_upgrade_doc
-from lib.component_docs.doc_updates import write_removed_values_delta_section
-from lib.component_docs.doc_updates import write_values_delta_entry
-from lib.component_docs.images_manifest_entries import ImagePathUpdate
-from lib.component_docs.images_manifest_entries import ManifestUpdateTarget
-from lib.component_docs.images_manifest_entries import remove_component_from_images_manifest
-from lib.component_docs.images_manifest_entries import update_images_manifest
-from lib.component_docs.values_delta_sections import ValuesDeltaOrdering
-from lib.component_docs.values_delta_sections import remove_values_delta_section
-from lib.component_docs.values_delta_sections import values_delta_section_heading
 from lib.dependencies import ensure_vendored_dependencies
 from lib.image.version import PinUpdate
 from lib.image.version import image_basename
 from lib.image.version import plan_image_version_update
+from lib.image.version import print_pin_updates
 from lib.image.version import write_pin_updates
 from lib.procutil import run_script
 from lib.registry import ImagePathTagCheck
-from lib.registry import parse_repo
-from lib.registry import registry_tag_exists
-from lib.settings import digest_pinning_exceptions
-from lib.upgradedoc.resolve_component_row import ResolutionContext
-from lib.upgradedoc.resolve_component_row import compare_component_to_baseline
-from lib.upgradedoc.string_and_parsing_basics import normalize_version
-from lib.upgradedoc.version_cells_and_key_changes import describe_key_changes
+from lib.settings import pin_exception_paths
 from lib.yaml_types import YamlMapping
 from lib.yaml_types import load_yaml_mapping
 
 FIX_HELM_DOC_SCRIPT = SCRIPT_DIR / "fix-helm-doc"
+
+
+# Ends every FAIL line: this script exits before writing.
+REFUSAL_NOTE = " — refusing to change any files"
 
 
 def find_dependency(name_or_alias: str):
@@ -122,19 +103,18 @@ def find_dependency(name_or_alias: str):
     return require_dependency(CHART_YAML, name_or_alias)
 
 
-def _check_and_print_image_versions(values_for_check: YamlMapping, image_paths: list[str], app_version: str):
-    """check_image_versions with FOUND/MISSING output; exits 1 if any is missing. Returns results by path."""
-    image_results = check_image_versions(values_for_check, image_paths, app_version)
-    if not print_image_version_results(image_results, app_version):
-        print()
-        print("FAIL: one or more app image versions do not exist yet — refusing to change any files")
-        sys.exit(1)
-    return {r["path"]: r for r in image_results}
+def _require_image_versions(
+    dep: ChartDependency | None, values_for_check: YamlMapping, pins: list[PinPath], app_version: str
+):
+    """check_image_versions through require_image_versions (exits 1 if any is missing). Returns results by path."""
+    image_results = check_image_versions(CHART_DIR, dep, values_for_check, pins, app_version)
+    require_image_versions(image_results, app_version, fail_note=REFUSAL_NOTE)
+    return {result["path"]: result for result in image_results}
 
 
 def verify_component_version(
     dep: ChartDependency | None,
-    image_paths: list[str],
+    pins: list[PinPath],
     app_version: str,
     chart_version: str | None,
     component_values: YamlMapping | None = None,
@@ -151,22 +131,12 @@ def verify_component_version(
             "directly from values.yaml (see lib.chart.native_components)"
         )
         print(f"\nChecking app version {app_version!r}:")
-        return _check_and_print_image_versions(component_values or {}, image_paths, app_version)
+        return _require_image_versions(None, component_values or {}, pins, app_version)
 
-    chart_name = dep["name"]
-    print(f"=== Checking chart version {chart_version!r} for {chart_name} ===")
-    upstream_values, source, error = resolve_chart_values(CHART_DIR, dep, chart_version)
-    status = "FOUND  " if upstream_values is not None else "MISSING"
-    suffix = f"  ({source})" if upstream_values is not None else f"  ({error})"
-    print(f"  [{status}] {chart_name} {chart_version}{suffix}")
-    if upstream_values is None:
-        print()
-        print("FAIL: chart version does not exist — refusing to change any files")
-        sys.exit(1)
-
+    upstream_values = verify_chart_version(CHART_DIR, dep, chart_version, fail_note=REFUSAL_NOTE)
     values_for_check = component_check_values(upstream_values, component_values)
     print(f"\nChecking app version {app_version!r} for {values_key_of(dep)}:")
-    return _check_and_print_image_versions(values_for_check, image_paths, app_version)
+    return _require_image_versions(dep, values_for_check, pins, app_version)
 
 
 def update_chart_yaml(chart_name: str, new_chart_version: str):
@@ -174,20 +144,18 @@ def update_chart_yaml(chart_name: str, new_chart_version: str):
     lines = CHART_YAML.read_text(encoding="utf-8").splitlines(keepends=True)
     entry_re = re.compile(r"^(\s*)-\s*name:\s*(\S+)\s*$")
     block = None
-    for i, line in enumerate(lines):
-        m = entry_re.match(line)
-        if m and m.group(2) == chart_name:
-            block = (i, len(m.group(1)))
+    for index, line in enumerate(lines):
+        entry_match = entry_re.match(line)
+        if entry_match and entry_match.group(2) == chart_name:
+            block = (index, len(entry_match.group(1)))
             break
     if block is None:
-        msg = f"error: could not find '- name: {chart_name}' in {CHART_YAML}"
-        raise SystemExit(msg)
+        sys.exit(f"error: could not find '- name: {chart_name}' in {CHART_YAML}")
     entry_line, entry_indent = block
     block_end = find_block_end(lines, entry_line, entry_indent)
     version_line = find_child_key_line(lines, "version", entry_indent, entry_line, block_end)
     if version_line is None:
-        msg = f"error: could not find 'version:' under '- name: {chart_name}' in {CHART_YAML}"
-        raise SystemExit(msg)
+        sys.exit(f"error: could not find 'version:' under '- name: {chart_name}' in {CHART_YAML}")
 
     old_line = lines[version_line]
     lines[version_line] = replace_scalar_value(old_line, new_chart_version)
@@ -195,49 +163,9 @@ def update_chart_yaml(chart_name: str, new_chart_version: str):
     return old_line.strip(), lines[version_line].strip()
 
 
-def update_values_yaml(
-    values_key: str, image_paths: list[str], new_tags_by_path: dict[str, str]
-) -> list[tuple[str, str, str]]:
-    """Rewrite each "<values_key>.<path>.tag" line. Returns (dotted_path, old_line, new_line) tuples."""
-    lines = VALUES_YAML.read_text(encoding="utf-8").splitlines(keepends=True)
-    changes: list[tuple[str, str, str]] = []
-    for path in image_paths:
-        dotted = f"{values_key}.{path}.tag"
-        located = locate_dotted_key_line(lines, dotted)
-        if located is None:
-            msg = f"error: could not find '{dotted}' in {VALUES_YAML}"
-            raise SystemExit(msg)
-        line_idx, _ = located
-        old_line = lines[line_idx]
-        lines[line_idx] = replace_scalar_value(old_line, new_tags_by_path[path])
-        changes.append((dotted, old_line.strip(), lines[line_idx].strip()))
-    VALUES_YAML.write_text("".join(lines), encoding="utf-8")
-    return changes
-
-
 def current_chart_version():
     """Chart.yaml's current version."""
     return _chart_version(CHART_YAML)
-
-
-def images_manifest_path(target: str):
-    """images-<target>.yaml under IMAGES_DIR."""
-    return _images_manifest_path(IMAGES_DIR, target)
-
-
-def baseline_doc_paths(upgrade_docs_baseline: str | None, target: str):
-    """Upgrade-path doc paths for `target` under DOC_DIR."""
-    return _baseline_doc_paths(DOC_DIR, upgrade_docs_baseline, target)
-
-
-def load_baseline_values(upgrade_docs_baseline: str):
-    """values.yaml at upgrade_docs_baseline."""
-    return _load_baseline_values(VALUES_YAML, upgrade_docs_baseline)
-
-
-def load_baseline_state(upgrade_docs_baseline: str):
-    """(deps, values) at upgrade_docs_baseline."""
-    return _load_baseline_state(CHART_YAML, VALUES_YAML, upgrade_docs_baseline)
 
 
 @dataclass
@@ -251,12 +179,15 @@ class TargetVersions:
 
 @dataclass
 class ComponentResolution:
-    """no_chart/dep/chart_name/values_key, grouped for BumpContext."""
+    """no_chart/dep/chart_name/values_key and the pin exceptions, grouped for BumpContext."""
 
     no_chart: bool
     dep: ChartDependency | None
     chart_name: str
     values_key: str
+    # This component's pin_exception_paths, by path: a split pin's sibling field, the tag-only pins.
+    split_tag_sha_paths: dict[str, str]
+    tag_only_paths: frozenset[str]
 
 
 def _group_getattr(groups: tuple[object, ...], name: str):
@@ -275,7 +206,7 @@ class BumpContext:
     resolution: ComponentResolution
     deps: list[ChartDependency]
     values: YamlMapping
-    image_paths: list[str]
+    pins: list[PinPath]
 
     def __getattr__(self, name: str):
         return _group_getattr((self.versions, self.resolution), name)
@@ -285,69 +216,16 @@ class BumpContext:
 class TagUpdatePlan:
     """paths_to_update split by tag-update strategy."""
 
-    split_paths: list[str]
-    delegated_paths: list[str]
-    fallback_paths: list[str]
-
-
-@dataclass
-class TagUpdateAccumulator:
-    """Filled in place by the _write_*_tags helpers."""
-
-    new_tags_by_path: dict[str, str]
-    repos: dict[str, str]
-
-
-@dataclass
-class DocPaths:
-    """Upgrade and values-deltas doc paths."""
-
-    upgrade_path: Path | None
-    values_deltas_path: Path | None
-
-
-@dataclass
-class BaselineSnapshot:
-    """Baseline version and, when resolvable, its Chart.yaml/values.yaml."""
-
-    upgrade_docs_baseline: str | None
-    baseline_deps: list[ChartDependency] | None
-    baseline_values: YamlMapping | None
-
-
-@dataclass
-class BaselineComparison:
-    """Result of _resolve_baseline_comparison."""
-
-    old_app: str | None
-    old_chart: str | None
-    reset_to_baseline: bool
-    doc_paths: DocPaths
-    snapshot: BaselineSnapshot
-
-    def __getattr__(self, name: str):
-        return _group_getattr((self.doc_paths, self.snapshot), name)
+    split_paths: list[PinPath]
+    delegated_paths: list[PinPath]
+    fallback_paths: list[PinPath]
+    tag_only_paths: list[PinPath]
 
 
 def _parse_cli_args():
     """(component, app_version, chart_version); exits on -h or a wrong argument count."""
     component, app_version, chart_version = positional_args(__doc__, 3)
     return component, app_version, chart_version
-
-
-# Split "tag:" + sibling ("sha:"/"digest:") pins from settings.yaml
-# digest_pinning.exceptions. Classified before the repository split: these
-# paths also have a "repository:".
-def _load_split_tag_sha_paths() -> dict[tuple[str, str], str]:
-    """(values_key, path) -> sibling_field for writable exceptions with a sibling_field.
-
-    Writable entries without one take the ordinary tag-update route.
-    """
-    return {
-        (tuple_path[0], ".".join(tuple_path[1:])): entry["sibling_field"]
-        for tuple_path, entry in digest_pinning_exceptions(CHART_DIR).items()
-        if entry["writable"] and entry["sibling_field"] is not None
-    }
 
 
 def _resolve_bump_context(component: str, app_version: str, chart_version: str):
@@ -368,19 +246,22 @@ def _resolve_bump_context(component: str, app_version: str, chart_version: str):
         chart_name = dep["name"]
         values_key = values_key_of(dep)
     # Keyed by Chart.yaml name, not alias.
-    image_paths = image_paths_for(chart_name, CHART_DIR)
+    pins = pin_paths_for(chart_name, CHART_DIR)
+    exceptions = pin_exception_paths(CHART_DIR)
+    split = {path: sibling for (key, path), sibling in exceptions.split.items() if key == values_key}
+    tag_only = frozenset(path for key, path in exceptions.tag_only if key == values_key)
     return BumpContext(
         TargetVersions(app_version, chart_version, new_chart),
-        ComponentResolution(no_chart, dep, chart_name, values_key),
+        ComponentResolution(no_chart, dep, chart_name, values_key, split, tag_only),
         deps,
         values,
-        image_paths,
+        pins,
     )
 
 
 def check_chart_version_lockstep(chart_name: str, app_version: str, chart_version: str, *, no_chart: bool) -> None:
     """Exit 1 before any write when a lockstep component's app and chart versions differ."""
-    if no_chart or chart_name not in chart_version_lockstep_components(CHART_DIR):
+    if no_chart or chart_name not in chart_lockstep_components(CHART_DIR):
         return
     if app_version != chart_version:
         print(
@@ -391,11 +272,30 @@ def check_chart_version_lockstep(chart_name: str, app_version: str, chart_versio
         sys.exit(1)
 
 
+def refuse_unwritable_pins(ctx: BumpContext) -> None:
+    """Exit 1 before any registry call when the component has bare version fields this script can't write.
+
+    A bare version field is written as a digest pin through its registered
+    repository field (version_repository_paths, redis-operator's imageName).
+    Without one (eck-stack's "*.version") there is no pin line to rewrite.
+    """
+    if version_repository_path_for(ctx.chart_name, CHART_DIR) is not None:
+        return
+    bare = [f"{ctx.values_key}.{pin.path}" for pin in ctx.pins if not pin.is_image_block]
+    if bare:
+        print(
+            f"FAIL: {', '.join(bare)} are bare version fields without a registered repository field "
+            f"(component_resolution.version_repository_paths); update-component-version can't write "
+            f"them — edit values.yaml by hand"
+        )
+        sys.exit(1)
+
+
 def _verify_versions(ctx: BumpContext):
     """Upfront version check. Returns (upstream_images, chart_unchanged)."""
     upstream_images = verify_component_version(
         None if ctx.no_chart else ctx.dep,
-        ctx.image_paths,
+        ctx.pins,
         ctx.app_version,
         None if ctx.no_chart else ctx.chart_version,
         component_values=mapping_at(ctx.values, ctx.values_key),
@@ -412,75 +312,79 @@ def _verify_versions(ctx: BumpContext):
     return upstream_images, chart_unchanged
 
 
-def _compute_paths_to_update(ctx: BumpContext) -> tuple[list[str], dict[str, str | None]]:
-    """(paths needing a bump, every path's current version); prints a line per path."""
-    paths_to_update: list[str] = []
-    old_app_by_path: dict[str, str | None] = {}
-    for path in ctx.image_paths:
-        current_tag = text_at(ctx.values, f"{ctx.values_key}.{path}.tag") or ""
+def _compute_paths_to_update(ctx: BumpContext) -> list[PinPath]:
+    """The pins needing a bump; prints a line per pin."""
+    paths_to_update: list[PinPath] = []
+    for pin in ctx.pins:
+        current_tag = text_at(ctx.values, f"{ctx.values_key}.{pin.version_key}") or ""
         current_version = current_tag.split("@", 1)[0]
-        old_app_by_path[path] = current_version or None
         if current_version == ctx.app_version:
-            print(f"{ctx.values_key}.{path}: app version already {ctx.app_version} — unchanged")
+            print(f"{ctx.values_key}.{pin.path}: app version already {ctx.app_version} — unchanged")
         else:
-            print(f"{ctx.values_key}.{path}: app version {current_version or '(none)'} -> {ctx.app_version}")
-            paths_to_update.append(path)
-    return paths_to_update, old_app_by_path
+            print(f"{ctx.values_key}.{pin.path}: app version {current_version or '(none)'} -> {ctx.app_version}")
+            paths_to_update.append(pin)
+    return paths_to_update
 
 
-def _classify_paths_to_update(
-    ctx: BumpContext, paths_to_update: list[str], split_tag_sha_paths: dict[tuple[str, str], str]
-) -> TagUpdatePlan:
-    """Classify paths as split tag/sha pins, own "repository:", or sub-chart default."""
-    split_paths: list[str] = []
-    delegated_paths: list[str] = []
-    fallback_paths: list[str] = []
-    for path in paths_to_update:
-        if (ctx.values_key, path) in split_tag_sha_paths:
-            split_paths.append(path)
+def _classify_paths_to_update(ctx: BumpContext, paths_to_update: list[PinPath]) -> TagUpdatePlan:
+    """Classify pins as split tag/sha pins, tag-only pins, own repository, or sub-chart default.
+
+    A bare version field is always podiumd's own pin: it has no "image:"
+    block for a sub-chart default to fill.
+    """
+    split_paths: list[PinPath] = []
+    delegated_paths: list[PinPath] = []
+    fallback_paths: list[PinPath] = []
+    tag_only_paths: list[PinPath] = []
+    for pin in paths_to_update:
+        if pin.path in ctx.resolution.split_tag_sha_paths:
+            split_paths.append(pin)
             continue
-        explicit_repo = text_at(ctx.values, f"{ctx.values_key}.{path}.repository")
-        (delegated_paths if isinstance(explicit_repo, str) and explicit_repo else fallback_paths).append(path)
-    return TagUpdatePlan(split_paths, delegated_paths, fallback_paths)
+        if pin.path in ctx.resolution.tag_only_paths:
+            tag_only_paths.append(pin)
+            continue
+        own = (
+            not pin.is_image_block
+            or own_full_repository(ctx.values, (ctx.values_key, *pin.path.split("."))) is not None
+        )
+        (delegated_paths if own else fallback_paths).append(pin)
+    return TagUpdatePlan(split_paths, delegated_paths, fallback_paths, tag_only_paths)
 
 
 def _write_split_tag_sha_pins(
-    ctx: BumpContext, split_paths: list[str], split_tag_sha_paths: dict[tuple[str, str], str], acc: TagUpdateAccumulator
+    ctx: BumpContext,
+    split_paths: list[PinPath],
+    upstream_images: dict[str, ImagePathTagCheck],
 ) -> None:
-    """Write the split tag/sibling pin pairs for split_paths."""
+    """Write the split tag/sibling pin pairs for split_paths, with the digests the version check found."""
     if not split_paths:
         return
     values_lines = VALUES_YAML.read_text(encoding="utf-8").splitlines(keepends=True)
-    print_section(f"Writing split tag/sha pin(s) for {', '.join(f'{ctx.values_key}.{p}' for p in split_paths)}")
-    for path in split_paths:
-        _write_split_tag_sha_pin(ctx, values_lines, path, split_tag_sha_paths[(ctx.values_key, path)], acc)
+    print_section(
+        f"Writing split tag/sha pin(s) for {', '.join(f'{ctx.values_key}.{pin.path}' for pin in split_paths)}"
+    )
+    for pin in split_paths:
+        sibling_field = ctx.resolution.split_tag_sha_paths[pin.path]
+        write_split_tag_sha_pin(ctx, values_lines, pin.path, sibling_field, upstream_images.get(pin.path))
     VALUES_YAML.write_text("".join(values_lines), encoding="utf-8")
 
 
-def _write_split_tag_sha_pin(
-    ctx: BumpContext, values_lines: list[str], path: str, sibling_field: str, acc: TagUpdateAccumulator
+def write_split_tag_sha_pin(
+    ctx: BumpContext, values_lines: list[str], path: str, sibling_field: str, checked: ImagePathTagCheck | None
 ):
-    """Write one split pin pair into values_lines."""
-    repo = text_at(ctx.values, f"{ctx.values_key}.{path}.repository")
-    if not isinstance(repo, str) or not repo:
-        msg = f"error: no repository found at {ctx.values_key}.{path}.repository in {VALUES_YAML}"
-        raise SystemExit(msg)
-    acc.repos[path] = repo
-    host, repo_path = parse_repo(repo)
-    exists, digest = registry_tag_exists(host, repo_path, ctx.app_version)
-    if not exists or not digest:
-        msg = f"error: {host}/{repo_path}:{ctx.app_version} not found upstream"
-        raise SystemExit(msg)
+    """Write one split pin pair into values_lines; `checked` is check_image_versions' result for `path`."""
+    if checked is None:
+        sys.exit(f"error: no repository found for {ctx.values_key}.{path} in {VALUES_YAML}")
+    host, repo_path, digest = checked["host"], checked["repo_path"], checked["digest"]
+    if not checked["exists"] or not digest:
+        sys.exit(f"error: {host}/{repo_path}:{ctx.app_version} not found upstream")
     digest_hex = digest.split("sha256:", 1)[1]
     located = locate_tag_and_sha(values_lines, ctx.values_key, path, sibling_field)
     if located is None:
-        msg = f"error: could not find '{ctx.values_key}.{path}.tag' in {VALUES_YAML}"
-        raise SystemExit(msg)
-    tag_written = write_tag_and_sha(
+        sys.exit(f"error: could not find '{ctx.values_key}.{path}.tag' in {VALUES_YAML}")
+    write_tag_and_sha(
         values_lines, located, SiblingWrite(ctx.app_version, digest_hex, sibling_field, f"{ctx.values_key}.{path}")
     )
-    if tag_written:
-        acc.new_tags_by_path[path] = f"{ctx.app_version}@sha256:{digest_hex}"
     sibling_idx = located[2]
     print(
         f"  {ctx.values_key}.{path}: {host}/{repo_path}:{ctx.app_version} -> sha256:{digest_hex}"
@@ -493,22 +397,19 @@ class DelegatedUpdate:
     """The resolved, not yet written, pin updates of one basename's delegated paths."""
 
     basename: str
-    paths: list[str]
+    paths: list[PinPath]
     changes: list[PinUpdate]
 
 
-def _delegated_paths_by_basename(
-    ctx: BumpContext, delegated_paths: list[str], acc: TagUpdateAccumulator
-) -> dict[str, list[str]]:
-    """Delegated paths grouped by their repository's basename; records each repository in `acc`."""
-    by_basename: dict[str, list[str]] = {}
-    for path in delegated_paths:
-        repo = text_at(ctx.values, f"{ctx.values_key}.{path}.repository")
+def _delegated_paths_by_basename(ctx: BumpContext, delegated_paths: list[PinPath]) -> dict[str, list[PinPath]]:
+    """Delegated pins grouped by their repository's basename, resolved as check_image_versions does."""
+    repos = dict(pin_repositories(CHART_DIR, ctx.dep, mapping_at(ctx.values, ctx.values_key), delegated_paths))
+    by_basename: dict[str, list[PinPath]] = {}
+    for pin in delegated_paths:
+        repo = repos.get(pin.path)
         if repo is None:
-            msg = f"error: no repository found at {ctx.values_key}.{path}.repository in {VALUES_YAML}"
-            raise SystemExit(msg)
-        acc.repos[path] = repo
-        by_basename.setdefault(image_basename(repo), []).append(path)
+            sys.exit(f"error: no repository found for {ctx.values_key}.{pin.path} in {VALUES_YAML}")
+        by_basename.setdefault(image_basename(repo), []).append(pin)
     return by_basename
 
 
@@ -519,17 +420,18 @@ def _change_for_tag_path(
     for candidate in (tag_path, *groups.get(tag_path, ())):
         if candidate in change_by_path:
             return change_by_path[candidate]
-    msg = (
+    sys.exit(
         f"error: no pin to update for {tag_path}; is it already at the target "
         "version, or does another path share this basename?"
     )
-    raise SystemExit(msg)
 
 
-def _plan_delegated_tags(
-    ctx: BumpContext, delegated_paths: list[str], acc: TagUpdateAccumulator
+def plan_delegated_tags(
+    ctx: BumpContext, delegated_paths: list[PinPath], upstream_images: dict[str, ImagePathTagCheck]
 ) -> list[DelegatedUpdate]:
     """Resolve every delegated path's pins and digests, one call per basename, writing nothing.
+
+    Digests the upfront version check already fetched (upstream_images) are reused, not looked up again.
 
     update_image_version bumps every pin of a basename under the key at once,
     so a second path with that basename, or a path whose tag is a YAML alias,
@@ -538,290 +440,92 @@ def _plan_delegated_tags(
     values_lines = VALUES_YAML.read_text(encoding="utf-8").splitlines()
     groups = alias_groups(VALUES_YAML)
     updates: list[DelegatedUpdate] = []
-    for basename, paths in _delegated_paths_by_basename(ctx, delegated_paths, acc).items():
-        changes = plan_image_version_update(VALUES_YAML, ctx.values_key, basename, ctx.app_version)
-        change_by_path = {dotted_key_path(values_lines, c["line"] - 1): c for c in changes}
-        for path in paths:
-            change = _change_for_tag_path(f"{ctx.values_key}.{path}.tag", change_by_path, groups)
-            acc.new_tags_by_path[path] = f"{change['new_version']}@{change['new_digest']}"
+    for basename, paths in _delegated_paths_by_basename(ctx, delegated_paths).items():
+        changes = plan_image_version_update(
+            VALUES_YAML,
+            ctx.values_key,
+            basename,
+            ctx.app_version,
+            known=upstream_images.values(),
+        )
+        change_by_path = {dotted_key_path(values_lines, change["line"] - 1): change for change in changes}
+        for pin in paths:
+            _change_for_tag_path(f"{ctx.values_key}.{pin.version_key}", change_by_path, groups)
         updates.append(DelegatedUpdate(basename, paths, changes))
     return updates
 
 
-def _write_delegated_tags(ctx: BumpContext, updates: list[DelegatedUpdate]) -> None:
-    """Write the pin updates _plan_delegated_tags resolved."""
+def write_delegated_tags(ctx: BumpContext, updates: list[DelegatedUpdate]) -> None:
+    """Write the pin updates plan_delegated_tags resolved."""
     for update in updates:
-        print_section(
-            f"Updating '{update.basename}' image pin(s) for {', '.join(f'{ctx.values_key}.{p}' for p in update.paths)}"
-        )
-        for c in update.changes:
-            print(f"  values.yaml:{c['line']}  ({c['repository']})")
-            print(f"    {c['old_version']}@{c['old_digest']}")
-            print(f"    {c['new_version']}@{c['new_digest']}")
+        paths = ", ".join(f"{ctx.values_key}.{pin.path}" for pin in update.paths)
+        print_section(f"Updating '{update.basename}' image pin(s) for {paths}")
+        print_pin_updates(update.changes)
         write_pin_updates(VALUES_YAML, update.changes)
 
 
-def _write_fallback_tags(
+def fallback_pin_updates(
+    ctx: BumpContext, pins: list[PinPath], upstream_images: dict[str, ImagePathTagCheck], *, with_digest: bool
+) -> list[PinUpdate]:
+    """The pin updates of pins written from the already-checked upstream images; without a digest unless with_digest."""
+    lines = VALUES_YAML.read_text(encoding="utf-8").splitlines()
+    updates: list[PinUpdate] = []
+    for pin in pins:
+        dotted = f"{ctx.values_key}.{pin.version_key}"
+        located = locate_dotted_key_line(lines, dotted)
+        if located is None:
+            sys.exit(f"error: could not find '{dotted}' in {VALUES_YAML}")
+        checked = upstream_images.get(pin.path)
+        if checked is None or not checked["exists"] or not checked["digest"]:
+            sys.exit(f"error: no repository found at {pin.path}.repository in {ctx.chart_name}'s own values.yaml")
+        old_version, _, old_digest = (text_at(ctx.values, dotted) or "").partition("@")
+        updates.append(
+            PinUpdate(
+                line=located[0] + 1,
+                repository=f"{checked['host']}/{checked['repo_path']}",
+                old_version=old_version,
+                old_digest=old_digest,
+                new_version=ctx.app_version,
+                new_digest=checked["digest"] if with_digest else "",
+            )
+        )
+    return updates
+
+
+def write_fallback_tags(
     ctx: BumpContext,
-    fallback_paths: list[str],
+    fallback_paths: list[PinPath],
     upstream_images: dict[str, ImagePathTagCheck],
-    acc: TagUpdateAccumulator,
+    *,
+    with_digest: bool,
 ) -> None:
-    """Write the already-resolved sub-chart-default digests for fallback_paths."""
+    """Write fallback_paths from the already-checked upstream images: tag@digest, or the tag alone."""
     if not fallback_paths:
         return
-    print_section(f"Using sub-chart default digests for: {', '.join(fallback_paths)}")
-    for path in fallback_paths:
-        r = upstream_images.get(path)
-        if r is None or not r["exists"] or not r["digest"]:
-            msg = f"error: no repository found at {path}.repository in {ctx.chart_name}'s own values.yaml"
-            raise SystemExit(msg)
-        acc.repos[path] = r["repository"]
-        acc.new_tags_by_path[path] = f"{ctx.app_version}@{r['digest']}"
-        print(f"  {ctx.values_key}.{path}: {r['host']}/{r['repo_path']}:{ctx.app_version} -> {r['digest']}")
-    print_section(f"Writing {VALUES_YAML}")
-    for dotted, old_v, new_v in update_values_yaml(ctx.values_key, fallback_paths, acc.new_tags_by_path):
-        print(f"  {dotted}:")
-        print(f"    {old_v}")
-        print(f"    {new_v}")
+    updates = fallback_pin_updates(ctx, fallback_paths, upstream_images, with_digest=with_digest)
+    paths = ", ".join(pin.path for pin in fallback_paths)
+    print_section(
+        f"Using sub-chart default digests for: {paths}" if with_digest else f"Writing tag-only pins for: {paths}"
+    )
+    print_pin_updates(updates)
+    write_pin_updates(VALUES_YAML, updates)
 
 
 def _update_image_tags(
     ctx: BumpContext,
-    paths_to_update: list[str],
-    split_tag_sha_paths: dict[tuple[str, str], str],
+    paths_to_update: list[PinPath],
     upstream_images: dict[str, ImagePathTagCheck],
-) -> tuple[dict[str, str], dict[str, str]]:
-    """Write every path's new tag. Returns (new_tags_by_path, repos)."""
-    acc = TagUpdateAccumulator({}, {})
+) -> None:
+    """Write every pin's new tag."""
     if not paths_to_update:
-        return acc.new_tags_by_path, acc.repos
-    plan = _classify_paths_to_update(ctx, paths_to_update, split_tag_sha_paths)
+        return
+    plan = _classify_paths_to_update(ctx, paths_to_update)
     # Resolve the delegated pins before writing anything, so an error leaves values.yaml untouched.
-    delegated = _plan_delegated_tags(ctx, plan.delegated_paths, acc)
-    _write_split_tag_sha_pins(ctx, plan.split_paths, split_tag_sha_paths, acc)
-    _write_delegated_tags(ctx, delegated)
-    _write_fallback_tags(ctx, plan.fallback_paths, upstream_images, acc)
-    return acc.new_tags_by_path, acc.repos
-
-
-def _resolve_against_baseline(
-    ctx: BumpContext,
-    baseline_deps: list[ChartDependency],
-    baseline_values: YamlMapping | None,
-    friendly: str,
-    upgrade_docs_baseline: str | None,
-):
-    """(old_app, old_chart, reset_to_baseline) against the resolved baseline, as the table row resolves them."""
-    current = ComponentState(load_chart_dependencies(CHART_YAML), load_yaml_mapping(VALUES_YAML))
-    resolution = ResolutionContext(
-        CHART_DIR, current, BaselineState(baseline_deps, baseline_values), upgrade_docs_baseline
-    )
-    old_app, old_chart, reset_to_baseline = compare_component_to_baseline(resolution, friendly)
-    if ctx.no_chart:
-        old_chart = None
-    # Never fall back to images-baseline.yaml: it only tracks ACR-mirror digests.
-    return old_app, old_chart, reset_to_baseline
-
-
-def _resolve_baseline_comparison(
-    ctx: BumpContext, target: str, old_app_by_path: dict[str, str | None], paths_to_update: list[str]
-):
-    """Compare against the git-resolved upgrade_docs_baseline, not the on-disk state.
-
-    Repeated bumps in one cycle then document as one baseline -> final change.
-    """
-    friendly = ctx.values_key
-    # Fallback "old" values when upgrade_docs_baseline can't be resolved.
-    old_chart = None if ctx.no_chart else str(ctx.dep["version"])
-    # First changed path, so a bump of a later image path is not missed.
-    image_path = paths_to_update[0] if paths_to_update else ctx.image_paths[0]
-    old_app = old_app_by_path.get(image_path)
-
-    upgrade_docs_baseline = _read_upgrade_docs_baseline(CHART_DIR)
-    upgrade_path, values_deltas_path = baseline_doc_paths(upgrade_docs_baseline, target)
-
-    baseline_deps = baseline_values = None
-    if upgrade_docs_baseline is not None:
-        baseline_deps, baseline_values = load_baseline_state(upgrade_docs_baseline)
-    reset_to_baseline = False
-    if baseline_deps is not None:
-        old_app, old_chart, reset_to_baseline = _resolve_against_baseline(
-            ctx, baseline_deps, baseline_values, friendly, upgrade_docs_baseline
-        )
-
-    return BaselineComparison(
-        old_app,
-        old_chart,
-        reset_to_baseline,
-        DocPaths(upgrade_path, values_deltas_path),
-        BaselineSnapshot(upgrade_docs_baseline, baseline_deps, baseline_values),
-    )
-
-
-def _documented_paths(ctx: BumpContext, comparison: BaselineComparison, paths_to_update: list[str]) -> list[str]:
-    """The image paths the Changes section lists: those whose baseline version differs from the target.
-
-    Not only the paths this run wrote, so a rerun after a half-finished run
-    documents the same paths. A blank baseline tag counts as the component's
-    resolved baseline app version. Without a resolvable baseline, the paths
-    this run changes.
-    """
-    if comparison.baseline_values is None:
-        return paths_to_update
-    documented: list[str] = []
-    for path in ctx.image_paths:
-        tag = text_at(comparison.baseline_values, f"{ctx.values_key}.{path}.tag")
-        baseline_version = tag.split("@", 1)[0] if isinstance(tag, str) and tag else comparison.old_app
-        if normalize_version(baseline_version) != normalize_version(ctx.app_version):
-            documented.append(path)
-    return documented
-
-
-def _update_upgrade_doc_section(
-    ctx: BumpContext, comparison: BaselineComparison, target: str, paths_to_update: list[str]
-):
-    """Update the upgrade doc's table row and Changes section."""
-    friendly = ctx.values_key
-    if comparison.upgrade_path is None:
-        print_missing_upgrade_doc(comparison.upgrade_docs_baseline, target)
-        return
-
-    ordering = OrderingContext(ctx.deps, ctx.values)
-    if comparison.reset_to_baseline:
-        reset_upgrade_doc(comparison.upgrade_path, friendly, ordering, comparison.upgrade_docs_baseline)
-        return
-
-    change = VersionChange(comparison.old_app, ctx.app_version, comparison.old_chart, ctx.new_chart)
-    identity = ComponentIdentity(friendly, ctx.chart_name, ctx.values_key)
-    section = make_changes_section(identity, target, change, _documented_paths(ctx, comparison, paths_to_update))
-    rewrite_upgrade_doc(comparison.upgrade_path, friendly, change, section, ordering)
-
-
-def _update_values_deltas_change(ctx: BumpContext, comparison: BaselineComparison, friendly: str, text: str):
-    """Write the values-deltas section for key changes since the baseline, if any."""
-    current_values_after = load_yaml_mapping(VALUES_YAML)
-    current_subtree = current_values_after.get(ctx.values_key, {})
-    baseline_values_at_release: YamlMapping | None = (
-        comparison.baseline_values
-        if comparison.baseline_deps is not None
-        else load_baseline_values(comparison.upgrade_docs_baseline)
-    )
-    key_lines: list[str] = []
-    no_baseline_ref = baseline_values_at_release is None
-    if baseline_values_at_release is not None:
-        baseline_subtree = baseline_values_at_release.get(ctx.values_key, {})
-        key_lines = describe_key_changes(ctx.values_key, baseline_subtree, current_subtree)
-
-    # A version-only bump needs no section: the upgrade doc covers it.
-    if key_lines:
-        heading_line = values_delta_section_heading(
-            friendly, comparison.old_app, ctx.app_version, comparison.old_chart, ctx.new_chart
-        )
-        write_values_delta_entry(
-            comparison.values_deltas_path,
-            text,
-            ValuesDeltaEntry(friendly, heading_line, key_lines),
-            ValuesDeltaOrdering(ctx.deps, ctx.values),
-        )
-    else:
-        text, section_removed, kept_user_text = remove_values_delta_section(text, friendly, ctx.deps)
-        if section_removed:
-            write_removed_values_delta_section(
-                comparison.values_deltas_path, text, friendly, kept_user_text=kept_user_text
-            )
-    if no_baseline_ref:
-        print()
-        print(
-            f"  note: could not resolve upgrade_docs_baseline {comparison.upgrade_docs_baseline} to a git ref — "
-            f"skipping added/removed/renamed key detection for values-deltas.md"
-        )
-
-
-def _update_values_deltas_section(ctx: BumpContext, comparison: BaselineComparison):
-    """Update the values-deltas section."""
-    friendly = ctx.values_key
-    if comparison.values_deltas_path is None:
-        if comparison.upgrade_path is not None:
-            print()
-            print(
-                f"No values-deltas.md found for upgrade_docs_baseline {comparison.upgrade_docs_baseline} — "
-                "skipping that update."
-            )
-        return
-
-    text = comparison.values_deltas_path.read_text(encoding="utf-8")
-    if not comparison.reset_to_baseline:
-        _update_values_deltas_change(ctx, comparison, friendly, text)
-        return
-    text, section_removed, kept_user_text = remove_values_delta_section(text, friendly, ctx.deps)
-    comparison.values_deltas_path.write_text(text, encoding="utf-8")
-    outcome = (
-        "kept its hand-written text, removed the generated parts; review it"
-        if kept_user_text
-        else ("removed its section" if section_removed else "nothing to remove")
-    )
-    print_section(f"Updating {comparison.values_deltas_path.name}")
-    print(f"  {friendly} is back at its upgrade_docs_baseline {comparison.upgrade_docs_baseline} version — {outcome}")
-
-
-def _remove_images_manifest_entries(
-    comparison: BaselineComparison, manifest_target: ManifestUpdateTarget, path_update: ImagePathUpdate
-):
-    """Remove the component's manifest entries when it is back at its baseline."""
-    changes_action, entry_removals = remove_component_from_images_manifest(manifest_target, path_update)
-    print_section(f"Updating {manifest_target.images_path.name}")
-    if changes_action:
-        print(
-            f"  {manifest_target.friendly} is back at its upgrade_docs_baseline "
-            f"{comparison.upgrade_docs_baseline} version — removed 'changes:' list entry"
-        )
-    for name in entry_removals:
-        print(f"  removed entry '{name}' (back at its upgrade_docs_baseline version)")
-
-
-def _write_images_manifest_updates(
-    ctx: BumpContext,
-    comparison: BaselineComparison,
-    manifest_target: ManifestUpdateTarget,
-    path_update: ImagePathUpdate,
-):
-    """Update manifest entries for a version change."""
-    change = VersionChange(comparison.old_app, ctx.app_version, comparison.old_chart, ctx.new_chart)
-    # A missing entry is added by the fix-doc-consistency run at the end of main().
-    changes_action, entry_updates, _missing_entries = update_images_manifest(
-        manifest_target, change, path_update, ctx.deps, ctx.values
-    )
-    print_section(f"Updating {manifest_target.images_path.name}")
-    if changes_action:
-        print(f"  {changes_action} 'changes:' list entry")
-    for name in entry_updates:
-        print(f"  updated entry '{name}'")
-
-
-def _update_images_manifest_section(
-    ctx: BumpContext,
-    comparison: BaselineComparison,
-    paths_to_update: list[str],
-    tags: tuple[dict[str, str], dict[str, str]],
-):
-    """Update images-<target>.yaml; `tags` is (new_tags_by_path, repos)."""
-    if not paths_to_update:
-        return
-    new_tags_by_path, repos = tags
-    target = current_chart_version()
-    images_path = images_manifest_path(target)
-    if not images_path.is_file():
-        print()
-        print(f"No images-{target}.yaml found — skipping that update.")
-        return
-
-    manifest_target = ManifestUpdateTarget(images_path, ctx.values_key, ctx.values_key)
-    path_update = ImagePathUpdate(paths_to_update, repos, new_tags_by_path)
-    if comparison.reset_to_baseline:
-        _remove_images_manifest_entries(comparison, manifest_target, path_update)
-    else:
-        _write_images_manifest_updates(ctx, comparison, manifest_target, path_update)
+    delegated = plan_delegated_tags(ctx, plan.delegated_paths, upstream_images)
+    _write_split_tag_sha_pins(ctx, plan.split_paths, upstream_images)
+    write_delegated_tags(ctx, delegated)
+    write_fallback_tags(ctx, plan.fallback_paths, upstream_images, with_digest=True)
+    write_fallback_tags(ctx, plan.tag_only_paths, upstream_images, with_digest=False)
 
 
 def _run_fix_helm_doc() -> None:
@@ -829,48 +533,48 @@ def _run_fix_helm_doc() -> None:
     print_section("Regenerating README.md (fix-helm-doc)")
     result = run_script([sys.executable, str(FIX_HELM_DOC_SCRIPT)])
     if result.returncode != 0:
-        msg = f"error: fix-helm-doc failed (exit {result.returncode}); README.md was not regenerated"
-        raise SystemExit(msg)
+        sys.exit(f"error: fix-helm-doc failed (exit {result.returncode}); README.md was not regenerated")
+
+
+def _write_chart_version(ctx: BumpContext, chart_version: str) -> None:
+    """Write the dependency's new chart version to Chart.yaml."""
+    print_section(f"Writing {CHART_YAML}")
+    old_v, new_v = update_chart_yaml(ctx.chart_name, chart_version)
+    print(f"  {old_v}  ->  {new_v}")
+
+
+def _refresh_readme_charts_docs() -> None:
+    """README.md, then the vendored sub-charts, then the docs."""
+    _run_fix_helm_doc()
+
+    print_section("Re-vendoring changed sub-charts")
+    ensure_vendored_dependencies(CHART_DIR)
+
+    # Writes the docs; last, as its render needs the re-vendored sub-charts.
+    complete_docs_and_finish()
 
 
 def main():
     """CLI entry point."""
     component, app_version, chart_version = _parse_cli_args()
     ensure_vendored_dependencies(CHART_DIR)
-    split_tag_sha_paths = _load_split_tag_sha_paths()
     ctx = _resolve_bump_context(component, app_version, chart_version)
     check_chart_version_lockstep(ctx.chart_name, app_version, chart_version, no_chart=ctx.no_chart)
+    refuse_unwritable_pins(ctx)
 
     upstream_images, chart_unchanged = _verify_versions(ctx)
-    paths_to_update, old_app_by_path = _compute_paths_to_update(ctx)
+    paths_to_update = _compute_paths_to_update(ctx)
 
     if chart_unchanged and not paths_to_update:
         # An earlier run may have written values.yaml/Chart.yaml and stopped before its docs.
         print()
         print("Component is already at the requested versions; completing docs.")
 
-    new_tags_by_path, repos = _update_image_tags(ctx, paths_to_update, split_tag_sha_paths, upstream_images)
+    _update_image_tags(ctx, paths_to_update, upstream_images)
 
     if not chart_unchanged:
-        print_section(f"Writing {CHART_YAML}")
-        old_v, new_v = update_chart_yaml(ctx.chart_name, chart_version)
-        print(f"  {old_v}  ->  {new_v}")
-
-    target = current_chart_version()
-    comparison = _resolve_baseline_comparison(ctx, target, old_app_by_path, paths_to_update)
-
-    _update_upgrade_doc_section(ctx, comparison, target, paths_to_update)
-    _update_values_deltas_section(ctx, comparison)
-    _update_images_manifest_section(ctx, comparison, paths_to_update, (new_tags_by_path, repos))
-
-    _run_fix_helm_doc()
-
-    # The doc steps above only read a vendored .tgz whose version didn't change.
-    print_section("Re-vendoring changed sub-charts")
-    ensure_vendored_dependencies(CHART_DIR)
-
-    # Last: its render needs the re-vendored sub-charts.
-    complete_docs_and_finish()
+        _write_chart_version(ctx, chart_version)
+    _refresh_readme_charts_docs()
 
 
 if __name__ == "__main__":

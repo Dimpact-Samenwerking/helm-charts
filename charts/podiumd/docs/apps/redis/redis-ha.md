@@ -8,7 +8,7 @@ The Redis HA setup uses the [OT-CONTAINER-KIT redis-operator](https://github.com
 
 **Affects:** `redis-operator` v0.24.0 and earlier.
 
-**Upstream fix:** [PR #1720](https://github.com/OT-CONTAINER-KIT/redis-operator/pull/1720) — merged 2026-03-26, **released in `0.25.0`** (2026-05-13) and confirmed still present in `0.26.1`, the version currently pinned in `Chart.yaml`.
+**Upstream fix:** [PR #1720](https://github.com/OT-CONTAINER-KIT/redis-operator/pull/1720) — merged 2026-03-26, **released in `0.25.0`** (2026-05-13) and confirmed still present in `0.27.0`, the version currently pinned in `Chart.yaml`.
 
 **Symptoms:** The operator logs repeat every ~60 seconds:
 
@@ -35,9 +35,14 @@ stacktrace: getRedisServerIP @ internal/k8sutils/redis.go:50
 `templates/redis-ha-label-master.yaml` defines a CronJob that runs every 2 minutes. Each run:
 
 1. Reads the authoritative master from `RedisReplication.status.masterNode`
-2. Compares it to the pod currently carrying `redis-role=master`
-3. If they match — exits immediately (`Labels correct: <pod> is master. Nothing to do.`)
+2. Compares it to every pod currently carrying `redis-role=master`
+3. If exactly that pod carries it — exits immediately (`Labels correct: <pod> is master. Nothing to do.`)
 4. If they differ — applies `redis-role=master` to the CR master pod and `redis-role=slave` to the others
+
+With `masterReadinessCheck` on (the default since 4.10.0) the CronJob is also the only thing that
+removes a stale master label. After a failover the old master can keep `redis-role=master` for a
+while; the readiness check makes it NotReady, and redis-operator v0.27.0 skips pods that aren't
+Ready when it fixes role labels. Keep the CronJob enabled as long as the readiness check is on.
 
 Unlike the previous one-shot Job, the CronJob:
 
@@ -71,13 +76,88 @@ kubectl label pod redis-ha-2 -n podiumd redis-role=slave --overwrite
 
 ---
 
+## Known Bug: redis-operator 0.26.x — replication loop after an unreachable pod
+
+**Affects:** `redis-operator` v0.26.0 (PodiumD 4.9.x).
+
+**Upstream fix:** [PR #1843](https://github.com/OT-CONTAINER-KIT/redis-operator/pull/1843)
+("skip unreachable RedisReplication pods during role discovery", issue #1842), released in
+`0.27.0`, the version in PodiumD 4.10.0.
+
+**Symptoms:** the operator logs these two lines about every 16 seconds, for hours or days:
+
+```text
+"Skipping replication reconfiguration because the current master could not be identified"
+"Creating redis replication by executing replication creation commands"
+```
+
+Every round re-runs `REPLICAOF` on the pods. Each Celery worker blocked on its broker (all
+Maykin workers use `redis-ha-master`) then exits with:
+
+```text
+Unrecoverable error: ResponseError('UNBLOCKED force unblock from blocking operation, instance state changed (master -> replica?)')
+```
+
+So all workers restart over and over. On test-rott (4.9.5, operator v0.26.0) this ran from
+17 October 2026 06:58 UTC until the `redis-ha` pods were recreated on 20 October: the
+Objecten worker restarted 637 times, Open Archiefbeheer 502, Open Klant 495, Open Zaak 436
+and Open Notificaties 131.
+
+**Root cause:** in v0.26.0 one Redis pod that Kubernetes reports as Ready but that does not
+answer over Redis (for example after a node fault) makes the role discovery fail, so the
+operator never finds the master and keeps reconfiguring replication.
+
+**Mitigation in 4.9.x:** delete the `redis-ha` pods so they restart together, or upgrade to
+4.10.0.
+
+---
+
+## Failover safeguards (since 4.10.0)
+
+Three settings under `redis-operator.redis-ha` limit what a failover does to the apps:
+
+| Value | Default | Effect |
+| --- | --- | --- |
+| `topologySpreadConstraints` | `maxSkew: 1` on `kubernetes.io/hostname`, `ScheduleAnyway` | The Redis pods go to different nodes where possible, so one node fault or drain takes out at most one of them. |
+| `pdb` | `enabled: true`, `maxUnavailable: 1` | The operator creates a PodDisruptionBudget: a node drain evicts one Redis pod at a time. |
+| `masterReadinessCheck.enabled` | `true` | A pod labelled `redis-role=master` that reports `role:slave` itself is NotReady, so it drops out of the `redis-ha-master` Service (IN-2961). A pod that reports `role:slave` also closes its client connections older than 10 seconds (podiumd-chart-28, below). |
+
+Why the readiness check: the operator sets the new `redis-role=master` label before it removes
+the old one. For about half a minute the `redis-ha-master` Service then also points at a
+replica, and apps that connect in that window write to a read-only replica (IN-2869). The
+check reads the pod's own labels from a downward API volume (`/etc/podinfo/labels`, refreshed
+by the kubelet) and compares them with `INFO replication`. A correctly labelled replica is never
+NotReady, so StatefulSet rolling updates are not blocked. Without any genuine master the
+Service has no endpoints, and apps get a connection error instead of a rejected write.
+
+A connection an app already holds stays when the pod drops out of the Service. On a fresh
+install that is the common case (podiumd-chart-28): the operator sets up replication only once
+all pods are Ready, and before that it labels every Ready pod `redis-role=master`, because each
+is a standalone master. Apps that start early connect through `redis-ha-master` to a pod that
+then becomes a replica, and every write over that connection fails with `READONLY`; django-redis
+hides the error (`IGNORE_EXCEPTIONS`). So the check also closes, on a pod that reports
+`role:slave`, every client connection older than 10 seconds (`CLIENT KILL TYPE normal MAXAGE
+10`), and the apps reconnect through `redis-ha-master`. No app uses a replica, and the
+operator's, the exporter's and the probe's own connections are younger than that. Holding the
+apps back until replication is up is not possible from this chart: their charts have no init
+containers. (IN-2962 asks Maykin to reconnect on `READONLY`.)
+
+The spread only applies where the scheduler has a choice. The Redis volumes are zonal disks, so
+an existing pod restarts in the zone of its disk; to move a replica, recreate it with a new volume
+as described in the 4.10.0 upgrade guide ("Redis HA: failover safeguards").
+
+---
+
 ## Upgrade path
 
-The `redis-operator` subchart has carried PR #1720 since `0.25.0` (see above) — the chart is now on `0.26.1`, so this is no longer pending. The label-master CronJob is a **candidate for removal**
+The `redis-operator` subchart has carried PR #1720 since `0.25.0` (see above) — the chart is now on `0.27.0`, so this is no longer pending. The label-master CronJob is a **candidate for removal**
 (`redis-operator.redis-ha.labelMasterCronJob.enabled: false`), but this has not been verified in
 practice yet: before disabling it, confirm in a test environment that the operator self-heals
 correctly after a simultaneous pod restart of all three `redis-ha` pods (e.g. during a Helm upgrade
 that touches the StatefulSet). Once verified, disable the CronJob and remove this doc's "Known Bug"
 framing (fold the historical context into a changelog note instead).
+
+With `masterReadinessCheck` enabled the CronJob must stay: it is what removes the master label
+from an old master that the readiness check made NotReady (see above).
 
 Track: [https://github.com/OT-CONTAINER-KIT/redis-operator/releases](https://github.com/OT-CONTAINER-KIT/redis-operator/releases)

@@ -9,6 +9,14 @@ from types import ModuleType
 import pytest
 import yaml
 
+from lib.component_docs.changes_section import DocContext
+from tests.fixture_data import SHA256_A
+from tests.fixture_data import SHA256_B
+from tests.fixture_data import SHA256_C
+from tests.fixture_data import SHA256_D
+from tests.fixture_data import SHA256_E
+from tests.fixture_data import SHA256_F
+
 # --- add_missing_sidecar_rows ---
 
 
@@ -190,7 +198,9 @@ def test_build_changes_section_for_row_without_app_version_is_a_todo_stub(libima
     gets the TODO stub, never a section built from "-"."""
     row = {"name": "curl", "app_source": None, "app": app, "chart_source": None, "chart": "-"}
 
-    section = libimagedocs.build_changes_section_for_row(row, ("sidecar", ("global", "images", "curl")), [], "4.9.2")
+    section = libimagedocs.build_changes_section_for_row(
+        row, ("sidecar", ("global", "images", "curl")), [], DocContext(Path(), "4.9.2")
+    )
 
     assert section == (
         "### curl -\n\nTODO: describe this component's changes — its app version could not be "
@@ -253,238 +263,7 @@ def test_make_image_changes_section_global_image_is_called_shared(libimagedocs: 
     assert "upgrades the shared **curl** image to 8.22.0" in section
 
 
-# --- update_image_manifest ---
-
-
-def write_manifest(path, text):
-    path.write_text(text, encoding="utf-8")
-
-
-def test_update_image_manifest_updates_existing_entry_and_comment(libimagedocs: ModuleType, tmp_path: Path):
-    path = tmp_path / "images-4.9.0.yaml"
-    write_manifest(
-        path,
-        (
-            "# Baseline: podiumd 4.8.5.\n"
-            "#\n"
-            "# One change:\n"
-            "#   1. curl 8.20.0 -> 8.20.0.\n"
-            "#\n\n"
-            "# curl — 8.20.0 -> 8.20.0\n"
-            "- name: curlimages/curl\n"
-            "  url: docker.io/curlimages/curl\n"
-            '  version: "8.20.0"\n'
-            '  digest: "sha256:aaaa"\n'
-        ),
-    )
-    changes_action, entry_updated = libimagedocs.update_image_manifest(
-        path, libimagedocs.ImageBump("curl", "curlimages/curl", "8.20.0", "8.21.0", "sha256:bbbb")
-    )
-    assert changes_action == "updated"
-    assert entry_updated is True
-    text = path.read_text(encoding="utf-8")
-    assert "#   1. curl 8.20.0 -> 8.21.0." in text
-    assert "# curl — 8.20.0 -> 8.21.0" in text
-    assert '"8.21.0"' in text
-    assert '"sha256:bbbb"' in text
-
-
-def test_update_image_manifest_adds_new_changes_item_when_absent(libimagedocs: ModuleType, tmp_path: Path):
-    path = tmp_path / "images-4.9.0.yaml"
-    write_manifest(
-        path,
-        (
-            "# Baseline: podiumd 4.8.5.\n"
-            "#\n"
-            "# One change:\n"
-            "#   1. ZAC 5.0.2 -> 5.4.3 (chart 1.0.297, unchanged).\n"
-            "#\n\n"
-            "- name: zac\n"
-            "  url: ghcr.io/infonl/zaakafhandelcomponent\n"
-            '  version: "5.4.3"\n'
-            '  digest: "sha256:aaaa"\n'
-        ),
-    )
-    changes_action, entry_updated = libimagedocs.update_image_manifest(
-        path, libimagedocs.ImageBump("curl", "curlimages/curl", "8.20.0", "8.21.0", "sha256:bbbb")
-    )
-    assert changes_action == "added"
-    assert entry_updated is False
-    text = path.read_text(encoding="utf-8")
-    # The header's wording is never rewritten into a counted form.
-    assert "# One change:" in text
-    assert "#   2. curl 8.20.0 -> 8.21.0." in text
-
-
-def test_update_image_manifest_new_item_no_baseline_renders_new(libimagedocs: ModuleType, tmp_path: Path):
-    """A new item with no baseline version renders "<new> (new)", not "<new> -> <new>"."""
-    path = tmp_path / "images-4.9.1.yaml"
-    write_manifest(
-        path,
-        (
-            "# Baseline: podiumd 4.9.0.\n"
-            "#\n"
-            "# One change:\n"
-            "#   1. curl 8.20.0 -> 8.21.0.\n"
-            "#\n\n"
-            "- name: curlimages/curl\n"
-            "  url: curlimages/curl\n"
-            '  version: "8.21.0"\n'
-            '  digest: "sha256:bbbb"\n'
-        ),
-    )
-    changes_action, entry_updated = libimagedocs.update_image_manifest(
-        path, libimagedocs.ImageBump("redis", "redis", None, "8.10.1", "sha256:cccc")
-    )
-    assert changes_action == "added"
-    assert entry_updated is False
-    text = path.read_text(encoding="utf-8")
-    assert "redis 8.10.1 (new)." in text
-    assert "8.10.1 -> 8.10.1" not in text
-
-
-def test_update_image_manifest_new_item_uses_values_yaml_order_not_append(libimagedocs: ModuleType, tmp_path: Path):
-    """A new header item is positioned by values.yaml order, not appended.
-
-    Uses lib.upgradedoc.component_order_key, like the upgrade doc's table and
-    Changes sections, so both docs agree on order.
-    """
-    path = tmp_path / "images-4.9.1.yaml"
-    write_manifest(
-        path,
-        (
-            "# One change:\n"
-            "#   1. mi 2.90.0 (new) (chart 1.1.0, new).\n"
-            "#\n\n"
-            "- name: mi-data\n"
-            "  url: example/mi-data\n"
-            '  version: "2.90.0"\n'
-            '  digest: "sha256:aaaa"\n'
-        ),
-    )
-    deps = [{"name": "mi-data", "alias": "mi", "version": "1.1.0"}]
-    values = {
-        "global": {"images": {"redis": {"repository": "bitnami/redis", "tag": "8.0@sha256:bbbb"}}},
-        "mi": {"enabled": False, "image": {"repository": "example/mi-data", "tag": "2.90.0@sha256:aaaa"}},
-    }
-    canonical_names = {"redis": ("global", "images", "redis")}
-
-    changes_action, entry_updated = libimagedocs.update_image_manifest(
-        path,
-        libimagedocs.ImageBump("redis", "bitnami/redis", "7.4", "8.0", "sha256:bbbb"),
-        libimagedocs.OrderingContext(deps, values, canonical_names),
-    )
-
-    assert changes_action == "added"
-    assert entry_updated is False
-    text = path.read_text(encoding="utf-8")
-    # redis ("global:", values.yaml's first key) lands before mi.
-    assert "#   1. redis 7.4 -> 8.0.\n" in text
-    assert "#   2. mi 2.90.0 (new) (chart 1.1.0, new).\n" in text
-    assert text.index("1. redis") < text.index("2. mi")
-
-
-def test_update_image_manifest_recognizes_bare_changes_header(libimagedocs: ModuleType, tmp_path: Path):
-    """The bare "# Changes:" header (no count word) is found via find_images_manifest_changes_header.
-
-    CHANGES_HEADER_RE requires a count word, so the item was silently skipped.
-    """
-    path = tmp_path / "images-4.9.1.yaml"
-    write_manifest(
-        path,
-        (
-            "# Baseline: podiumd 4.9.0.\n"
-            "#\n"
-            "# Changes:\n"
-            "#\n\n"
-            "- name: zac\n"
-            "  url: ghcr.io/infonl/zaakafhandelcomponent\n"
-            '  version: "5.4.3"\n'
-            '  digest: "sha256:aaaa"\n'
-        ),
-    )
-    changes_action, entry_updated = libimagedocs.update_image_manifest(
-        path,
-        libimagedocs.ImageBump("nginx-unprivileged", "nginxinc/nginx-unprivileged", "1.31.3", "1.31.4", "sha256:bbbb"),
-    )
-    assert changes_action == "added"
-    assert entry_updated is False
-    text = path.read_text(encoding="utf-8")
-    assert "#   1. nginx-unprivileged 1.31.3 -> 1.31.4." in text
-
-
-def test_remove_image_manifest_entry_recognizes_bare_changes_header(libimagedocs: ModuleType, tmp_path: Path):
-    """remove_image_manifest_entry also finds the bare "# Changes:" header."""
-    path = tmp_path / "images-4.9.1.yaml"
-    write_manifest(
-        path,
-        (
-            "# Baseline: podiumd 4.9.0.\n"
-            "#\n"
-            "# Changes:\n"
-            "#   1. nginx-unprivileged 1.31.3 -> 1.31.4.\n"
-            "#\n\n"
-            "# nginx-unprivileged — 1.31.3 -> 1.31.4\n"
-            "- name: nginx-unprivileged\n"
-            "  url: docker.io/nginxinc/nginx-unprivileged\n"
-            '  version: "1.31.4"\n'
-            '  digest: "sha256:bbbb"\n'
-        ),
-    )
-    changes_action, entry_removed = libimagedocs.remove_image_manifest_entry(
-        path, "nginx-unprivileged", "nginxinc/nginx-unprivileged"
-    )
-    assert changes_action == "removed"
-    assert entry_removed is True
-    text = path.read_text(encoding="utf-8")
-    assert "nginx-unprivileged 1.31.3 -> 1.31.4." not in text
-    # the entry and its comment are gone, not reset to the baseline version
-    assert "- name:" not in text
-    assert "# nginx-unprivileged — 1.31.3 -> 1.31.4" not in text
-
-
-def test_update_image_manifest_no_matching_entry_reports_not_updated(libimagedocs: ModuleType, tmp_path: Path):
-    path = tmp_path / "images-4.9.0.yaml"
-    write_manifest(
-        path,
-        (
-            "# One change:\n"
-            "#   1. ZAC 5.0.2 -> 5.4.3.\n\n"
-            "- name: zac\n"
-            "  url: ghcr.io/infonl/zaakafhandelcomponent\n"
-            '  version: "5.4.3"\n'
-            '  digest: "sha256:aaaa"\n'
-        ),
-    )
-    _changes_action, entry_updated = libimagedocs.update_image_manifest(
-        path, libimagedocs.ImageBump("curl", "curlimages/curl", "8.20.0", "8.21.0", "sha256:bbbb")
-    )
-    assert entry_updated is False
-
-
-def test_update_image_manifest_matches_entry_by_url_repository(libimagedocs: ModuleType, tmp_path: Path):
-    """The entry is matched by its "url:", not "name:" (may be a short ACR-mirror slug)."""
-    path = tmp_path / "images-4.9.0.yaml"
-    write_manifest(
-        path,
-        (
-            "# One change:\n"
-            "#   1. curl 8.20.0 -> 8.20.0.\n\n"
-            "# curl — 8.20.0 -> 8.20.0\n"
-            "- name: curl\n"
-            "  url: docker.io/curlimages/curl\n"
-            '  version: "8.20.0"\n'
-            '  digest: "sha256:aaaa"\n'
-        ),
-    )
-    _changes_action, entry_updated = libimagedocs.update_image_manifest(
-        path, libimagedocs.ImageBump("curl", "curlimages/curl", "8.20.0", "8.21.0", "sha256:bbbb")
-    )
-    assert entry_updated is True
-    assert '"8.21.0"' in path.read_text(encoding="utf-8")
-
-
-# --- regenerate_images_baseline_manifest ---
+# --- regenerate_images_baseline ---
 
 
 def test_regenerate_images_baseline_manifest_full_enumeration_and_sort_order(libimagedocs: ModuleType, tmp_path: Path):
@@ -495,16 +274,16 @@ def test_regenerate_images_baseline_manifest_full_enumeration_and_sort_order(lib
     ]
     values = {
         "zac": {
-            "image": {"repository": "infonl/zaakafhandelcomponent", "tag": "1.0.297@sha256:" + "a" * 64},
-            "opa": {"image": {"repository": "openpolicyagent/opa", "tag": "0.60.0@sha256:" + "b" * 64}},
+            "image": {"repository": "infonl/zaakafhandelcomponent", "tag": f"1.0.297@{SHA256_A}"},
+            "opa": {"image": {"repository": "openpolicyagent/opa", "tag": f"0.60.0@{SHA256_B}"}},
         },
         "openbao": {
-            "image": {"repository": "openbao/openbao", "tag": "2.0.0@sha256:" + "c" * 64},
+            "image": {"repository": "openbao/openbao", "tag": f"2.0.0@{SHA256_C}"},
         },
     }
     images_baseline_path = tmp_path / "images-baseline.yaml"
 
-    written, skipped, _changed = libimagedocs.regenerate_images_baseline_manifest(
+    written, skipped, _changed = libimagedocs.regenerate_images_baseline(
         tmp_path, deps, values, images_baseline_path, set()
     )
 
@@ -530,16 +309,16 @@ def test_regenerate_images_baseline_manifest_global_images_use_their_own_real_su
     values = {
         "global": {
             "images": {
-                "nginx": {"repository": "nginxinc/nginx-unprivileged", "tag": "1.31.5@sha256:" + "a" * 64},
-                "curl": {"repository": "curlimages/curl", "tag": "8.22.0@sha256:" + "b" * 64},
-                "busybox": {"repository": "library/busybox", "tag": "1.38.0-glibc@sha256:" + "c" * 64},
-                "redis": {"repository": "redis", "tag": "8.10.1@sha256:" + "d" * 64},
+                "nginx": {"repository": "nginxinc/nginx-unprivileged", "tag": f"1.31.5@{SHA256_A}"},
+                "curl": {"repository": "curlimages/curl", "tag": f"8.22.0@{SHA256_B}"},
+                "busybox": {"repository": "library/busybox", "tag": f"1.38.0-glibc@{SHA256_C}"},
+                "redis": {"repository": "redis", "tag": f"8.10.1@{SHA256_D}"},
             }
         }
     }
     images_baseline_path = tmp_path / "images-baseline.yaml"
 
-    written, skipped, _changed = libimagedocs.regenerate_images_baseline_manifest(
+    written, skipped, _changed = libimagedocs.regenerate_images_baseline(
         tmp_path, deps, values, images_baseline_path, set()
     )
 
@@ -560,16 +339,16 @@ def test_regenerate_images_baseline_manifest_collapses_shared_repository(libimag
     deps = [{"name": "zaakafhandelcomponent", "alias": "zac", "version": "1.0.297"}]
     values = {
         "zac": {
-            "image": {"repository": "infonl/zaakafhandelcomponent", "tag": "1.0.297@sha256:" + "a" * 64},
-            "nginx": {"image": {"repository": "nginxinc/nginx-unprivileged", "tag": "1.25.0@sha256:" + "d" * 64}},
+            "image": {"repository": "infonl/zaakafhandelcomponent", "tag": f"1.0.297@{SHA256_A}"},
+            "nginx": {"image": {"repository": "nginxinc/nginx-unprivileged", "tag": f"1.25.0@{SHA256_D}"}},
         },
         "global": {
-            "images": {"nginx": {"repository": "nginxinc/nginx-unprivileged", "tag": "1.25.0@sha256:" + "d" * 64}},
+            "images": {"nginx": {"repository": "nginxinc/nginx-unprivileged", "tag": f"1.25.0@{SHA256_D}"}},
         },
     }
     images_baseline_path = tmp_path / "images-baseline.yaml"
 
-    written, skipped, _changed = libimagedocs.regenerate_images_baseline_manifest(
+    written, skipped, _changed = libimagedocs.regenerate_images_baseline(
         tmp_path, deps, values, images_baseline_path, set()
     )
 
@@ -584,7 +363,7 @@ def test_regenerate_images_baseline_manifest_embedded_digest_used_directly(
 ):
     """A tag with an embedded "@sha256:" digest is used directly, without registry lookup."""
     deps = [{"name": "zaakafhandelcomponent", "alias": "zac", "version": "1.0.297"}]
-    values = {"zac": {"image": {"repository": "infonl/zaakafhandelcomponent", "tag": "1.0.297@sha256:" + "a" * 64}}}
+    values = {"zac": {"image": {"repository": "infonl/zaakafhandelcomponent", "tag": f"1.0.297@{SHA256_A}"}}}
     images_baseline_path = tmp_path / "images-baseline.yaml"
 
     def fail_if_called(chart_dir, repository, version, timeout=None):
@@ -593,7 +372,7 @@ def test_regenerate_images_baseline_manifest_embedded_digest_used_directly(
 
     monkeypatch.setattr(libimagedocs, "cached_tag_exists", fail_if_called)
 
-    written, skipped, _changed = libimagedocs.regenerate_images_baseline_manifest(
+    written, skipped, _changed = libimagedocs.regenerate_images_baseline(
         tmp_path, deps, values, images_baseline_path, set()
     )
 
@@ -614,11 +393,11 @@ def test_regenerate_images_baseline_manifest_live_lookup_for_bare_tag(
 
     def fake_cached_tag_exists(chart_dir, repository, version, timeout=None):
         calls.append((repository, version))
-        return True, "sha256:" + "e" * 64
+        return True, SHA256_E
 
     monkeypatch.setattr(libimagedocs, "cached_tag_exists", fake_cached_tag_exists)
 
-    written, skipped, _changed = libimagedocs.regenerate_images_baseline_manifest(
+    written, skipped, _changed = libimagedocs.regenerate_images_baseline(
         tmp_path, deps, values, images_baseline_path, set()
     )
 
@@ -638,7 +417,7 @@ def test_regenerate_images_baseline_manifest_skips_when_live_lookup_fails(
 
     monkeypatch.setattr(libimagedocs, "cached_tag_exists", lambda chart_dir, repository, version: (False, None))
 
-    written, skipped, _changed = libimagedocs.regenerate_images_baseline_manifest(
+    written, skipped, _changed = libimagedocs.regenerate_images_baseline(
         tmp_path, deps, values, images_baseline_path, set()
     )
 
@@ -653,13 +432,13 @@ def test_regenerate_images_baseline_manifest_wholesale_overwrite(libimagedocs: M
     """A second run replaces the file wholesale; no leftover entries from removed components."""
     images_baseline_path = tmp_path / "images-baseline.yaml"
     deps = [{"name": "zaakafhandelcomponent", "alias": "zac", "version": "1.0.297"}]
-    values = {"zac": {"image": {"repository": "infonl/zaakafhandelcomponent", "tag": "1.0.297@sha256:" + "a" * 64}}}
-    libimagedocs.regenerate_images_baseline_manifest(tmp_path, deps, values, images_baseline_path, set())
+    values = {"zac": {"image": {"repository": "infonl/zaakafhandelcomponent", "tag": f"1.0.297@{SHA256_A}"}}}
+    libimagedocs.regenerate_images_baseline(tmp_path, deps, values, images_baseline_path, set())
     assert "infonl/zaakafhandelcomponent" in images_baseline_path.read_text(encoding="utf-8")
 
     new_deps = [{"name": "openbao", "version": "2.0.0"}]
-    new_values = {"openbao": {"image": {"repository": "openbao/openbao", "tag": "2.0.0@sha256:" + "f" * 64}}}
-    written, skipped, changed = libimagedocs.regenerate_images_baseline_manifest(
+    new_values = {"openbao": {"image": {"repository": "openbao/openbao", "tag": f"2.0.0@{SHA256_F}"}}}
+    written, skipped, changed = libimagedocs.regenerate_images_baseline(
         tmp_path, new_deps, new_values, images_baseline_path, set()
     )
 
@@ -677,16 +456,16 @@ def test_regenerate_images_baseline_manifest_second_identical_run_does_not_rewri
     """An identical second run leaves the file untouched and reports changed=False (no git churn)."""
     images_baseline_path = tmp_path / "images-baseline.yaml"
     deps = [{"name": "zaakafhandelcomponent", "alias": "zac", "version": "1.0.297"}]
-    values = {"zac": {"image": {"repository": "infonl/zaakafhandelcomponent", "tag": "1.0.297@sha256:" + "a" * 64}}}
+    values = {"zac": {"image": {"repository": "infonl/zaakafhandelcomponent", "tag": f"1.0.297@{SHA256_A}"}}}
 
-    written1, _skipped1, changed1 = libimagedocs.regenerate_images_baseline_manifest(
+    written1, _skipped1, changed1 = libimagedocs.regenerate_images_baseline(
         tmp_path, deps, values, images_baseline_path, set()
     )
     assert changed1 is True
     text_after_first = images_baseline_path.read_text(encoding="utf-8")
     mtime_after_first = images_baseline_path.stat().st_mtime_ns
 
-    written2, skipped2, changed2 = libimagedocs.regenerate_images_baseline_manifest(
+    written2, skipped2, changed2 = libimagedocs.regenerate_images_baseline(
         tmp_path, deps, values, images_baseline_path, set()
     )
 
@@ -706,28 +485,28 @@ def test_regenerate_images_baseline_manifest_blank_line_between_entries_not_at_e
         {"name": "openbao", "version": "2.0.0"},
     ]
     values = {
-        "zac": {"image": {"repository": "infonl/zaakafhandelcomponent", "tag": "1.0.297@sha256:" + "a" * 64}},
-        "openbao": {"image": {"repository": "openbao/openbao", "tag": "2.0.0@sha256:" + "c" * 64}},
+        "zac": {"image": {"repository": "infonl/zaakafhandelcomponent", "tag": f"1.0.297@{SHA256_A}"}},
+        "openbao": {"image": {"repository": "openbao/openbao", "tag": f"2.0.0@{SHA256_C}"}},
     }
     images_baseline_path = tmp_path / "images-baseline.yaml"
 
-    written, skipped, _changed = libimagedocs.regenerate_images_baseline_manifest(
+    written, skipped, _changed = libimagedocs.regenerate_images_baseline(
         tmp_path, deps, values, images_baseline_path, set()
     )
 
     assert skipped == []
     assert written == 2
     text = images_baseline_path.read_text(encoding="utf-8")
-    assert '  digest: "sha256:' + "a" * 64 + '"\n\n- name: openbao/openbao\n' in text
+    assert f'  digest: "{SHA256_A}"\n\n- name: openbao/openbao\n' in text
     assert not text.endswith("\n\n")
     assert text.endswith("\n")
 
 
-# --- regenerate_images_baseline_manifest — subchart-default-only images (render-gate) ---
+# --- regenerate_images_baseline — subchart-default-only images (render-gate) ---
 #
 # A dependency image relying only on its vendored default (e.g. eck-operator, null
-# tag) is invisible to find_all_image_and_version_paths; these tests cover the
-# find_unresolved_subchart_images augmentation, gated on rendered_paths.
+# tag) is invisible to find_image_and_version_paths; these tests cover the
+# find_unresolved_images augmentation, gated on rendered_paths.
 
 
 def make_subchart_tgz(charts_dir, name, version, values, chart_yaml=None):
@@ -760,11 +539,9 @@ def test_regenerate_images_baseline_manifest_includes_subchart_default_only_imag
         chart_yaml={"name": "eck-operator", "version": "3.5.0", "appVersion": "3.5.0"},
     )
     images_baseline_path = tmp_path / "images-baseline.yaml"
-    monkeypatch.setattr(
-        libimagedocs, "cached_tag_exists", lambda chart_dir, repository, version: (True, "sha256:" + "a" * 64)
-    )
+    monkeypatch.setattr(libimagedocs, "cached_tag_exists", lambda chart_dir, repository, version: (True, SHA256_A))
 
-    written, skipped, _changed = libimagedocs.regenerate_images_baseline_manifest(
+    written, skipped, _changed = libimagedocs.regenerate_images_baseline(
         tmp_path, deps, values, images_baseline_path, {"podiumd/charts/eck-operator"}
     )
 
@@ -791,7 +568,7 @@ def test_regenerate_images_baseline_manifest_excludes_subchart_default_only_imag
     )
     images_baseline_path = tmp_path / "images-baseline.yaml"
 
-    written, skipped, _changed = libimagedocs.regenerate_images_baseline_manifest(
+    written, skipped, _changed = libimagedocs.regenerate_images_baseline(
         tmp_path, deps, values, images_baseline_path, set()
     )
 
@@ -814,7 +591,7 @@ def test_regenerate_images_baseline_manifest_blank_tag_override_not_treated_as_s
     )
     images_baseline_path = tmp_path / "images-baseline.yaml"
 
-    written, skipped, _changed = libimagedocs.regenerate_images_baseline_manifest(
+    written, skipped, _changed = libimagedocs.regenerate_images_baseline(
         tmp_path, deps, values, images_baseline_path, {"podiumd/charts/openbao"}
     )
 
@@ -833,5 +610,5 @@ def test_historical_lookup_matches_an_older_bare_name_by_its_url(
         '- name: python\n  url: docker.io/library/python\n  version: "3.14.7-slim"\n  digest: "sha256:aaaa"\n',
         encoding="utf-8",
     )
-    version = libcharthistoricalbaselines.historical_app_version_for_repository(tmp_path, "library/python")
+    version = libcharthistoricalbaselines.historical_repo_app_version(tmp_path, "library/python")
     assert version == "3.14.7-slim"

@@ -4,6 +4,7 @@ Export the release component tables of a Confluence page to a CSV file.
 
 Writes charts/podiumd/etc/release-table.csv, one row per component, with
 its component name and alias resolved against Chart.yaml and values.yaml.
+Rows named in etc/settings.yaml release_table.ignored_rows are left out.
 
 Authentication: your Atlassian email plus a classic API token (a scoped
 token does not work). Create one under profile icon > Account settings >
@@ -22,6 +23,7 @@ import getpass
 import os
 import sys
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -35,7 +37,8 @@ from lib.chart.release_baseline_basics import chart_version as read_chart_versio
 from lib.cli import check_output_path
 from lib.cli import read_user_file
 from lib.confluence_tables import ReleaseColumns
-from lib.confluence_tables import TableCell
+from lib.confluence_tables import TableRows
+from lib.confluence_tables import VersieGroup
 from lib.confluence_tables import effective_header_row_count
 from lib.confluence_tables import expand_grid
 from lib.confluence_tables import extract_tables
@@ -44,7 +47,7 @@ from lib.confluence_tables import find_versie_groups
 from lib.confluence_tables import header_paths
 from lib.confluence_tables import is_semver_compatible
 from lib.confluence_tables import major_minor
-from lib.confluence_tables import missing_required_release_columns
+from lib.confluence_tables import missing_release_columns
 from lib.confluence_tables import select_release_columns
 from lib.confluence_tables import tables_under_headings
 from lib.release_table.component_resolution import DependencyNames
@@ -54,7 +57,10 @@ from lib.release_table.component_resolution import global_image_names
 from lib.release_table.component_resolution import native_component_keys
 from lib.release_table.component_resolution import orphan_values_yaml_keys
 from lib.release_table.csv_rows import CSV_HEADER
+from lib.release_table.csv_rows import release_table_records
 from lib.release_table.image_basenames import resolve_image_basenames
+from lib.settings import release_table_ignored_rows
+from lib.upgradedoc.string_and_parsing_basics import normalize_name
 
 DEFAULT_OUTPUT = CHART_DIR / "etc" / "release-table.csv"
 
@@ -75,7 +81,25 @@ SECTION_SUFFIX = " component versies"
 MAX_HEADER_ROW_PROBE = 2
 
 
-def resolve_header_row_count(rows: list[list[TableCell]], grid: list[list[str]]) -> int:
+def _complete_header_depths(grid: list[list[str]], base: int) -> Iterator[tuple[int, ReleaseColumns]]:
+    """Each header depth, from `base` up to MAX_HEADER_ROW_PROBE rows deeper,
+    whose columns hold every required one."""
+    deepest = min(base + MAX_HEADER_ROW_PROBE, len(grid))
+    for count in range(base, deepest + 1):
+        columns = select_release_columns(header_paths(grid, count))
+        if not missing_release_columns(columns):
+            yield count, columns
+
+
+def _has_extra_optional_column(columns: ReleaseColumns, best_columns: ReleaseColumns) -> bool:
+    """True when `columns` resolves an optional column that `best_columns` lacks."""
+    return any(
+        columns[key] is not None and best_columns[key] is None
+        for key in ("vendor", "used_by", "source_helm", "target_helm")
+    )
+
+
+def resolve_header_row_count(rows: TableRows, grid: list[list[str]]) -> int:
     """effective_header_row_count, extended by up to MAX_HEADER_ROW_PROBE rows
     until every required column resolves; the base count if none does.
 
@@ -84,22 +108,10 @@ def resolve_header_row_count(rows: list[list[TableCell]], grid: list[list[str]])
     satisfies the required columns before reaching the "Used by" row."""
     base = effective_header_row_count(rows, grid)
     best_count, best_columns = None, None
-    for extra in range(MAX_HEADER_ROW_PROBE + 1):
-        count = base + extra
-        if count > len(grid):
-            break
-        columns = select_release_columns(header_paths(grid, count))
-        if missing_required_release_columns(columns):
-            continue
-        if best_columns is None:
+    for count, columns in _complete_header_depths(grid, base):
+        if best_columns is None or _has_extra_optional_column(columns, best_columns):
             best_count, best_columns = count, columns
-            continue
-        if any(
-            columns[key] is not None and best_columns[key] is None
-            for key in ("vendor", "used_by", "source_helm", "target_helm")
-        ):
-            best_count, best_columns = count, columns
-    return best_count if best_count is not None else base
+    return base if best_count is None else best_count
 
 
 def parse_args():
@@ -144,7 +156,7 @@ def section_name(heading: str):
     return heading.removesuffix(SECTION_SUFFIX)
 
 
-def check_target_matches_chart_version(target_labels: list[str], chart_dir: Path) -> None:
+def check_target_chart_version(target_labels: list[str], chart_dir: Path) -> None:
     """Warn on stderr for each target label whose MAJOR.MINOR differs from Chart.yaml's version.
 
     Never raises. Silent only when chart_dir has no Chart.yaml (tests); an
@@ -202,33 +214,28 @@ def recompute_image_basenames(csv_path: Path, chart_dir: Path) -> list[tuple[str
     return changes
 
 
-def _read_csv_rows(csv_path: Path) -> list[list[str]]:
-    """Data rows of `csv_path`; SystemExit if missing or header is not CSV_HEADER."""
+# One release-table.csv data row, cells in CSV_HEADER order.
+type CsvRow = list[str]
+
+
+def _read_csv_rows(csv_path: Path) -> list[CsvRow]:
+    """Data rows of `csv_path`; SystemExit if missing or its header is not CSV_HEADER."""
     if not csv_path.is_file():
-        msg = f"error: {csv_path} does not exist — nothing to recompute"
-        raise SystemExit(msg)
-    with csv_path.open(newline="", encoding="utf-8") as f:
-        reader = csv.reader(f)
-        header = next(reader, None)
-        if header != CSV_HEADER:
-            msg = (
-                f"error: {csv_path}'s header doesn't match the expected CSV_HEADER — "
-                f"refusing to recompute a file this script didn't write"
-            )
-            raise SystemExit(msg)
-        return list(reader)
+        sys.exit(f"error: {csv_path} does not exist — nothing to recompute")
+    return [values for _line_num, values in release_table_records(csv_path)]
 
 
-def _write_csv_rows(csv_path: Path, rows: list[list[str]]):
+def _write_csv_rows(csv_path: Path, rows: list[CsvRow]):
     """Writes CSV_HEADER + `rows` to `csv_path`, LF-terminated."""
-    with csv_path.open("w", newline="", encoding="utf-8") as f:
-        writer = csv.writer(f, lineterminator="\n")
+    with csv_path.open("w", newline="", encoding="utf-8") as handle:
+        # csv defaults to CRLF; LF so re-exports produce no spurious diffs.
+        writer = csv.writer(handle, lineterminator="\n")
         writer.writerow(CSV_HEADER)
         writer.writerows(rows)
 
 
 def _apply_new_basenames(
-    rows: list[list[str]], new_basenames: list[str], basename_idx: int, name_idx: int, component_idx: int
+    rows: list[CsvRow], new_basenames: list[str], basename_idx: int, name_idx: int, component_idx: int
 ) -> list[tuple[str, str, str, str]]:
     """Set image_basename (at basename_idx) from `new_basenames`; return [(name, component, old, new), ...] changes."""
     changes: list[tuple[str, str, str, str]] = []
@@ -240,7 +247,7 @@ def _apply_new_basenames(
     return changes
 
 
-def apply_native_helm_marker(rows: list[list[str]]) -> None:
+def apply_native_helm_marker(rows: list[CsvRow]) -> None:
     """Set both helm columns to "NATIVE" on primary rows of a single resolved component with no helm versions.
 
     Distinguishes a component without its own Helm chart (e.g. frankgateway)
@@ -248,7 +255,7 @@ def apply_native_helm_marker(rows: list[list[str]]) -> None:
     """
     for row in rows:
         used_by, component = row[CSV_HEADER.index("used_by")], row[CSV_HEADER.index("component")]
-        if used_by or component in ("MULTIPLE", "UNKNOWN", ""):
+        if used_by or component in {"MULTIPLE", "UNKNOWN", ""}:
             continue
         source_idx, target_idx = CSV_HEADER.index("source_version_helm"), CSV_HEADER.index("target_version_helm")
         if not row[source_idx] and not row[target_idx]:
@@ -264,8 +271,7 @@ def resolve_token(args: argparse.Namespace):
     if args.token_file:
         token = read_user_file(Path(args.token_file).expanduser(), "--token-file").strip()
         if not token:
-            msg = f"error: --token-file {args.token_file} is empty"
-            raise SystemExit(msg)
+            sys.exit(f"error: --token-file {args.token_file} is empty")
         return token
     if args.token:
         return args.token
@@ -274,24 +280,48 @@ def resolve_token(args: argparse.Namespace):
         return env_token
     try:
         return getpass.getpass("Confluence API token: ")
-    except (KeyboardInterrupt, EOFError) as e:
-        msg = "error: no Confluence API token given"
-        raise SystemExit(msg) from e
+    except (KeyboardInterrupt, EOFError):
+        sys.exit("error: no Confluence API token given")
 
 
 @dataclass
 class ComponentResolutionContext:
-    """component_and_alias inputs, resolved once and shared by every row."""
+    """component_and_alias inputs and the ignored row names, resolved once and shared by every row."""
 
     dependencies: list[DependencyNames]
     orphan_keys: list[DependencyNames]
     global_keys: list[str]
     native_keys: list[DependencyNames]
+    ignored_names: frozenset[str]
 
 
-def extract_release_rows(
-    html: str, headings: list[str] | None = None, chart_dir: Path | None = None
-) -> list[list[str]]:
+def _resolution_context(chart_dir: Path) -> ComponentResolutionContext:
+    """The chart's names that release-table rows resolve against."""
+    dependencies = chart_dependencies(chart_dir)
+    return ComponentResolutionContext(
+        dependencies,
+        orphan_values_yaml_keys(chart_dir, dependencies),
+        global_image_names(chart_dir),
+        native_component_keys(chart_dir),
+        # An entry without letters or digits would match every row with an empty name.
+        frozenset(filter(None, (normalize_name(name) for name in release_table_ignored_rows(chart_dir)))),
+    )
+
+
+def _matching_tables(html: str, headings: list[str]) -> list[tuple[str, TableRows]]:
+    """The page's tables directly under one of `headings`; exits when there are none."""
+    all_tables = extract_tables(html)
+    if not all_tables:
+        sys.exit("error: no <table> found on that page")
+
+    matching = tables_under_headings(all_tables, headings)
+    print(f"Found {len(all_tables)} table(s) on the page, {len(matching)} under a matching heading")
+    if not matching:
+        sys.exit(f"error: no table found directly under any of: {', '.join(headings)}")
+    return matching
+
+
+def extract_release_rows(html: str, headings: list[str] | None = None, chart_dir: Path | None = None) -> list[CsvRow]:
     """CSV data rows from every table under one of `headings` that has the required App columns.
 
     Tables without a Helm column export blank helm cells (see
@@ -302,49 +332,32 @@ def extract_release_rows(
     """
     headings = headings or DEFAULT_HEADINGS
     chart_dir = chart_dir or CHART_DIR
-    dependencies = chart_dependencies(chart_dir)
-    context = ComponentResolutionContext(
-        dependencies,
-        orphan_values_yaml_keys(chart_dir, dependencies),
-        global_image_names(chart_dir),
-        native_component_keys(chart_dir),
-    )
-    all_tables = extract_tables(html)
-    if not all_tables:
-        msg = "error: no <table> found on that page"
-        raise SystemExit(msg)
-
-    matching = tables_under_headings(all_tables, headings)
-    print(f"Found {len(all_tables)} table(s) on the page, {len(matching)} under a matching heading")
-    if not matching:
-        msg = f"error: no table found directly under any of: {', '.join(headings)}"
-        raise SystemExit(msg)
-
+    context = _resolution_context(chart_dir)
+    matching = _matching_tables(html, headings)
     rows_out, unknown_count, target_labels = _rows_for_tables(matching, context)
 
-    check_target_matches_chart_version(target_labels, chart_dir)
+    check_target_chart_version(target_labels, chart_dir)
 
     if not rows_out:
-        msg = (
+        sys.exit(
             "error: every matching-heading table was missing a required column "
             "(source/target Versie ... App) — see the skip reason(s) above"
         )
-        raise SystemExit(msg)
     if unknown_count:
         print(f"{unknown_count} version value(s) were not semver-compatible — replaced with UNKNOWN")
 
     _insert_resolved_basenames(rows_out, chart_dir)
     apply_native_helm_marker(rows_out)
-    _warn_duplicate_component_basename_pairs(rows_out)
+    _warn_duplicate_basename_pairs(rows_out)
 
     return rows_out
 
 
 def _rows_for_tables(
-    matching: list[tuple[str, list[list[TableCell]]]], context: ComponentResolutionContext
-) -> tuple[list[list[str]], int, list[str]]:
+    matching: list[tuple[str, TableRows]], context: ComponentResolutionContext
+) -> tuple[list[CsvRow], int, list[str]]:
     """(all data rows, non-semver cell count, target labels) over every matched table."""
-    rows_out: list[list[str]] = []
+    rows_out: list[CsvRow] = []
     unknown_count = 0
     target_labels: list[str] = []
     for heading, rows in matching:
@@ -357,8 +370,8 @@ def _rows_for_tables(
 
 
 def _rows_for_table(
-    heading: str, rows: list[list[TableCell]], context: ComponentResolutionContext
-) -> tuple[list[list[str]], int, str | None]:
+    heading: str, rows: TableRows, context: ComponentResolutionContext
+) -> tuple[list[CsvRow], int, str | None]:
     """(rows without image_basename, non-semver cell count, target label) for one table.
 
     ([], 0, label) when a required column is missing. Prints a one-line report.
@@ -366,29 +379,50 @@ def _rows_for_table(
     grid = expand_grid(rows)
     header_row_count = resolve_header_row_count(rows, grid)
     paths = header_paths(grid, header_row_count)
-    groups = find_versie_groups(paths)
-    target_label = groups[1][0] if len(groups) == 2 else None
+    target_label = _target_label(find_versie_groups(paths))
     columns = select_release_columns(paths)
-    missing = missing_required_release_columns(columns)
+    missing = missing_release_columns(columns)
     if missing:
         print(f'"{heading}": skipped (missing required column(s): {", ".join(missing)})')
         return [], 0, target_label
 
-    rows_out: list[list[str]] = []
+    rows_out, unknown_count, ignored_count = _release_rows(grid[header_row_count:], heading, columns, context)
+    ignored_suffix = f", {ignored_count} ignored (release_table.ignored_rows)" if ignored_count else ""
+    print(f'"{heading}": {len(rows_out)} row(s) matched{ignored_suffix}')
+    return rows_out, unknown_count, target_label
+
+
+def _target_label(groups: list[VersieGroup]) -> str | None:
+    """The second (target) "Versie ..." group's label when there are exactly two groups."""
+    match groups:
+        case [_, (label, _)]:
+            return label
+        case _:
+            return None
+
+
+def _release_rows(
+    data_rows: list[CsvRow], heading: str, columns: ReleaseColumns, context: ComponentResolutionContext
+) -> tuple[list[CsvRow], int, int]:
+    """(rows without image_basename, non-semver cell count, ignored row count); blank rows are skipped."""
+    rows_out: list[CsvRow] = []
     unknown_count = 0
-    for data_row in grid[header_row_count:]:
+    ignored_count = 0
+    for data_row in data_rows:
         if not any(cell.strip() for cell in data_row):
+            continue
+        if normalize_name(_column_text(data_row, columns["first"])) in context.ignored_names:
+            ignored_count += 1
             continue
         row, row_unknown_count = _release_row_from_data_row(data_row, heading, columns, context)
         rows_out.append(row)
         unknown_count += row_unknown_count
-    print(f'"{heading}": {len(rows_out)} row(s) matched')
-    return rows_out, unknown_count, target_label
+    return rows_out, unknown_count, ignored_count
 
 
 def _column_text(data_row: list[str], index: int | None) -> str:
     """Cell at `index`, "" when the table lacks the column (None)."""
-    return data_row[index] if index is not None else ""
+    return "" if index is None else data_row[index]
 
 
 def _release_row_from_data_row(
@@ -416,11 +450,11 @@ def _release_row_from_data_row(
     for column_name, value in zip(version_columns, versions, strict=False):
         if value == "UNKNOWN":
             print(f'WARNING: "{name}": {column_name} is not semver-compatible — replaced with UNKNOWN')
-    unknown_count = sum(1 for v in versions if v == "UNKNOWN")
+    unknown_count = versions.count("UNKNOWN")
     return [section_name(heading), vendor, used_by, name, component, alias, *versions], unknown_count
 
 
-def _insert_resolved_basenames(rows_out: list[list[str]], chart_dir: Path) -> None:
+def _insert_resolved_basenames(rows_out: list[CsvRow], chart_dir: Path) -> None:
     """Insert each row's image_basename.
 
     Warns for MULTIPLE rows without one: nothing downstream would catch the
@@ -436,7 +470,7 @@ def _insert_resolved_basenames(rows_out: list[list[str]], chart_dir: Path) -> No
         row.insert(6, basename)
 
 
-def _warn_duplicate_component_basename_pairs(rows_out: list[list[str]]) -> None:
+def _warn_duplicate_basename_pairs(rows_out: list[CsvRow]) -> None:
     """Warn for each (component, basename) pair shared by several rows; blank values are skipped."""
     by_pair: dict[tuple[str, str], list[str]] = {}
     for row in rows_out:
@@ -451,18 +485,20 @@ def _warn_duplicate_component_basename_pairs(rows_out: list[list[str]]) -> None:
             )
 
 
-def warn_unknown_lines(rows: list[list[str]], csv_path: Path | str) -> None:
+def _unknown_columns(row: CsvRow) -> list[str]:
+    """The CSV_HEADER names of the columns where `row` holds UNKNOWN."""
+    return [column for column, value in zip(CSV_HEADER, row, strict=False) if value == "UNKNOWN"]
+
+
+def warn_unknown_lines(rows: list[CsvRow], csv_path: Path | str) -> None:
     """Warn on stderr for each row (by file line number) that has UNKNOWN in any column."""
-    unknown = [
-        (line, row[3], [column for column, value in zip(CSV_HEADER, row, strict=False) if value == "UNKNOWN"])
-        for line, row in enumerate(rows, start=2)
-        if "UNKNOWN" in row
-    ]
+    unknown = [(line, row) for line, row in enumerate(rows, start=2) if "UNKNOWN" in row]
     if not unknown:
         return
     print(f"WARNING: {len(unknown)} line(s) in {csv_path} contain UNKNOWN:", file=sys.stderr)
-    for line, name, columns in unknown:
-        print(f'  line {line}: "{name}" ({", ".join(columns)})', file=sys.stderr)
+    for line, row in unknown:
+        columns = ", ".join(_unknown_columns(row))
+        print(f'  line {line}: "{row[3]}" ({columns})', file=sys.stderr)
 
 
 def main():
@@ -487,11 +523,7 @@ def main():
     html = fetch_page_html(args.url, args.user, token)
     rows = extract_release_rows(html, args.heading)
 
-    with output_path.open("w", newline="", encoding="utf-8") as f:
-        # csv defaults to CRLF; force LF so re-exports produce no spurious diffs.
-        writer = csv.writer(f, lineterminator="\n")
-        writer.writerow(CSV_HEADER)
-        writer.writerows(rows)
+    _write_csv_rows(output_path, rows)
 
     print(f"Wrote {len(rows)} row(s) to {output_path}")
     warn_unknown_lines(rows, output_path)

@@ -1,27 +1,27 @@
 {{- if (index .Values "keycloak-operator").enabled -}}
 {{- if (index .Values "keycloak-operator").jobs.importPodiumdRealm.enabled -}}
-{{- /* PKCE consistency validation: if pkceEnabled=true on the Keycloak client and configuration.data
-     is non-empty, the application must also have oidc_use_pkce: true in configuration.data.
-     If configuration.data is empty, validation is skipped — it is the responsibility of the
-     configuration maintainer to ensure oidc_use_pkce: true is set when data is filled in.
+{{- /* PKCE on a Django app's Keycloak client breaks its login: the app cannot send
+     `code_challenge` yet. mozilla_django_oidc sends PKCE only while OIDC_USE_PKCE is true, and
+     mozilla-django-oidc-db has no field for it, so an `oidc_use_pkce` key in configuration.data is
+     not read (checked 2026-10-21, PodiumD 4.10.0). Fail the render instead of the first login.
+     The per-client `pkceEnabled` branches below (openzaak through openvtb) stay on purpose: once
+     an app can send PKCE, take it out of $djangoApps and its branch sets S256 on the client.
      See docs/apps/keycloak/keycloak-security-updates.md § PKCE Enforcement. */ -}}
 {{- $djangoApps := list
-  (dict "name" "openzaak"         "pkce" .Values.openzaak.configuration.pkceEnabled         "data" .Values.openzaak.configuration.data)
-  (dict "name" "openarchiefbeheer" "pkce" .Values.openarchiefbeheer.configuration.pkceEnabled "data" .Values.openarchiefbeheer.configuration.data)
-  (dict "name" "opennotificaties"  "pkce" .Values.opennotificaties.configuration.pkceEnabled  "data" .Values.opennotificaties.configuration.data)
-  (dict "name" "objecten"          "pkce" .Values.objecten.configuration.pkceEnabled          "data" .Values.objecten.configuration.data)
-  (dict "name" "objecttypen"       "pkce" .Values.objecttypen.configuration.pkceEnabled       "data" .Values.objecttypen.configuration.data)
-  (dict "name" "openklant"         "pkce" .Values.openklant.configuration.pkceEnabled         "data" .Values.openklant.configuration.data)
-  (dict "name" "openformulieren"   "pkce" .Values.openformulieren.configuration.pkceEnabled   "data" .Values.openformulieren.configuration.data)
-  (dict "name" "openinwoner"       "pkce" .Values.openinwoner.configuration.pkceEnabled       "data" .Values.openinwoner.configuration.data)
-  (dict "name" "referentielijsten" "pkce" .Values.referentielijsten.configuration.pkceEnabled "data" .Values.referentielijsten.configuration.data)
-  (dict "name" "openbeheer"        "pkce" .Values.openbeheer.configuration.pkceEnabled        "data" .Values.openbeheer.configuration.data)
+  (dict "name" "openzaak"          "pkce" .Values.openzaak.configuration.pkceEnabled)
+  (dict "name" "openarchiefbeheer" "pkce" .Values.openarchiefbeheer.configuration.pkceEnabled)
+  (dict "name" "opennotificaties"  "pkce" .Values.opennotificaties.configuration.pkceEnabled)
+  (dict "name" "objecten"          "pkce" .Values.objecten.configuration.pkceEnabled)
+  (dict "name" "openklant"         "pkce" .Values.openklant.configuration.pkceEnabled)
+  (dict "name" "openformulieren"   "pkce" .Values.openformulieren.configuration.pkceEnabled)
+  (dict "name" "openinwoner"       "pkce" .Values.openinwoner.configuration.pkceEnabled)
+  (dict "name" "referentielijsten" "pkce" .Values.referentielijsten.configuration.pkceEnabled)
+  (dict "name" "openbeheer"        "pkce" .Values.openbeheer.configuration.pkceEnabled)
+  (dict "name" "openvtb"           "pkce" .Values.openvtb.configuration.pkceEnabled)
 -}}
 {{- range $djangoApps }}
-{{- if .pkce }}
-{{- if and (ne .data "") (not (contains "oidc_use_pkce: true" .data)) }}
-{{- fail (printf "%s: pkceEnabled is true but oidc_use_pkce: true is missing from configuration.data. Both must be enabled together — see docs/apps/keycloak/keycloak-security-updates.md § PKCE Enforcement." .name) }}
-{{- end }}
+{{- if eq (toString .pkce) "true" }}
+{{- fail (printf "%s.configuration.pkceEnabled: true breaks the %s login: the Django apps cannot send PKCE yet (mozilla-django-oidc-db has no OIDC_USE_PKCE field, so oidc_use_pkce in configuration.data is not read). Keep it false; see docs/apps/keycloak/keycloak-security-updates.md § PKCE Enforcement." .name .name) }}
 {{- end }}
 {{- end -}}
 {{- /* oidcUrl validation: every component whose Keycloak client is rendered below must carry a
@@ -32,7 +32,9 @@
      An entry is skipped when its component is disabled (<component>.enabled=false) or when its
      Keycloak client is disabled (keycloak.config.clients.<name>.enabled=false, for the clients
      that have that flag: monitoring, datamigratie, zaakbrug); a component with no enabled flag
-     is always deployed and is therefore always checked. The URL checked is the one the client's
+     is always deployed and is therefore always checked. Monitoring and datamigratie are not
+     part of this chart, so an empty oidcUrl means they are not installed and their client is
+     skipped (podiumd.keycloak.externalClientEnabled). The URL checked is the one the client's
      redirect URIs come from: configuration.oidcUrl for the Django apps and kiss, zac.contextUrl
      for zac, pabc.settings.oidc.oidcUrl for pabc, ita.web.oidc.frontendUrl for ita and
      keycloak.config.clients.<name>.oidcUrl for monitoring, datamigratie and zaakbrug. See IN-2868. */ -}}
@@ -41,20 +43,20 @@
   (dict "name" "openarchiefbeheer" "enabled" .Values.openarchiefbeheer.enabled "oidcUrl" .Values.openarchiefbeheer.configuration.oidcUrl)
   (dict "name" "opennotificaties"  "enabled" .Values.opennotificaties.enabled  "oidcUrl" .Values.opennotificaties.configuration.oidcUrl)
   (dict "name" "objecten"          "enabled" .Values.objecten.enabled          "oidcUrl" .Values.objecten.configuration.oidcUrl)
-  (dict "name" "objecttypen"       "enabled" .Values.objecttypen.enabled       "oidcUrl" .Values.objecttypen.configuration.oidcUrl)
   (dict "name" "openklant"         "enabled" .Values.openklant.enabled         "oidcUrl" .Values.openklant.configuration.oidcUrl)
   (dict "name" "openformulieren"   "enabled" .Values.openformulieren.enabled   "oidcUrl" .Values.openformulieren.configuration.oidcUrl)
   (dict "name" "openinwoner"       "enabled" .Values.openinwoner.enabled       "oidcUrl" .Values.openinwoner.configuration.oidcUrl)
   (dict "name" "referentielijsten" "enabled" .Values.referentielijsten.enabled "oidcUrl" .Values.referentielijsten.configuration.oidcUrl)
   (dict "name" "openbeheer"        "enabled" .Values.openbeheer.enabled        "oidcUrl" .Values.openbeheer.configuration.oidcUrl)
+  (dict "name" "openvtb"           "enabled" .Values.openvtb.enabled           "oidcUrl" .Values.openvtb.configuration.oidcUrl)
   (dict "name" "openbao"           "enabled" .Values.openbao.enabled           "oidcUrl" .Values.openbao.configuration.oidcUrl)
   (dict "name" "kiss"              "enabled" .Values.kiss.enabled              "oidcUrl" .Values.kiss.configuration.oidcUrl "field" "kiss.configuration.oidcUrl")
   (dict "name" "zac"               "enabled" .Values.zac.enabled               "oidcUrl" .Values.zac.contextUrl "field" "zac.contextUrl")
   (dict "name" "pabc"              "enabled" .Values.pabc.enabled              "oidcUrl" .Values.pabc.settings.oidc.oidcUrl "field" "pabc.settings.oidc.oidcUrl")
   (dict "name" "ita"               "enabled" .Values.ita.enabled               "oidcUrl" .Values.ita.web.oidc.frontendUrl "field" "ita.web.oidc.frontendUrl")
   (dict "name" "zaakbrug"          "enabled" (and (.Values.zaakbrug.enabled | default false) (ne .Values.keycloak.config.clients.zaakbrug.enabled false)) "oidcUrl" .Values.keycloak.config.clients.zaakbrug.oidcUrl "field" "keycloak.config.clients.zaakbrug.oidcUrl")
-  (dict "name" "monitoring"        "enabled" .Values.keycloak.config.clients.monitoring.enabled   "oidcUrl" .Values.keycloak.config.clients.monitoring.oidcUrl "field" "keycloak.config.clients.monitoring.oidcUrl")
-  (dict "name" "datamigratie"      "enabled" .Values.keycloak.config.clients.datamigratie.enabled "oidcUrl" .Values.keycloak.config.clients.datamigratie.oidcUrl "field" "keycloak.config.clients.datamigratie.oidcUrl")
+  (dict "name" "monitoring"        "enabled" (eq (include "podiumd.keycloak.externalClientEnabled" .Values.keycloak.config.clients.monitoring) "true")   "oidcUrl" .Values.keycloak.config.clients.monitoring.oidcUrl "field" "keycloak.config.clients.monitoring.oidcUrl")
+  (dict "name" "datamigratie"      "enabled" (eq (include "podiumd.keycloak.externalClientEnabled" .Values.keycloak.config.clients.datamigratie) "true") "oidcUrl" .Values.keycloak.config.clients.datamigratie.oidcUrl "field" "keycloak.config.clients.datamigratie.oidcUrl")
 -}}
 {{- range $oidcClients }}
 {{- if not (eq .enabled false) }}
@@ -63,6 +65,13 @@
 {{- end }}
 {{- end }}
 {{- end -}}
+{{- /* Which components get their client, client roles and group mappings: a
+       client of a component that is not installed is an unused confidential
+       client with a live secret. */}}
+{{- $on := dict }}
+{{- range $oidcClients }}
+{{- $_ := set $on .name (not (eq .enabled false)) }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -107,12 +116,11 @@ data:
     # Disable offline_access (persistent refresh-token) grants realm-wide. This
     # realm serves browser-based admin/beheer sessions and service accounts only
     # — no client needs a refresh token that keeps working after the user is no
-    # longer logged in. Governs scopes for clients created after this change; the
-    # &defaultOptionalClientScopes anchor is also referenced as
-    # `optionalClientScopes: *defaultOptionalClientScopes` on every client below,
-    # to strip offline_access from clients that already exist. See
+    # longer logged in. Clients the import creates get these realm defaults.
+    # Client entries list no scopes, so the import leaves the scopes of existing
+    # clients to the environment (as before 4.9.1). See
     # docs/apps/keycloak/keycloak-security-updates.md § "Offline Access Disabled".
-    defaultOptionalClientScopes: &defaultOptionalClientScopes
+    defaultOptionalClientScopes:
       - address
       - phone
       - microprofile-jwt
@@ -226,22 +234,22 @@ data:
     clients:
       # Disable built-in self-service portal — all accounts are admin-provisioned.
       - clientId: account-console
-        optionalClientScopes: *defaultOptionalClientScopes
         enabled: false
       - clientId: account
-        optionalClientScopes: *defaultOptionalClientScopes
         enabled: false
       # admin-cli is unused in this realm (no bootstrap/ROPC flow relies on it here,
       # unlike the master realm — see keycloak-master-realm-config.yaml). Disable the
-      # browser-redirect flows for the same reason: close off the unused
-      # authorization-code-interception surface on this public client.
+      # browser-redirect flows and Direct Access Grants (ROPC) for the same reason:
+      # close off the unused authorization-code-interception and password-grant
+      # surface on this public client. Every admin token in this chart (operator
+      # SA bootstrap, create-su-users.sh, openbao-keycloak-setup.py, /kc-idp-secret)
+      # comes from the master realm's admin-cli.
       - clientId: admin-cli
-        optionalClientScopes: *defaultOptionalClientScopes
         standardFlowEnabled: false
         implicitFlowEnabled: false
-        directAccessGrantsEnabled: true
+        directAccessGrantsEnabled: false
+{{- if $on.openzaak }}
       - clientId: openzaak
-        optionalClientScopes: *defaultOptionalClientScopes
         name: Open Zaak
         enabled: true
         clientAuthenticatorType: client-secret
@@ -282,8 +290,9 @@ data:
               claim.name: "groups"
               jsonType.label: "String"
               usermodel.clientRoleMapping.clientId: "openzaak"
+{{- end }}
+{{- if $on.openarchiefbeheer }}
       - clientId: abc
-        optionalClientScopes: *defaultOptionalClientScopes
         name: Open Archiefbeheer
         enabled: true
         clientAuthenticatorType: client-secret
@@ -324,8 +333,9 @@ data:
               claim.name: "groups"
               jsonType.label: "String"
               usermodel.clientRoleMapping.clientId: "abc"
+{{- end }}
+{{- if $on.monitoring }}
       - clientId: monitoring
-        optionalClientScopes: *defaultOptionalClientScopes
         name: {{ .Values.keycloak.config.clients.monitoring.name|quote }}
         enabled: {{ .Values.keycloak.config.clients.monitoring.enabled }}
         standardFlowEnabled: true
@@ -360,8 +370,9 @@ data:
             consentRequired: false
             config:
               role: "monitoring.viewer"
+{{- end }}
+{{- if $on.datamigratie }}
       - clientId: datamigratie
-        optionalClientScopes: *defaultOptionalClientScopes
         name: {{ .Values.keycloak.config.clients.datamigratie.name|quote }}
         enabled: {{ .Values.keycloak.config.clients.datamigratie.enabled }}
         secret: $(KC_SECRET_DATAMIGRATIE)
@@ -392,9 +403,9 @@ data:
             consentRequired: false
             config:
               role: "DMT-Functioneel-Beheerder"
+{{- end }}
 {{- if .Values.zaakbrug.enabled }}
       - clientId: zaakbrug
-        optionalClientScopes: *defaultOptionalClientScopes
         name: {{ .Values.keycloak.config.clients.zaakbrug.name | quote }}
         enabled: {{ .Values.keycloak.config.clients.zaakbrug.enabled }}
         secret: $(KC_SECRET_ZAAKBRUG)
@@ -425,8 +436,8 @@ data:
               jsonType.label: "String"
               usermodel.clientRoleMapping.clientId: "zaakbrug"
 {{- end }}
+{{- if $on.opennotificaties }}
       - clientId: opennotificaties
-        optionalClientScopes: *defaultOptionalClientScopes
         name: Open Notificaties
         enabled: true
         clientAuthenticatorType: client-secret
@@ -467,8 +478,9 @@ data:
               claim.name: "groups"
               jsonType.label: "String"
               usermodel.clientRoleMapping.clientId: "opennotificaties"
+{{- end }}
+{{- if $on.objecten }}
       - clientId: objecten
-        optionalClientScopes: *defaultOptionalClientScopes
         name: Objecten
         enabled: true
         clientAuthenticatorType: client-secret
@@ -509,50 +521,9 @@ data:
               claim.name: "groups"
               jsonType.label: "String"
               usermodel.clientRoleMapping.clientId: "objecten"
-      - clientId: objecttypen
-        optionalClientScopes: *defaultOptionalClientScopes
-        name: Objecttypen
-        enabled: true
-        clientAuthenticatorType: client-secret
-{{- if .Values.objecttypen.configuration.pkceEnabled }}
-        attributes:
-          pkce.code.challenge.method: S256
 {{- end }}
-        redirectUris:
-          - "{{ .Values.objecttypen.configuration.oidcUrl | trimSuffix "/" }}/*"
-        webOrigins:
-          - "{{ .Values.objecttypen.configuration.oidcUrl | trimSuffix "/" }}/*"
-        secret: $(KC_SECRET_OBJECTTYPEN)
-        protocolMappers:
-          - name: "username"
-            protocol: "openid-connect"
-            protocolMapper: oidc-usermodel-property-mapper
-            config:
-              introspection.token.claim: "true"
-              userinfo.token.claim: "true"
-              user.attribute: "username"
-              id.token.claim: "true"
-              lightweight.claim: "false"
-              access.token.claim: "true"
-              claim.name: "preferred_username"
-              jsonType.label: "String"
-          - name: "client roles"
-            protocol: "openid-connect"
-            protocolMapper: "oidc-usermodel-client-role-mapper"
-            consentRequired: false
-            config:
-              introspection.token.claim: "true"
-              multivalued: "true"
-              userinfo.token.claim: "false"
-              user.attribute: "foo"
-              id.token.claim: "true"
-              lightweight.claim: "false"
-              access.token.claim: "true"
-              claim.name: "groups"
-              jsonType.label: "String"
-              usermodel.clientRoleMapping.clientId: "objecttypen"
+{{- if $on.openklant }}
       - clientId: openklant
-        optionalClientScopes: *defaultOptionalClientScopes
         name: Open Klant
         enabled: true
         clientAuthenticatorType: client-secret
@@ -593,8 +564,9 @@ data:
               claim.name: "groups"
               jsonType.label: "String"
               usermodel.clientRoleMapping.clientId: "openklant"
+{{- end }}
+{{- if $on.openformulieren }}
       - clientId: openformulieren
-        optionalClientScopes: *defaultOptionalClientScopes
         name: Open Formulieren
         enabled: true
         clientAuthenticatorType: client-secret
@@ -635,8 +607,9 @@ data:
               claim.name: "groups"
               jsonType.label: "String"
               usermodel.clientRoleMapping.clientId: "openformulieren"
+{{- end }}
+{{- if $on.openinwoner }}
       - clientId: openinwoner
-        optionalClientScopes: *defaultOptionalClientScopes
         name: Open Inwoner
         enabled: true
         clientAuthenticatorType: client-secret
@@ -677,8 +650,9 @@ data:
               claim.name: "groups"
               jsonType.label: "String"
               usermodel.clientRoleMapping.clientId: "openinwoner"
+{{- end }}
+{{- if $on.referentielijsten }}
       - clientId: referentielijsten
-        optionalClientScopes: *defaultOptionalClientScopes
         name: Referentielijsten
         enabled: true
         clientAuthenticatorType: client-secret
@@ -719,8 +693,9 @@ data:
               claim.name: "groups"
               jsonType.label: "String"
               usermodel.clientRoleMapping.clientId: "referentielijsten"
+{{- end }}
+{{- if $on.openbeheer }}
       - clientId: openbeheer
-        optionalClientScopes: *defaultOptionalClientScopes
         name: Open Beheer
         enabled: true
         clientAuthenticatorType: client-secret
@@ -761,8 +736,52 @@ data:
               claim.name: "groups"
               jsonType.label: "String"
               usermodel.clientRoleMapping.clientId: "openbeheer"
+{{- end }}
+{{- if .Values.openvtb.enabled }}
+      - clientId: openvtb
+        name: Open VTB
+        enabled: true
+        clientAuthenticatorType: client-secret
+{{- if .Values.openvtb.configuration.pkceEnabled }}
+        attributes:
+          pkce.code.challenge.method: S256
+{{- end }}
+        redirectUris:
+          - "{{ .Values.openvtb.configuration.oidcUrl | trimSuffix "/" }}/*"
+        webOrigins:
+          - "{{ .Values.openvtb.configuration.oidcUrl | trimSuffix "/" }}/*"
+        secret: $(KC_SECRET_OPENVTB)
+        protocolMappers:
+          - name: "username"
+            protocol: "openid-connect"
+            protocolMapper: oidc-usermodel-property-mapper
+            config:
+              introspection.token.claim: "true"
+              userinfo.token.claim: "true"
+              user.attribute: "username"
+              id.token.claim: "true"
+              lightweight.claim: "false"
+              access.token.claim: "true"
+              claim.name: "preferred_username"
+              jsonType.label: "String"
+          - name: "client roles"
+            protocol: "openid-connect"
+            protocolMapper: "oidc-usermodel-client-role-mapper"
+            consentRequired: false
+            config:
+              introspection.token.claim: "true"
+              multivalued: "true"
+              userinfo.token.claim: "false"
+              user.attribute: "foo"
+              id.token.claim: "true"
+              lightweight.claim: "false"
+              access.token.claim: "true"
+              claim.name: "groups"
+              jsonType.label: "String"
+              usermodel.clientRoleMapping.clientId: "openvtb"
+{{- end }}
+{{- if $on.openbao }}
       - clientId: openbao
-        optionalClientScopes: *defaultOptionalClientScopes
         name: OpenBao
         enabled: true
         clientAuthenticatorType: client-secret
@@ -801,8 +820,9 @@ data:
               claim.name: "groups"
               jsonType.label: "String"
               usermodel.clientRoleMapping.clientId: "openbao"
+{{- end }}
+{{- if $on.kiss }}
       - clientId: kiss
-        optionalClientScopes: *defaultOptionalClientScopes
         name: Kiss
         enabled: true
         clientAuthenticatorType: client-secret
@@ -840,15 +860,16 @@ data:
               access.token.claim: true
               claim.name: samaccountname
               jsonType.label: String
+{{- end }}
+{{- if $on.zac }}
       - clientId: {{ .Values.zac.auth.clientId }}
-        optionalClientScopes: *defaultOptionalClientScopes
         name: Zaakafhandelcomponent
         enabled: true
         clientAuthenticatorType: client-secret
-{{- if .Values.zac.auth.pkceEnabled }}
+        # Always rendered: an empty value clears S256 that an earlier import set,
+        # so zac.auth.enablePkce: false also turns PKCE off on the client.
         attributes:
-          pkce.code.challenge.method: S256
-{{- end }}
+          pkce.code.challenge.method: {{ ternary "S256" "" .Values.zac.auth.enablePkce | quote }}
         redirectUris:
           - "{{ .Values.zac.contextUrl | trimSuffix "/" }}/*"
         webOrigins:
@@ -880,8 +901,9 @@ data:
               lightweight.claim: "false"
               access.token.claim: "true"
               claim.name: "group_membership"
+{{- end }}
+{{- if $on.zac }}
       - clientId: {{ .Values.zac.keycloak.adminClient.id }}
-        optionalClientScopes: *defaultOptionalClientScopes
         name: Zaakafhandelcomponent Admin Client
         enabled: true
         clientAuthenticatorType: client-secret
@@ -924,8 +946,9 @@ data:
               access.token.claim: "true"
               claim.name: "client_id"
               jsonType.label: "String"
+{{- end }}
+{{- if $on.ita }}
       - clientId: ita
-        optionalClientScopes: *defaultOptionalClientScopes
         name: Interne Taak Afhandeling
         enabled: true
         clientAuthenticatorType: client-secret
@@ -966,8 +989,9 @@ data:
               access.token.claim: "true"
               claim.name: "samaccountname"
               jsonType.label: "String"
+{{- end }}
+{{- if $on.pabc }}
       - clientId: {{ .Values.pabc.settings.oidc.clientId }}
-        optionalClientScopes: *defaultOptionalClientScopes
         name: PABC OIDC Client
         enabled: true
         clientAuthenticatorType: client-secret
@@ -996,8 +1020,9 @@ data:
               claim.name: "roles"
               jsonType.label: "String"
               usermodel.clientRoleMapping.clientId: "pabc"
+{{- end }}
+{{- if $on.pabc }}
       - clientId: {{ .Values.pabc.settings.keycloakAdmin.clientId }}
-        optionalClientScopes: *defaultOptionalClientScopes
         name: PABC Keycloak Admin REST API client
         enabled: true
         clientAuthenticatorType: client-secret
@@ -1009,6 +1034,7 @@ data:
         standardFlowEnabled: false
         implicitFlowEnabled: false
         directAccessGrantsEnabled: false
+{{- end }}
 {{- if .Values.frankgateway.enabled }}
 {{- /* One dashboard client per enabled gateway instance: apisix-dashboard binds
        a single etcd prefix, so a split deployment runs one dashboard per traffic
@@ -1017,7 +1043,6 @@ data:
 {{- $fgInst := include "podiumd.frankgateway.instanceValues" (dict "root" $ "key" $fgKey "override" $fgOverride) | fromYaml }}
 {{- if and $fgInst.enabled $fgInst.dashboard.enabled $fgInst.dashboard.auth.enabled }}
       - clientId: {{ include "podiumd.frankgateway.oidcClientId" (dict "key" $fgKey) }}
-        optionalClientScopes: *defaultOptionalClientScopes
         name: Frank!Gateway Dashboard ({{ $fgKey }})
         description: OIDC client used by oauth2-proxy in front of the Frank!Gateway (APISIX) dashboard to authenticate operator browser sessions.
         enabled: true
@@ -1069,6 +1094,7 @@ data:
         description: OpenID Connect scope for add user roles to the access token
         protocol: openid-connect
         protocolMappers:
+{{- if $on.zac }}
           - config:
               access.token.claim: "true"
               claim.name: roles
@@ -1083,6 +1109,7 @@ data:
             name: zac roles
             protocol: openid-connect
             protocolMapper: oidc-usermodel-client-role-mapper
+{{- end }}
           - config:
               access.token.claim: "true"
               introspection.token.claim: "true"
@@ -1112,26 +1139,6 @@ data:
             name: realm roles
             protocol: openid-connect
             protocolMapper: oidc-usermodel-realm-role-mapper
-    users:
-      - username: "service-account-{{ .Values.zac.keycloak.adminClient.id }}"
-        enabled: "true"
-        totp: "false"
-        serviceAccountClientId: "{{ .Values.zac.keycloak.adminClient.id }}"
-        clientRoles:
-          realm-management:
-            - "view-users"
-          account:
-            - "view-groups"
-      - username: "service-account-{{ .Values.pabc.settings.keycloakAdmin.clientId }}"
-        enabled: "true"
-        totp: "false"
-        serviceAccountClientId: "{{ .Values.pabc.settings.keycloakAdmin.clientId }}"
-        clientRoles:
-          realm-management:
-            - "view-users"
-            - "view-realm"
-          account:
-            - "view-groups"
 {{- /* Frank!Gateway dashboard operators, placed in the fg-admins group (or a
        per-instance override of dashboard.auth.adminGroup). keycloak-config-cli
        fully manages the group memberships of users listed in the import — the
@@ -1139,8 +1146,8 @@ data:
        accounts for exactly that reason. A listed user that does not exist yet
        is created enabled, without credentials, and cannot log in until a
        password is set in the admin console. */}}
-{{- if .Values.frankgateway.enabled }}
 {{- $fgMembers := dict }}
+{{- if .Values.frankgateway.enabled }}
 {{- range $fgKey, $fgOverride := .Values.frankgateway.instances }}
 {{- $fgInst := include "podiumd.frankgateway.instanceValues" (dict "root" $ "key" $fgKey "override" $fgOverride) | fromYaml }}
 {{- if and $fgInst.enabled $fgInst.dashboard.enabled $fgInst.dashboard.auth.enabled $fgInst.dashboard.auth.adminGroup }}
@@ -1151,13 +1158,38 @@ data:
 {{- end }}
 {{- end }}
 {{- end }}
+{{- end }}
+{{- /* An empty list, not null, when no user is left. */}}
+    users:{{ if not (or $on.zac $on.pabc $fgMembers) }} []{{ end }}
+{{- if $on.zac }}
+      - username: "service-account-{{ .Values.zac.keycloak.adminClient.id }}"
+        enabled: "true"
+        totp: "false"
+        serviceAccountClientId: "{{ .Values.zac.keycloak.adminClient.id }}"
+        clientRoles:
+          realm-management:
+            - "view-users"
+          account:
+            - "view-groups"
+{{- end }}
+{{- if $on.pabc }}
+      - username: "service-account-{{ .Values.pabc.settings.keycloakAdmin.clientId }}"
+        enabled: "true"
+        totp: "false"
+        serviceAccountClientId: "{{ .Values.pabc.settings.keycloakAdmin.clientId }}"
+        clientRoles:
+          realm-management:
+            - "view-users"
+            - "view-realm"
+          account:
+            - "view-groups"
+{{- end }}
 {{- range $u := keys $fgMembers | sortAlpha }}
       - username: {{ $u | quote }}
         enabled: "true"
         groups:
 {{- range $p := keys (get $fgMembers $u) | sortAlpha }}
           - {{ $p | quote }}
-{{- end }}
 {{- end }}
 {{- end }}
     smtpServer:
@@ -1183,37 +1215,64 @@ data:
           description: {{ printf "PABC functionele rol %s" $fr.name | quote }}
 {{- end }}
       client:
+{{- if $on.openarchiefbeheer }}
         abc:
           - name: administrators
+{{- end }}
+{{- if $on.monitoring }}
         monitoring:
           - name: admin
           - name: editor
           - name: viewer
+{{- end }}
+{{- if $on.openklant }}
         openklant:
           - name: administrators
+{{- end }}
+{{- if $on.objecten }}
         objecten:
           - name: administrators
-        objecttypen:
-          - name: administrators
+{{- end }}
+{{- if $on.openzaak }}
         openzaak:
           - name: administrators
+{{- end }}
+{{- if $on.opennotificaties }}
         opennotificaties:
           - name: administrators
+{{- end }}
+{{- if $on.openformulieren }}
         openformulieren:
           - name: administrators
+{{- end }}
+{{- if $on.openinwoner }}
         openinwoner:
           - name: administrators
+{{- end }}
+{{- if $on.referentielijsten }}
         referentielijsten:
           - name: administrators
+{{- end }}
+{{- if $on.openbeheer }}
         openbeheer:
           - name: administrators
+{{- end }}
+{{- if .Values.openvtb.enabled }}
+        openvtb:
+          - name: administrators
+{{- end }}
+{{- if $on.openbao }}
         openbao:
           - name: {{ .Values.openbao.configuration.uploadersRole | quote }}
+{{- end }}
+{{- if $on.kiss }}
         kiss:
           - name: Redacteur
           - name: Beheerder
           - name: Klantcontactmedewerker
           - name: Kennisbank
+{{- end }}
+{{- if $on.zac }}
         zac:
           - name: behandelaar
           - name: beheerder
@@ -1221,11 +1280,16 @@ data:
           - name: raadpleger
           - name: recordmanager
           - name: domein_elk_zaaktype
+{{- end }}
+{{- if $on.ita }}
         ita:
           - name: ITA_Gebruiker
           - name: ITA_Functioneel_Beheerder
+{{- end }}
+{{- if $on.pabc }}
         pabc:
           - name: administrator
+{{- end }}
 {{- if .Values.zaakbrug.enabled }}
         zaakbrug:
           - name: administrators
@@ -1263,6 +1327,7 @@ data:
           - "podiumd-admin"
           - "administrators"
         clientRoles:
+{{- if $on.zac }}
           zac:
             - "recordmanager"
             - "domein_elk_zaaktype"
@@ -1270,33 +1335,60 @@ data:
             - "coordinator"
             - "raadpleger"
             - "behandelaar"
+{{- end }}
+{{- if $on.openarchiefbeheer }}
           abc:
             - "administrators"
+{{- end }}
+{{- if $on.ita }}
           ita:
             - "ITA_Gebruiker"
             - "ITA_Functioneel_Beheerder"
+{{- end }}
+{{- if $on.monitoring }}
           monitoring:
             - "admin"
+{{- end }}
+{{- if $on.objecten }}
           objecten:
             - "administrators"
-          objecttypen:
-            - "administrators"
+{{- end }}
+{{- if $on.openzaak }}
           openzaak:
             - "administrators"
+{{- end }}
+{{- if $on.openklant }}
           openklant:
             - "administrators"
+{{- end }}
+{{- if $on.openformulieren }}
           openformulieren:
             - "administrators"
+{{- end }}
+{{- if $on.openinwoner }}
           openinwoner:
             - "administrators"
+{{- end }}
+{{- if $on.opennotificaties }}
           opennotificaties:
             - "administrators"
+{{- end }}
+{{- if $on.referentielijsten }}
           referentielijsten:
             - "administrators"
+{{- end }}
+{{- if $on.openbeheer }}
           openbeheer:
             - "administrators"
+{{- end }}
+{{- if .Values.openvtb.enabled }}
+          openvtb:
+            - "administrators"
+{{- end }}
+{{- if $on.pabc }}
           pabc:
             - "administrator"
+{{- end }}
 {{- if .Values.zaakbrug.enabled }}
           zaakbrug:
             - "administrators"
@@ -1308,11 +1400,13 @@ data:
             - "Behandelaars"
         realmRoles:
           - "behandelaars"
+{{- if $on.zac }}
         clientRoles:
           zac:
             - "domein_elk_zaaktype"
             - "behandelaar"
             - "raadpleger"
+{{- end }}
       - name: coordinators
         path: /coordinators
         attributes:
@@ -1320,12 +1414,14 @@ data:
             - "Coordinators"
         realmRoles:
           - "coordinators"
+{{- if $on.zac }}
         clientRoles:
           zac:
             - "domein_elk_zaaktype"
             - "coordinator"
             - "raadpleger"
             - "behandelaar"
+{{- end }}
       - name: recordmanagers
         path: /recordmanagers
         attributes:
@@ -1333,6 +1429,7 @@ data:
             - "Recordmanagers"
         realmRoles:
           - "recordmanagers"
+{{- if $on.zac }}
         clientRoles:
           zac:
             - "domein_elk_zaaktype"
@@ -1340,6 +1437,7 @@ data:
             - "behandelaar"
             - "raadpleger"
             - "recordmanager"
+{{- end }}
       - name: beheerders
         path: /beheerders
         attributes:
@@ -1347,6 +1445,7 @@ data:
             - "Beheerders"
         realmRoles:
           - "beheerders"
+{{- if $on.zac }}
         clientRoles:
           zac:
             - "domein_elk_zaaktype"
@@ -1355,6 +1454,7 @@ data:
             - "beheerder"
             - "raadpleger"
             - "recordmanager"
+{{- end }}
       - name: raadplegers
         path: /raadplegers
         attributes:
@@ -1362,10 +1462,12 @@ data:
             - "Raadplegers"
         realmRoles:
           - "raadplegers"
+{{- if $on.zac }}
         clientRoles:
           zac:
             - "domein_elk_zaaktype"
             - "raadpleger"
+{{- end }}
 {{- /* A PABC functional role in files/pabc-dataset.json without a hand-written
        group above (with its ZAC client roles) still gets a group carrying its
        realm role, so the dataset alone decides which groups exist. */}}
@@ -1381,6 +1483,7 @@ data:
           - {{ $fr.name | quote }}
 {{- end }}
 {{- end }}
+{{- if $on.openbao }}
       - name: {{ .Values.openbao.configuration.uploadersGroup | quote }}
         path: "/{{ .Values.openbao.configuration.uploadersGroup }}"
         attributes:
@@ -1389,6 +1492,7 @@ data:
         clientRoles:
           openbao:
             - {{ .Values.openbao.configuration.uploadersRole | quote }}
+{{- end }}
     {{- end }}
 {{- /* Frank!Gateway dashboard operators — outside the skipGroups guard on
        purpose, see the collection comment above the groups: key. */}}

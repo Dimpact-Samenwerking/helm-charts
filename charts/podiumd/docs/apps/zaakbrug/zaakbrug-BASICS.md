@@ -20,12 +20,13 @@ using about 3.4Gi in practice.
   (originally built for Gemeente Súdwest-Fryslân, maintained by WeAreFrank!),
   built on the [Frank!Framework](https://frankframework.org/) integration
   engine.
-- Sub-chart: `wearefrank/zaakbrug` `2.3.32` from
+- Sub-chart: `wearefrank/zaakbrug` `2.3.38` from
   `https://wearefrank.github.io/charts` (wraps the Frank!Framework `ff-common`
   library chart). Condition `zaakbrug.enabled`, tag `zaak`. **Disabled by
   default.**
-- Image: `wearefrank/zaakbrug:1.26.19` (mirror to `acrprodmgmt.azurecr.io` for
-  production). Runs Frank!Framework `10.2.1`.
+- Image: `wearefrank/zaakbrug`, tag and digest from the chart's
+  `zaakbrug.image` (mirror to `acrprodmgmt.azurecr.io` for production). Runs
+  Frank!Framework `10.2.1`.
 - Role in PodiumD: translates inbound ZDS (SOAP/StUF) traffic from legacy
   applications into ZGW API calls against Open Zaak, so legacy koppelingen
   keep working during the migration to zaakgericht werken.
@@ -60,8 +61,9 @@ using about 3.4Gi in practice.
 - **Exception to the standard convention**: zaakbrug does *not* use the usual
   `<component>` Secret (`DB_PASSWORD`) + ConfigMap (`DB_HOST`/`DB_NAME`/
   `DB_USER`) contract. The JDBC connection is declared inline in the
-  environment values under `zaakbrug.connections.jdbc[]` — JNDI name must be
-  `jdbc/podiumd` (Narayana looks it up by that default) — with the password
+  environment values under `zaakbrug.connections.jdbc[]` — leave `name` out:
+  Narayana looks the datasource up by `jdbc/<release name>`, which the chart
+  then derives — with the password
   substituted at deploy time from the Key Vault secret `zaakbrug`
   (`REP_ZAAKBRUG_DATABASE_PASSWORD_REP`).
 - `ssl` must be an unquoted YAML boolean; `ssl: "true"` fails the helm render
@@ -136,14 +138,15 @@ troubleshooting):
    the pipeline as `ZAAKBRUG_DATABASE_PASSWORD`,
    `ZAAKBRUG_OAUTH_CLIENT_SECRET`, `ZAAKBRUG_ZAKEN_API_JWT_PASSWORD`.
 3. **Environment values** — set `zaakbrug.enabled: true`,
-   `zaakbrug.staging.enabled: false`, pin `zaakbrug.image.tag` (`1.26.19`),
+   `zaakbrug.staging.enabled: false`, `zaakbrug.image.repository` only for a
+   mirror (the chart sets the tag and digest),
    supply `zaakbrug.frank.zakenApi.jwt.password`
    (`REP_ZAAKBRUG_ZAKEN_API_JWT_PASSWORD_REP`), the
    `frank.environmentVariables`
    `application.security.console.authentication.*` block (required — without
    it the console serves openly with no Keycloak redirect), and the
-   `connections.jdbc[]` entry named `jdbc/podiumd` with `ssl: true`
-   (unquoted boolean).
+   `connections.jdbc[]` entry without a `name` (the chart derives
+   `jdbc/<release name>`) and with `ssl: true` (unquoted boolean).
 4. **Keycloak client** — add the `zaakbrug` client under
    `keycloak.config.clients` with `secret:
    "REP_ZAAKBRUG_OAUTH_CLIENT_SECRET_REP"` and `oidcUrl` set to the console
