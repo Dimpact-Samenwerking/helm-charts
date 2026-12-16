@@ -42,6 +42,13 @@ it.
 - At the start of a session and on every status question, check that each
   open PR head is in it: `git merge-base --is-ancestor <head> <combined>`.
 - It is never merged anywhere and never gets its own PR.
+- When two releases are in progress, the later one is rebased onto the earlier
+  one (for example a minor onto the patch that ships first). So the later
+  release's combined branch also contains the earlier release's combined
+  branch, merged in. It keeps its own chart version and
+  `etc/release-baseline.yaml`; run `fix-helm-doc` and `fix-doc-consistency`
+  after that merge. A change to the earlier combined branch updates the later
+  one in the same turn.
 
 ## PR descriptions
 
