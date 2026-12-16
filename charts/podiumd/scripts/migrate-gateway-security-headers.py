@@ -31,8 +31,9 @@ routes' namespace:
       name: security-header-defaults
 
 The SnippetsFilter adds Referrer-Policy, Permissions-Policy, X-Frame-Options
-and, on files only (not HTML pages), a Content-Security-Policy, each only where
-the app sent none, so an app's own policy always wins. X-Frame-Options is added
+and, on files only (a 200 or 206 that is not an HTML page or a script), a
+Content-Security-Policy, each only where the app sent none, so an app's own
+policy always wins. A 304 gets none of them. X-Frame-Options is added
 only when the app sent neither X-Frame-Options nor any CSP. It also hides
 X-XSS-Protection, which browsers no longer use.
 
@@ -61,7 +62,8 @@ SnippetsFilter security-header-office-addin instead: Office on the web frames
 the add-in's task pane, so X-Frame-Options would break it. That SnippetsFilter
 adds a Content-Security-Policy whose frame-ancestors allow only the add-in's own
 origin and the Office on the web hosts, Referrer-Policy and Permissions-Policy,
-each only where the add-in sent none, and hides X-Frame-Options.
+each only where the add-in sent none and not on a 304, and hides X-Frame-Options
+and X-XSS-Protection.
 
 A SnippetsFilter of the script's already in the file is kept; when it differs
 from the script's, the script warns. The routes that refer to one SnippetsFilter
@@ -106,7 +108,8 @@ WARNING = "warning: "
 DEFAULTS_FILTER = "security-header-defaults"
 OFFICE_ADDIN_FILTER = "security-header-office-addin"
 OFFICE_ADDIN_PREFIX = "zgw-office-addin"
-# nginx adds no header whose value is empty, so each map yields "" where the app sent its own.
+# nginx adds no header whose value is empty, so each map yields "" where the app sent its own. A 304 gets
+# none: apps (Django among them) leave their policy headers off a 304, whose headers update the cached 200.
 DEFAULTS_DOC = """\
 apiVersion: gateway.nginx.org/v1alpha1
 kind: SnippetsFilter
@@ -116,23 +119,26 @@ metadata:
   snippets:
     - context: http
       value: |
-        map $upstream_http_referrer_policy $podiumd_referrer_policy {{
-          "" "strict-origin-when-cross-origin";
+        map "$status|$upstream_http_referrer_policy" $podiumd_referrer_policy {{
+          "~^304\\|" "";
+          "~\\|$" "strict-origin-when-cross-origin";
           default "";
         }}
-        map $upstream_http_permissions_policy $podiumd_permissions_policy {{
-          "" "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()";
+        map "$status|$upstream_http_permissions_policy" $podiumd_permissions_policy {{
+          "~^304\\|" "";
+          "~\\|$" "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()";
           default "";
         }}
         # An app with its own CSP decided about framing (Keycloak frames its own pages cross-origin).
-        map "$upstream_http_x_frame_options|$upstream_http_content_security_policy" $podiumd_frame_options {{
-          "|" "SAMEORIGIN";
+        map "$status|$upstream_http_x_frame_options|$upstream_http_content_security_policy" $podiumd_frame_options {{
+          "~^304\\|" "";
+          "~\\|\\|$" "SAMEORIGIN";
           default "";
         }}
-        # Files only: an HTML page's policy is the app's.
-        map "$upstream_http_content_security_policy|$upstream_http_content_type" $podiumd_file_csp {{
-          "~^\\|text/html" "";
-          "~^\\|" "default-src 'none'; frame-ancestors 'none'";
+        # Files only: an HTML page's policy is the app's, and a script's CSP would bind the worker it starts.
+        map "$status|$upstream_http_content_security_policy|$upstream_http_content_type" $podiumd_file_csp {{
+          "~*^20[06]\\|\\|(text/html|(text|application)/(x-)?(java|ecma)script)" "";
+          "~^20[06]\\|\\|" "default-src 'none'; frame-ancestors 'none'";
           default "";
         }}
     - context: http.server.location
@@ -143,7 +149,8 @@ metadata:
         add_header Content-Security-Policy $podiumd_file_csp always;
         proxy_hide_header X-XSS-Protection;
 """
-# Own variable names: map variables are global to NGF's nginx, and a name defined twice fails its config.
+# Own variable names: map variables are global to NGF's nginx, and a second map for a name silently replaces the
+# first, for the routes of security-header-defaults too.
 OFFICE_ADDIN_DOC = """\
 apiVersion: gateway.nginx.org/v1alpha1
 kind: SnippetsFilter
@@ -153,16 +160,19 @@ metadata:
   snippets:
     - context: http
       value: |
-        map $upstream_http_content_security_policy $podiumd_addin_csp {{
-          "" "frame-ancestors 'self' https://*.officeapps.live.com https://*.office.com https://*.office365.com https://*.cloud.microsoft https://*.sharepoint.com";
+        map "$status|$upstream_http_content_security_policy" $podiumd_addin_csp {{
+          "~^304\\|" "";
+          "~\\|$" "frame-ancestors 'self' https://*.officeapps.live.com https://*.office.com https://*.office365.com https://*.cloud.microsoft https://*.sharepoint.com";
           default "";
         }}
-        map $upstream_http_referrer_policy $podiumd_addin_referrer_policy {{
-          "" "strict-origin-when-cross-origin";
+        map "$status|$upstream_http_referrer_policy" $podiumd_addin_referrer_policy {{
+          "~^304\\|" "";
+          "~\\|$" "strict-origin-when-cross-origin";
           default "";
         }}
-        map $upstream_http_permissions_policy $podiumd_addin_permissions_policy {{
-          "" "camera=(), microphone=(), geolocation=()";
+        map "$status|$upstream_http_permissions_policy" $podiumd_addin_permissions_policy {{
+          "~^304\\|" "";
+          "~\\|$" "camera=(), microphone=(), geolocation=()";
           default "";
         }}
     - context: http.server.location
@@ -171,6 +181,7 @@ metadata:
         add_header Referrer-Policy $podiumd_addin_referrer_policy always;
         add_header Permissions-Policy $podiumd_addin_permissions_policy always;
         proxy_hide_header X-Frame-Options;
+        proxy_hide_header X-XSS-Protection;
 """
 FILTER_DOCS = {DEFAULTS_FILTER: DEFAULTS_DOC, OFFICE_ADDIN_FILTER: OFFICE_ADDIN_DOC}
 
@@ -354,7 +365,7 @@ def _add_filter_doc(name: str, docs: list, want: list, namespaces: set, notes: l
     for doc, want_doc in zip(docs, want):
         if (isinstance(doc, CommentedMap) and doc.get("kind") == "SnippetsFilter"
                 and (doc.get("metadata") or {}).get("name") == name
-                and (doc.get("metadata") or {}).get("namespace") == namespace):
+                and (namespace is None or (doc.get("metadata") or {}).get("namespace") == namespace)):
             if want_doc.get("spec") != ours["spec"]:
                 notes.append(f"{WARNING}SnippetsFilter {name} differs from the script's; kept")
             return None

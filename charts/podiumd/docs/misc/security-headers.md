@@ -31,18 +31,31 @@ framed.
 Since 4.11.0 every route also refers to the NGF `SnippetsFilter`
 `security-header-defaults` (podiumd-chart-70 to -73). Unlike a
 `ResponseHeaderModifier`, it adds a header only where the app sent none, with
-an nginx `map` on the upstream's header, so an app's own policy always wins:
+an nginx `map` on the upstream's header, so an app's own policy always wins.
+A `304 Not Modified` gets no default: an app such as Django leaves its policy
+headers off a 304, and a browser applies a 304's headers to the cached 200, so
+a default there would replace the app's own policy.
 
 | Header | Default | Only when |
 | --- | --- | --- |
 | `Referrer-Policy` | `strict-origin-when-cross-origin` | the app sent none |
 | `Permissions-Policy` | no accelerometer, camera, geolocation, gyroscope, magnetometer, microphone, payment or usb | the app sent none |
 | `X-Frame-Options` | `SAMEORIGIN` | the app sent neither `X-Frame-Options` nor any CSP: an app with its own CSP decided about framing |
-| `Content-Security-Policy` | `default-src 'none'; frame-ancestors 'none'` | the app sent none and the response is not HTML: files under `/static/` and `/media/`, which each app's nginx serves without the app's middleware |
+| `Content-Security-Policy` | `default-src 'none'; frame-ancestors 'none'` | the app sent none and the response is a `200` or `206` that is neither HTML nor JavaScript: files under `/static/` and `/media/`, which each app's nginx serves without the app's middleware. A Web or Service Worker takes its CSP from its script's response, so scripts get none |
 
 It also hides `X-XSS-Protection`, which browsers no longer use; the nginx
 configurations of the Open Zaak, Open Klant, ZAC and Zaakbrug charts still
 send it.
+
+nginx `map` variables are global to NGF's configuration. Two `map`s for the
+same variable do not fail it: the last one silently wins, for every namespace
+NGF serves. Keep `security-header-defaults` as the script writes it; a changed
+copy in one namespace can change the defaults of all of them.
+
+After applying, check on an app that sends no CSP of its own (PABC): reload a
+page after the browser revalidated it (a `304` in the network tab), and the
+page still shows. Also check the PDF preview of a document in ZAC and, where an
+app has one, its service worker.
 
 The route of the Office add-in refers to its own `SnippetsFilter`
 `security-header-office-addin` instead (zgw-office-addin-7): Office on the web
@@ -55,7 +68,8 @@ adds, each only where the add-in sent none:
 | `Referrer-Policy` | `strict-origin-when-cross-origin` |
 | `Permissions-Policy` | no camera, geolocation or microphone |
 
-It also hides `X-Frame-Options`, which allows no other origin. Microsoft
+As with the defaults, a `304` gets none of them. It also hides
+`X-Frame-Options`, which allows no other origin, and `X-XSS-Protection`. Microsoft
 publishes no fixed list of the hosts that frame an add-in: when Word on the web
 no longer loads the task pane, compare the parent origins in the browser's
 developer tools with the list above.
