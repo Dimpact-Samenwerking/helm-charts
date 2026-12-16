@@ -109,8 +109,8 @@
 
 - name: maykinmedia/open-inwoner
   url: docker.io/maykinmedia/open-inwoner
-  version: "2.5.1"
-  digest: "sha256:588a0535be79165564ff1fe5f36f4912bc0ce62840afbd7d1caeca1e138e2183"
+  version: "2.5.2"
+  digest: "sha256:e4e79a260a628517bd7f3654eed76e7fe76d59715a79aebfee0ad65863f34bef"
 
 - name: maykinmedia/referentielijsten-api
   url: docker.io/maykinmedia/referentielijsten-api
