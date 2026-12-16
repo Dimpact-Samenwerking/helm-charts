@@ -3,12 +3,19 @@
 # Images new or changed in podiumd 4.10.4 vs 4.10.3.
 #
 # Changes:
-#   1. openinwoner 2.5.1 -> 2.5.2 (chart 2.7.0 -> 2.8.2).
+#   1. keycloak-operator - python 3.15.2-slim -> 3.15.3-slim.
+#   2. openinwoner 2.5.1 -> 2.5.2 (chart 2.7.0 -> 2.8.2).
 #
 # See docs/_UPGRADE_PATHS/4.10.3-to-4.10.4-upgrade.md for the operator upgrade notes.
 #
 # Digests are the OCI image index (multi-arch manifest) digest as returned in
 # the Docker-Content-Digest response header from the source registry.
+
+#   sidecar: keycloak-operator - python 3.15.2-slim -> 3.15.3-slim
+- name: library/python
+  url: docker.io/library/python
+  version: "3.15.3-slim"
+  digest: "sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d"
 
 # openinwoner 2.5.1 -> 2.5.2
 - name: maykinmedia/open-inwoner
