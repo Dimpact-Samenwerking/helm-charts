@@ -151,7 +151,7 @@ keycloak:
   http:
     httpEnabled: true
   # image parameters for keycloak-operator
-  # Official Keycloak image: quay.io/keycloak/keycloak:26.8.2 — the primary
+  # Official Keycloak image: quay.io/keycloak/keycloak:26.8.3 — the primary
   # image of the native keycloak component (etc/settings.yaml
   # native_components). Defines the anchors keycloak-operator.operator.
   # config.keycloakImage aliases below, so the operator's default server
@@ -163,8 +163,8 @@ keycloak:
   image:
     registry: ""
     repository: &keycloakImageRepo quay.io/keycloak/keycloak
-    tag: &keycloakImageVersion "26.8.2"
-    sha: &keycloakImageDigest "7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3"
+    tag: &keycloakImageVersion "26.8.3"
+    sha: &keycloakImageDigest "d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222"
   # -- instances is the new operator-style replica count (falls back to replicaCount)
   instances: "2"
   # How the Keycloak operator applies a change of the Keycloak CR (IN-3176).
@@ -241,7 +241,7 @@ keycloak:
         app: keycloak
         # Set by hand, deliberately not aliased to *keycloakImageVersion:
         # this label may move independently of the server image.
-        version: 26.8.2
+        version: 26.8.3
       # override: values-enable-observability.yaml adds prometheus.io scrape annotations
     spec:
       securityContext:
