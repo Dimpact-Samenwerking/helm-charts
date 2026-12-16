@@ -5,8 +5,9 @@
 # Changes:
 #   1. nginx-unprivileged 1.31.10 -> 1.31.11.
 #   2. curl 8.23.0 -> 8.24.0.
-#   3. keycloak-operator - python 3.15.2-slim -> 3.15.3-slim.
-#   4. openinwoner 2.5.1 -> 2.5.2 (chart 2.7.0 -> 2.8.2).
+#   3. k8s 1.37.2 -> 1.37.4.
+#   4. keycloak-operator - python 3.15.2-slim -> 3.15.3-slim.
+#   5. openinwoner 2.5.1 -> 2.5.2 (chart 2.7.0 -> 2.8.2).
 #
 # See docs/_UPGRADE_PATHS/4.10.3-to-4.10.4-upgrade.md for the operator upgrade notes.
 #
@@ -23,6 +24,11 @@
   url: docker.io/curlimages/curl
   version: "8.24.0"
   digest: "sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c"
+# k8s 1.37.2 -> 1.37.4
+- name: alpine/k8s
+  url: docker.io/alpine/k8s
+  version: "1.37.4"
+  digest: "sha256:cab28545efcaa712d0493994d01040683f625ee4db65aa43c37d8e666a65a887"
 
 #   sidecar: keycloak-operator - python 3.15.2-slim -> 3.15.3-slim
 - name: library/python
