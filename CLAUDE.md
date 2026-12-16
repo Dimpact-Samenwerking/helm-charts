@@ -27,6 +27,22 @@ When a rule, path, check or chart directory changes that the `.github/` review f
 
 See [`README.md`](README.md#branching-strategy). Summary: forward-cascade from `main` → `feature/podiumd-<X.Y.0>` → `feature/podiumd-<X.Y.0>-*` feature branches and `feature/<env>-podiumd-<X.Y.0>` environment branches.
 
+### Combined branch per working release
+
+Each release in progress (usually one, sometimes two) has a combined branch
+`verify/combined-<X.Y.Z>-open-prs`: the release branch
+`feature/podiumd-<X.Y.Z>` with the latest head of every open PR into it merged
+in, drafts and stacked PRs included. Tests of the release as a whole run from
+it.
+
+- Keep it current without being asked: update it in the same turn as any PR
+  push, new PR, merge, closed PR (rebuild without it) or release branch move.
+- Push it as soon as its checks pass, and tell podiumd-tests the commit and
+  what it contains. Never report it updated while it is only local.
+- At the start of a session and on every status question, check that each
+  open PR head is in it: `git merge-base --is-ancestor <head> <combined>`.
+- It is never merged anywhere and never gets its own PR.
+
 ## PR descriptions
 
 Follow [`.github/pull_request_template.md`](.github/pull_request_template.md). Its Authors section replaces Claude Code's PR footer: never add `🤖 Generated with [Claude Code](…)` at the end.
