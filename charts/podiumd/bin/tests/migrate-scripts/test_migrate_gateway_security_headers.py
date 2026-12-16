@@ -176,6 +176,16 @@ def test_files_get_the_file_csp(gateway: ModuleType, status: int):
     assert defaults(gateway, status, "application/pdf")["podiumd_file_csp"].startswith("default-src 'none'")
 
 
+def test_the_apps_own_pages_may_embed_a_file(gateway: ModuleType):
+    # ZAC shows its PDF preview in an <object> on its own page.
+    assert defaults(gateway, 200, "application/pdf")["podiumd_file_csp"].endswith("frame-ancestors 'self'")
+
+
+def test_an_apps_feature_policy_counts_as_its_own(gateway: ModuleType):
+    found = defaults(gateway, 200, "text/html", feature_policy="camera 'none'")
+    assert not found["podiumd_permissions_policy"]
+
+
 def test_the_apps_own_csp_wins(gateway: ModuleType):
     found = defaults(gateway, 200, "application/pdf", content_security_policy="default-src 'self'")
     assert not found["podiumd_frame_options"]
