@@ -12,7 +12,7 @@
 {{- $jobs = append $jobs (printf "%s-config" (.Values.openzaak.nameOverride | default "openzaak" | trunc 56 | trimSuffix "-")) }}
 {{- end }}
 {{- if .Values.openzaak.create_required_catalogi_job.enabled }}
-{{- $jobs = append $jobs "create-required-catalogi-job" }}
+{{- $jobs = append $jobs (include "podiumd.openzaak.createRequiredCatalogiJobName" .) }}
 {{- end }}
 {{- end }}
 {{- if $jobs }}
@@ -118,20 +118,26 @@ spec:
               # A timeout only leaves ZAC to its liveness probe, as without this Job: never fail the deploy for it.
               give_up() { echo "WARNING: $1; ZAC is not restarted"; exit 0; }
               DEADLINE=$(( $(date +%s) + TIMEOUT ))
+              FOUND=""
               for JOB in $JOBS; do
-                # Helm may create this Job before the ones it waits for.
+                # Helm may create this Job just after this one. A Job still missing after 60 s was not
+                # created by this release: its name, and so its pod template, is unchanged and the Job
+                # ran before (its ttlSecondsAfterFinished removed it), so there is nothing to wait for.
+                APPEAR_BY=$(( $(date +%s) + 60 ))
                 until kubectl get job "$JOB" -n "$NAMESPACE" >/dev/null 2>&1; do
-                  [ "$(date +%s)" -lt "$DEADLINE" ] || give_up "job/$JOB not found within ${TIMEOUT}s"
+                  [ "$(date +%s)" -lt "$APPEAR_BY" ] || { echo "job/$JOB not created by this release: it ran before"; continue 2; }
                   sleep 5
                 done
+                FOUND="$FOUND $JOB"
                 # kubectl wait reads a negative --timeout as a week: give up before it gets one.
                 LEFT=$(( DEADLINE - $(date +%s) ))
                 [ "$LEFT" -gt 0 ] || give_up "job/$JOB did not complete within ${TIMEOUT}s"
                 kubectl wait --for=condition=complete "job/$JOB" -n "$NAMESPACE" \
                   --timeout="${LEFT}s" || give_up "job/$JOB did not complete within ${TIMEOUT}s"
               done
-              # shellcheck disable=SC2086 # JOBS is a space-separated list of names
-              DONE=$(kubectl get job $JOBS -n "$NAMESPACE" -o jsonpath='{range .items[*]}{.status.completionTime}{"\n"}{end}' | sort | tail -n 1)
+              [ -n "$FOUND" ] || { echo "None of the Jobs ran in this release: nothing to do"; exit 0; }
+              # shellcheck disable=SC2086 # FOUND is a space-separated list of names
+              DONE=$(kubectl get job $FOUND -n "$NAMESPACE" -o jsonpath='{range .items[*]}{.status.completionTime}{"\n"}{end}' | sort | tail -n 1)
               echo "Open Zaak has ZAC's client and catalogus since $DONE"
               # A zac container that started before then may have read the catalogus too early. On an
               # upgrade it may also still be starting normally (the Jobs rerun with a client that already

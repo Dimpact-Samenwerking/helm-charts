@@ -33,8 +33,8 @@ small operator pod.
     Keycloak runs its build step at every start.
   - `keycloak-operator` — operator Deployment (1 replica).
   - Bootstrap Jobs (Helm-rendered, `ttlSecondsAfterFinished` garbage-collected):
-    `ensure-podiumd-admin-user` (python + psql — seeds the admin user in the
-    DB), `ensure-keycloak-operator-sa` (curl — provisions the
+    `ensure-podiumd-admin-user-*` (python + psql — seeds the admin user in the
+    DB), `ensure-keycloak-operator-sa-*` (curl — provisions the
     `keycloak-operator` service-account client),
     `import-master-realm-job-*` and `import-podiumd-realm-job-*`
     (`adorsys/keycloak-config-cli:6.5.1-26` — apply realm configuration).
@@ -203,8 +203,8 @@ deploying Keycloak again. Standing up Keycloak in a fresh environment:
    `keycloak-operator.jobs.ensureOperatorSa.clientSecret` (without it the
    realm-import jobs do not render).
 3. Deploy; the operator reconciles the Keycloak CR into `keycloak-0`/`-1` and
-   the bootstrap jobs run in order: `ensure-podiumd-admin-user` (seeds the
-   admin user directly in the DB), `ensure-keycloak-operator-sa`, then
+   the bootstrap jobs run in order: `ensure-podiumd-admin-user-*` (seeds the
+   admin user directly in the DB), `ensure-keycloak-operator-sa-*`, then
    `import-master-realm-job-*` and `import-podiumd-realm-job-*`
    (keycloak-config-cli, authenticating as the `keycloak-operator` client).
    Realm imports re-run automatically when the realm config or client-secret
