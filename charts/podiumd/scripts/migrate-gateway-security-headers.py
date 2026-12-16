@@ -122,7 +122,8 @@ metadata:
           "~\\|$" "strict-origin-when-cross-origin";
           default "";
         }}
-        map "$status|$upstream_http_permissions_policy" $podiumd_permissions_policy {{
+        # A Feature-Policy is the app's own policy too (ZAC); both headers make Chrome warn.
+        map "$status|$upstream_http_permissions_policy$upstream_http_feature_policy" $podiumd_permissions_policy {{
           "~^304\\|" "";
           "~\\|$" "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()";
           default "";
@@ -134,9 +135,10 @@ metadata:
           default "";
         }}
         # Files only: an HTML page's policy is the app's, and a script's CSP would bind the worker it starts.
+        # 'self' lets the app's own pages embed the file (ZAC's PDF preview in an <object>).
         map "$status|$upstream_http_content_security_policy|$upstream_http_content_type" $podiumd_file_csp {{
           "~*^20[06]\\|\\|(text/html|(text|application)/(x-)?(java|ecma)script)" "";
-          "~^20[06]\\|\\|" "default-src 'none'; frame-ancestors 'none'";
+          "~^20[06]\\|\\|" "default-src 'none'; frame-ancestors 'self'";
           default "";
         }}
     - context: http.server.location

@@ -39,9 +39,9 @@ a default there would replace the app's own policy.
 | Header | Default | Only when |
 | --- | --- | --- |
 | `Referrer-Policy` | `strict-origin-when-cross-origin` | the app sent none |
-| `Permissions-Policy` | no accelerometer, camera, geolocation, gyroscope, magnetometer, microphone, payment or usb | the app sent none |
+| `Permissions-Policy` | no accelerometer, camera, geolocation, gyroscope, magnetometer, microphone, payment or usb | the app sent neither `Permissions-Policy` nor `Feature-Policy` |
 | `X-Frame-Options` | `SAMEORIGIN` | the app sent neither `X-Frame-Options` nor any CSP: an app with its own CSP decided about framing |
-| `Content-Security-Policy` | `default-src 'none'; frame-ancestors 'none'` | the app sent none and the response is a `200` or `206` that is neither HTML nor JavaScript: files under `/static/` and `/media/`, which each app's nginx serves without the app's middleware. A Web or Service Worker takes its CSP from its script's response, so scripts get none |
+| `Content-Security-Policy` | `default-src 'none'; frame-ancestors 'self'` | the app sent none and the response is a `200` or `206` that is neither HTML nor JavaScript: files under `/static/` and `/media/`, which each app's nginx serves without the app's middleware. A Web or Service Worker takes its CSP from its script's response, so scripts get none |
 
 It also hides `X-XSS-Protection`, which browsers no longer use; the nginx
 configurations of the Open Zaak, Open Klant, ZAC and Zaakbrug charts still
