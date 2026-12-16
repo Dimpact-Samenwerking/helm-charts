@@ -47,6 +47,17 @@ It also hides `X-XSS-Protection`, which browsers no longer use; the nginx
 configurations of the Open Zaak, Open Klant, ZAC and Zaakbrug charts still
 send it.
 
+Open Inwoner sends its own headers on `/static` and `/media` since PodiumD
+4.10.4 (Open Inwoner chart 2.8.2, #838): Content-Security-Policy,
+`X-Frame-Options: DENY`, `Referrer-Policy: same-origin`, Permissions-Policy,
+nosniff and HSTS, set under `openinwoner.nginx.config.securityHeaders`, and
+it removes `X-XSS-Protection` on `/static`. Its `/media` CSP is stricter than
+the default here (`sandbox`, `frame-ancestors 'none'`). The filter adds
+nothing there, because it only fills a header the app did not send; on Open
+Inwoner's pages it still sets the defaults. podiumd-chart-70 is closed for
+Open Inwoner by its chart, and for the other apps' `/static/` and `/media/`
+by this filter.
+
 nginx `map` variables are global to NGF's configuration. Two `map`s for the
 same variable do not fail it: the last one silently wins, for every namespace
 NGF serves. Keep `security-header-defaults` as the script writes it; a changed
