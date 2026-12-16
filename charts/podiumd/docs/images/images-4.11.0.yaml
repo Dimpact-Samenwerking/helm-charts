@@ -3,57 +3,69 @@
 # Images new or changed in podiumd 4.11.0 vs 4.10.3.
 #
 # Changes:
-#   1. nginx-unprivileged 1.31.10 (digest changed).
-#   2. postgres 16.16-alpine (digest changed).
-#   3. keycloak.image 26.8.2 (digest changed).
-#   4. keycloak-operator 26.8.2 (digest changed).
-#   5. keycloak-operator - python 3.15.2-slim (digest changed).
-#   6. redis-operator - redis-sentinel v8.10.1 (new).
-#   7. openzaak 1.29.3 -> 1.31.1 (chart 1.14.2 -> 1.16.0).
-#   8. openarchiefbeheer 2.0.0 -> 2.2.0.
-#   9. openklant 2.15.0 -> 2.19.2 (chart 1.11.0 -> 1.14.2).
-#   10. openinwoner 2.5.1 -> 2.5.2.
-#   11. openinwoner - elasticsearch 9.2.0 (digest pinned).
-#   12. zac 5.9.1 -> 5.13.0 (chart 1.0.355 -> 1.0.409).
-#   13. zac - gotenberg 8.38.1 -> 9.10.2.
-#   14. zac - opa 1.21.3-static -> 1.23.0-static.
-#   15. zac - opentelemetry-collector-contrib 0.161.0 -> 0.166.0.
-#   16. zac - solr 9.11.0-slim (digest changed).
-#   17. clamav 1.5.5 (digest changed).
-#   18. omc 2.3.1 -> 2.4.3 (chart 0.17.4 -> 0.18.3).
+#   1. nginx-unprivileged 1.31.10 -> 1.31.11.
+#   2. curl 8.23.0 -> 8.24.0.
+#   3. postgres 16.16-alpine (digest changed).
+#   4. k8s 1.37.2 -> 1.37.4.
+#   5. keycloak.image 26.8.2 -> 26.8.3.
+#   6. keycloak-operator 26.8.2 (digest changed).
+#   7. keycloak-operator - python 3.15.2-slim -> 3.15.3-slim.
+#   8. redis-operator - redis-sentinel v8.10.1 (new).
+#   9. openzaak 1.29.3 -> 1.31.1 (chart 1.14.2 -> 1.16.0).
+#   10. openarchiefbeheer 2.0.0 -> 2.2.0.
+#   11. openklant 2.15.0 -> 2.19.2 (chart 1.11.0 -> 1.14.2).
+#   12. openinwoner 2.5.1 -> 2.5.2.
+#   13. openinwoner - elasticsearch 9.2.0 (digest pinned).
+#   14. zac 5.9.1 -> 5.13.0 (chart 1.0.355 -> 1.0.409).
+#   15. zac - gotenberg 8.38.1 -> 9.10.2.
+#   16. zac - opa 1.21.3-static -> 1.23.0-static.
+#   17. zac - opentelemetry-collector-contrib 0.161.0 -> 0.166.0.
+#   18. zac - solr 9.11.0-slim (digest changed).
+#   19. clamav 1.5.5 (digest changed).
+#   20. omc 2.3.1 -> 2.4.3 (chart 0.17.4 -> 0.18.3).
 #
 # See docs/_UPGRADE_PATHS/4.10.3-to-4.11.0-upgrade.md for the operator upgrade notes.
 #
 # Digests are the OCI image index (multi-arch manifest) digest as returned in
 # the Docker-Content-Digest response header from the source registry.
 
-# nginx-unprivileged 1.31.10 (digest changed)
+# nginx-unprivileged 1.31.10 -> 1.31.11
 - name: nginx/nginx-unprivileged
   url: docker.io/nginx/nginx-unprivileged
-  version: "1.31.10"
-  digest: "sha256:f30fa1c708f5fda1e0b0c273494ba5d9112deb63b9986c100eb2eb5f9a44cfdc"
+  version: "1.31.11"
+  digest: "sha256:87cd6e890c9addbe788e5d6ca2eeef0d7eef4ae287a26ed8e7c0dce5e8e32087"
+# curl 8.23.0 -> 8.24.0
+- name: curlimages/curl
+  url: docker.io/curlimages/curl
+  version: "8.24.0"
+  digest: "sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c"
 # postgres 16.16-alpine (digest changed)
 - name: library/postgres
   url: docker.io/library/postgres
   version: "16.16-alpine"
   digest: "sha256:a0aa83bb6b608d6d3471e79745b6be0fd25f09d1ae6a2ad87bb4b0074816ffbf"
+# k8s 1.37.2 -> 1.37.4
+- name: alpine/k8s
+  url: docker.io/alpine/k8s
+  version: "1.37.4"
+  digest: "sha256:cab28545efcaa712d0493994d01040683f625ee4db65aa43c37d8e666a65a887"
 
-# keycloak.image 26.8.2 (digest changed)
+# keycloak.image 26.8.2 -> 26.8.3
 - name: keycloak/keycloak
   url: quay.io/keycloak/keycloak
-  version: "26.8.2"
-  digest: "sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43"
+  version: "26.8.3"
+  digest: "sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222"
 
 # keycloak-operator 26.8.2 (digest changed)
 - name: keycloak/keycloak-operator
   url: quay.io/keycloak/keycloak-operator
   version: "26.8.2"
   digest: "sha256:7ba23aab4239e2f272e32cae7068f83c755e949339e7fd4fdada3a701f4379c1"
-#   sidecar: keycloak-operator - python 3.15.2-slim (digest changed)
+#   sidecar: keycloak-operator - python 3.15.2-slim -> 3.15.3-slim
 - name: library/python
   url: docker.io/library/python
-  version: "3.15.2-slim"
-  digest: "sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e"
+  version: "3.15.3-slim"
+  digest: "sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d"
 
 #   sidecar: redis-operator - redis-sentinel v8.10.1 (new)
 - name: opstree/redis-sentinel

@@ -19,13 +19,13 @@
 
 - name: nginx/nginx-unprivileged
   url: docker.io/nginx/nginx-unprivileged
-  version: "1.31.10"
-  digest: "sha256:f30fa1c708f5fda1e0b0c273494ba5d9112deb63b9986c100eb2eb5f9a44cfdc"
+  version: "1.31.11"
+  digest: "sha256:87cd6e890c9addbe788e5d6ca2eeef0d7eef4ae287a26ed8e7c0dce5e8e32087"
 
 - name: curlimages/curl
   url: docker.io/curlimages/curl
-  version: "8.23.0"
-  digest: "sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93"
+  version: "8.24.0"
+  digest: "sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c"
 
 - name: library/busybox
   url: docker.io/library/busybox
@@ -39,13 +39,13 @@
 
 - name: alpine/k8s
   url: docker.io/alpine/k8s
-  version: "1.37.2"
-  digest: "sha256:7a82aeefea3d554a43a8676b137f2b88bae6c1fe11c13862b191b3a086cc28c0"
+  version: "1.37.4"
+  digest: "sha256:cab28545efcaa712d0493994d01040683f625ee4db65aa43c37d8e666a65a887"
 
 - name: keycloak/keycloak
   url: quay.io/keycloak/keycloak
-  version: "26.8.2"
-  digest: "sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43"
+  version: "26.8.3"
+  digest: "sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222"
 
 - name: adorsys/keycloak-config-cli
   url: docker.io/adorsys/keycloak-config-cli
@@ -59,8 +59,8 @@
 
 - name: library/python
   url: docker.io/library/python
-  version: "3.15.2-slim"
-  digest: "sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e"
+  version: "3.15.3-slim"
+  digest: "sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d"
 
 - name: opstree/redis-operator
   url: quay.io/opstree/redis-operator
