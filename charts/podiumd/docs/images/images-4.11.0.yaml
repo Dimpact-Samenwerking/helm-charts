@@ -3,23 +3,16 @@
 # Images new or changed in podiumd 4.11.0 vs 4.10.4.
 #
 # Changes:
-#   1. nginx-unprivileged 1.31.10 (digest changed).
-#   2. postgres 16.16-alpine (digest changed).
-#   3. keycloak.image 26.8.2 (digest changed).
-#   4. keycloak-operator 26.8.2 (digest changed).
-#   5. keycloak-operator - python 3.15.2-slim (digest changed).
-#   6. redis-operator - redis-sentinel v8.10.1 (new).
-#   7. openzaak 1.29.3 -> 1.31.1 (chart 1.14.2 -> 1.16.0).
-#   8. openarchiefbeheer 2.0.0 -> 2.2.0.
-#   9. openklant 2.15.0 -> 2.19.2 (chart 1.11.0 -> 1.14.2).
-#   10. openinwoner - elasticsearch 9.2.0 (digest pinned).
-#   11. zac 5.9.1 -> 5.13.0 (chart 1.0.355 -> 1.0.409).
-#   12. zac - gotenberg 8.38.1 -> 9.10.2.
-#   13. zac - opa 1.21.3-static -> 1.23.0-static.
-#   14. zac - opentelemetry-collector-contrib 0.161.0 -> 0.166.0.
-#   15. zac - solr 9.11.0-slim (digest changed).
-#   16. clamav 1.5.5 (digest changed).
-#   17. omc 2.3.1 -> 2.4.3 (chart 0.17.4 -> 0.18.3).
+#   1. redis-operator - redis-sentinel v8.10.1 (new).
+#   2. openzaak 1.29.3 -> 1.31.1 (chart 1.14.2 -> 1.16.0).
+#   3. openarchiefbeheer 2.0.0 -> 2.2.0.
+#   4. openklant 2.15.0 -> 2.19.2 (chart 1.11.0 -> 1.14.2).
+#   5. openinwoner - elasticsearch 9.2.0 (digest pinned).
+#   6. zac 5.9.1 -> 5.13.0 (chart 1.0.355 -> 1.0.409).
+#   7. zac - gotenberg 8.38.1 -> 9.10.2.
+#   8. zac - opa 1.21.3-static -> 1.23.0-static.
+#   9. zac - opentelemetry-collector-contrib 0.161.0 -> 0.166.0.
+#   10. omc 2.3.1 -> 2.4.3 (chart 0.17.4 -> 0.18.3).
 #
 # See docs/_UPGRADE_PATHS/4.10.4-to-4.11.0-upgrade.md for the operator upgrade notes.
 #
@@ -76,17 +69,6 @@
   url: docker.io/otel/opentelemetry-collector-contrib
   version: "0.166.0"
   digest: "sha256:3e18fe04181de50bdd72e23ad4a4d6214b54351e63d496f1c58127cc4541ad7f"
-#   sidecar: zac - solr 9.11.0-slim (digest changed)
-- name: library/solr
-  url: docker.io/library/solr
-  version: "9.11.0-slim"
-  digest: "sha256:763ed9713f5a7d344c213e9e32c423823eb40406528c57a329b37240321914b5"
-
-# clamav 1.5.5 (digest changed)
-- name: clamav/clamav
-  url: docker.io/clamav/clamav
-  version: "1.5.5"
-  digest: "sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56"
 
 # omc 2.3.1 -> 2.4.3
 - name: worthnl/notifynl-omc
