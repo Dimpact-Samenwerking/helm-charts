@@ -19,8 +19,8 @@
 
 - name: nginx/nginx-unprivileged
   url: docker.io/nginx/nginx-unprivileged
-  version: "1.31.10"
-  digest: "sha256:f30fa1c708f5fda1e0b0c273494ba5d9112deb63b9986c100eb2eb5f9a44cfdc"
+  version: "1.31.11"
+  digest: "sha256:87cd6e890c9addbe788e5d6ca2eeef0d7eef4ae287a26ed8e7c0dce5e8e32087"
 
 - name: curlimages/curl
   url: docker.io/curlimages/curl
@@ -35,7 +35,7 @@
 - name: library/postgres
   url: docker.io/library/postgres
   version: "16.16-alpine"
-  digest: "sha256:a0aa83bb6b608d6d3471e79745b6be0fd25f09d1ae6a2ad87bb4b0074816ffbf"
+  digest: "sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585"
 
 - name: alpine/k8s
   url: docker.io/alpine/k8s
@@ -44,8 +44,8 @@
 
 - name: keycloak/keycloak
   url: quay.io/keycloak/keycloak
-  version: "26.8.2"
-  digest: "sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43"
+  version: "26.8.3"
+  digest: "sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222"
 
 - name: adorsys/keycloak-config-cli
   url: docker.io/adorsys/keycloak-config-cli
@@ -54,13 +54,13 @@
 
 - name: keycloak/keycloak-operator
   url: quay.io/keycloak/keycloak-operator
-  version: "26.8.2"
-  digest: "sha256:7ba23aab4239e2f272e32cae7068f83c755e949339e7fd4fdada3a701f4379c1"
+  version: "26.8.3"
+  digest: "sha256:911d7a9f5616f9a5556fe61eb43e99f7de67159eafae849830827b73882f7906"
 
 - name: library/python
   url: docker.io/library/python
-  version: "3.15.2-slim"
-  digest: "sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e"
+  version: "3.15.3-slim"
+  digest: "sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d"
 
 - name: opstree/redis-operator
   url: quay.io/opstree/redis-operator
@@ -205,7 +205,7 @@
 - name: library/solr
   url: docker.io/library/solr
   version: "9.11.0-slim"
-  digest: "sha256:763ed9713f5a7d344c213e9e32c423823eb40406528c57a329b37240321914b5"
+  digest: "sha256:ad318c4407aef2f1a860b5886026818ca86ade57f99536bb87c15564a0aa77de"
 
 - name: pravega/zookeeper-operator
   url: docker.io/pravega/zookeeper-operator
@@ -230,7 +230,7 @@
 - name: clamav/clamav
   url: docker.io/clamav/clamav
   version: "1.5.5"
-  digest: "sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56"
+  digest: "sha256:46eb6eaa5c37f92e472b9347090a5bb09f6d2ed57a0fce36af0843ddea98eddd"
 
 - name: sergeymakinen/clamav_exporter
   url: docker.io/sergeymakinen/clamav_exporter

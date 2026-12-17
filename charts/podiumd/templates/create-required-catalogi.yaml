@@ -1,5 +1,6 @@
 {{- define "podiumd.openzaak.createRequiredCatalogiJob.podTemplate" }}
     spec:
+      automountServiceAccountToken: false
       containers:
         - image: {{ include "podiumd.image" .Values.objecten.image }}
           command: {{ include "podiumd.retryCommand" (list "/jobs/create-required-catalogi.py") }}
@@ -35,7 +36,8 @@
             name: create-required-catalogi-configmap
           name: jobs
         - name: tmp
-          emptyDir: {}
+          emptyDir:
+            sizeLimit: 64Mi
       {{- with .Values.openzaak.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}
@@ -505,53 +507,7 @@ metadata:
     {{- include "openzaak.configLabels" . | nindent 4 }}
 spec:
   ttlSecondsAfterFinished: 600
-  template:
-    spec:
-      automountServiceAccountToken: false
-      containers:
-        - image: {{ include "podiumd.image" .Values.objecten.image }}
-          command: {{ include "podiumd.retryCommand" (list "/jobs/create-required-catalogi.py") }}
-          name: create-required-catalogi
-          resources:
-            {{- toYaml .Values.openzaak.create_required_catalogi_job.resources | nindent 12 }}
-          securityContext:
-            runAsNonRoot: true
-            runAsUser: 1000
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop: ["ALL"]
-            seccompProfile:
-              type: RuntimeDefault
-          envFrom:
-            - configMapRef:
-                name: create-required-catalogi-configmap
-          env:
-            - name: SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: create-required-catalogi-secret
-                  key: secret
-          volumeMounts:
-            - mountPath: /jobs
-              name: jobs
-            - mountPath: /tmp
-              name: tmp
-      volumes:
-        - configMap:
-            defaultMode: 0755
-            name: create-required-catalogi-configmap
-          name: jobs
-        - name: tmp
-          emptyDir:
-            sizeLimit: 64Mi
-      {{- with .Values.openzaak.nodeSelector }}
-      nodeSelector:
-        {{- toYaml . | nindent 8 }}
-      {{- end }}
-      restartPolicy: OnFailure
-  backoffLimit: {{ .Values.openzaak.create_required_catalogi_job.backoffLimit | default 10 }}
-  activeDeadlineSeconds: {{ .Values.openzaak.create_required_catalogi_job.activeDeadlineSeconds | default 900 }}
+  template:{{ $podTemplate }}
 {{- end }}
 {{- end }}
 {{- end }}
