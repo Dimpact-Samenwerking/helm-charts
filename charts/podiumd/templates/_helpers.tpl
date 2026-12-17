@@ -1626,3 +1626,15 @@ Usage: {{ if include "podiumd.redisHa.sentinel" . }}
 true
 {{- end -}}
 {{- end -}}
+
+{{/*
+Name of the create-required-catalogi Job: suffixed with a hash of its pod
+template, because a Job's pod template cannot change while the previous run's
+Job still exists (ttlSecondsAfterFinished). zac-restart-after-openzaak-config
+waits for this Job by name.
+
+Usage: {{ include "podiumd.openzaak.createRequiredCatalogiJobName" . }}
+*/}}
+{{- define "podiumd.openzaak.createRequiredCatalogiJobName" -}}
+create-required-catalogi-job-{{ include "podiumd.openzaak.createRequiredCatalogiJob.podTemplate" . | sha256sum | trunc 10 }}
+{{- end -}}
