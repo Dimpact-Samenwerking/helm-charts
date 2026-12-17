@@ -1,27 +1,4 @@
-{{- $operatorJobs := (index .Values "keycloak-operator").jobs }}
-{{- if and (index .Values "keycloak-operator").enabled $operatorJobs.ensurePodiumdAdminUser.enabled }}
----
-# Job: ensure the `podiumd-admin` user exists in the Keycloak master realm.
-# Creates or updates the user on every install/upgrade:
-#   - sets password from the keycloak-podiumd-admin secret (key: password)
-#   - assigns the master realm admin role
-#   - clears all required actions (e.g. Configure OTP) so the user can log in immediately
-#
-# Design: two-container approach to avoid runtime pip install (not viable in air-gapped clusters):
-#   init container — Python (stdlib only) computes the PBKDF2-SHA256 hash and writes a SQL
-#                    file to a shared emptyDir volume (/work/setup.sql).
-#   main container — psql executes the SQL file against the Keycloak database.
-apiVersion: batch/v1
-kind: Job
-metadata:
-  name: ensure-podiumd-admin-user
-  labels:
-    {{- include "podiumd.labels" . | nindent 4 }}
-    app.kubernetes.io/component: keycloak
-spec:
-  ttlSecondsAfterFinished: 600
-  backoffLimit: 10
-  template:
+{{- define "podiumd.keycloak.ensurePodiumdAdminUserJob.podTemplate" }}
     metadata:
       labels:
         {{- include "podiumd.selectorLabels" . | nindent 8 }}
@@ -274,4 +251,31 @@ spec:
         emptyDir: {}
       - name: tmp
         emptyDir: {}
+{{- end }}
+{{- $operatorJobs := (index .Values "keycloak-operator").jobs }}
+{{- if and (index .Values "keycloak-operator").enabled $operatorJobs.ensurePodiumdAdminUser.enabled }}
+---
+# Job: ensure the `podiumd-admin` user exists in the Keycloak master realm.
+# Creates or updates the user on every install/upgrade:
+#   - sets password from the keycloak-podiumd-admin secret (key: password)
+#   - assigns the master realm admin role
+#   - clears all required actions (e.g. Configure OTP) so the user can log in immediately
+#
+# Design: two-container approach to avoid runtime pip install (not viable in air-gapped clusters):
+#   init container — Python (stdlib only) computes the PBKDF2-SHA256 hash and writes a SQL
+#                    file to a shared emptyDir volume (/work/setup.sql).
+#   main container — psql executes the SQL file against the Keycloak database.
+{{- $podTemplate := include "podiumd.keycloak.ensurePodiumdAdminUserJob.podTemplate" . }}
+{{- $jobSuffix := $podTemplate | sha256sum | trunc 10 }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ensure-podiumd-admin-user-{{ $jobSuffix }}
+  labels:
+    {{- include "podiumd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: keycloak
+spec:
+  ttlSecondsAfterFinished: 600
+  backoffLimit: 10
+  template:{{ $podTemplate }}
 {{- end }}

@@ -19,33 +19,33 @@
 
 - name: nginx/nginx-unprivileged
   url: docker.io/nginx/nginx-unprivileged
-  version: "1.31.10"
-  digest: "sha256:a3ee8631f59c109deead35eef91f428233151b50ed5ee433057f3a93ca570c2c"
+  version: "1.31.11"
+  digest: "sha256:87cd6e890c9addbe788e5d6ca2eeef0d7eef4ae287a26ed8e7c0dce5e8e32087"
 
 - name: curlimages/curl
   url: docker.io/curlimages/curl
-  version: "8.23.0"
-  digest: "sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93"
+  version: "8.24.0"
+  digest: "sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c"
 
 - name: library/busybox
   url: docker.io/library/busybox
   version: "1.38.0-glibc"
-  digest: "sha256:99813cb178ace2cd9c6c53ee3bddef5d2f5708aa438335111d7a9e3c5e1aaebe"
+  digest: "sha256:e4d2621adcb9d3faccbe09f959971a16c1b34e1fdeafa8b62d37f8b139abf67b"
 
 - name: library/postgres
   url: docker.io/library/postgres
   version: "16.16-alpine"
-  digest: "sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d"
+  digest: "sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585"
 
 - name: alpine/k8s
   url: docker.io/alpine/k8s
-  version: "1.37.2"
-  digest: "sha256:7a82aeefea3d554a43a8676b137f2b88bae6c1fe11c13862b191b3a086cc28c0"
+  version: "1.37.4"
+  digest: "sha256:cab28545efcaa712d0493994d01040683f625ee4db65aa43c37d8e666a65a887"
 
 - name: keycloak/keycloak
   url: quay.io/keycloak/keycloak
-  version: "26.8.2"
-  digest: "sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3"
+  version: "26.8.3"
+  digest: "sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222"
 
 - name: adorsys/keycloak-config-cli
   url: docker.io/adorsys/keycloak-config-cli
@@ -54,13 +54,13 @@
 
 - name: keycloak/keycloak-operator
   url: quay.io/keycloak/keycloak-operator
-  version: "26.8.2"
-  digest: "sha256:f9b9a2be5db09d988c3706a6685763de1a3ac2b2f61315b21539cb99d0594efb"
+  version: "26.8.3"
+  digest: "sha256:911d7a9f5616f9a5556fe61eb43e99f7de67159eafae849830827b73882f7906"
 
 - name: library/python
   url: docker.io/library/python
-  version: "3.15.2-slim"
-  digest: "sha256:63bb298d2b7b88f176f51b5189f54ce6535c997682ea70885d2132f5d473a8a5"
+  version: "3.15.3-slim"
+  digest: "sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d"
 
 - name: opstree/redis-operator
   url: quay.io/opstree/redis-operator
@@ -109,8 +109,8 @@
 
 - name: maykinmedia/open-inwoner
   url: docker.io/maykinmedia/open-inwoner
-  version: "2.5.1"
-  digest: "sha256:588a0535be79165564ff1fe5f36f4912bc0ce62840afbd7d1caeca1e138e2183"
+  version: "2.5.2"
+  digest: "sha256:e4e79a260a628517bd7f3654eed76e7fe76d59715a79aebfee0ad65863f34bef"
 
 - name: maykinmedia/referentielijsten-api
   url: docker.io/maykinmedia/referentielijsten-api
@@ -195,7 +195,7 @@
 - name: library/solr
   url: docker.io/library/solr
   version: "9.11.0-slim"
-  digest: "sha256:6579850484840257df4502610cde1f3a6677b8cae4d5b62d31e4d893faf5b08f"
+  digest: "sha256:ad318c4407aef2f1a860b5886026818ca86ade57f99536bb87c15564a0aa77de"
 
 - name: pravega/zookeeper-operator
   url: docker.io/pravega/zookeeper-operator
@@ -220,7 +220,7 @@
 - name: clamav/clamav
   url: docker.io/clamav/clamav
   version: "1.5.5"
-  digest: "sha256:64e30c0bf976198024deb3dc6d5cfe2485fb969c0f73549ba0fdb364b9469614"
+  digest: "sha256:46eb6eaa5c37f92e472b9347090a5bb09f6d2ed57a0fce36af0843ddea98eddd"
 
 - name: sergeymakinen/clamav_exporter
   url: docker.io/sergeymakinen/clamav_exporter
