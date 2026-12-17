@@ -1,0 +1,22 @@
+{{- if .Values.openarchiefbeheer.enabled }}
+{{- /*
+  open-archiefbeheer-15: Open Archiefbeheer 2.2.0 hard-codes TIMELINE_HANDLER_USE_QUEUE = True.
+  Mounted as openarchiefbeheer/conf/podiumd.py in every Open Archiefbeheer container (see
+  openarchiefbeheer.podiumdSettings in values.yaml).
+*/ -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: openarchiefbeheer-podiumd-settings
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "podiumd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: openarchiefbeheer
+data:
+  podiumd.py: |
+    from {{ .Values.openarchiefbeheer.podiumdSettings.baseModule }} import *  # noqa: F401,F403
+
+    # Write audit-log entries at once: the queue drops entries and leaves the destruction
+    # report without its trigger entry (open-archiefbeheer-15).
+    TIMELINE_HANDLER_USE_QUEUE = False
+{{- end }}

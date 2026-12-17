@@ -46,6 +46,7 @@ spec:
   nodeSelector:
     {{- toYaml .Values.nodeSelector | nindent 4 }}
   {{- end }}
+  automountServiceAccountToken: false
   containers:
     - name: configure-clamav
       image: {{ include "podiumd.image" .Values.openinwoner.image }}
@@ -85,6 +86,8 @@ spec:
               ]
           )
           print("ClamAV virus scan configuration applied.")
+      env:
+        {{- include "podiumd.otelServiceNameEnv" "openinwoner-configure-clamav" | nindent 8 }}
       envFrom:
         - secretRef:
             name: openinwoner
@@ -99,7 +102,8 @@ spec:
           mountPath: /tmp
   volumes:
     - name: tmp
-      emptyDir: {}
+      emptyDir:
+        sizeLimit: 64Mi
 {{- end }}
 
 {{- if and (include "podiumd.dependencyEnabled" .Values.openinwoner) (include "podiumd.clamavConfigJob.enabled" (dict "root" $ "job" .Values.openinwoner.clamavConfigJob)) }}

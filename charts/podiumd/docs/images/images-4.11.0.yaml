@@ -1,0 +1,52 @@
+# Baseline: podiumd 4.10.4. Re-verify before release.
+#
+# Images new or changed in podiumd 4.11.0 vs 4.10.4.
+#
+# Changes:
+#   1. redis-operator - redis-sentinel v8.10.1 (new).
+#   2. openzaak 1.29.3 -> 1.31.1 (chart 1.14.2 -> 1.16.0).
+#   3. openarchiefbeheer 2.0.0 -> 2.2.0.
+#   4. openklant 2.15.0 -> 2.19.2 (chart 1.11.0 -> 1.14.2).
+#   5. openinwoner - elasticsearch 9.2.0 (digest pinned).
+#   6. omc 2.3.1 -> 2.4.3 (chart 0.17.4 -> 0.18.3).
+#
+# See docs/_UPGRADE_PATHS/4.10.4-to-4.11.0-upgrade.md for the operator upgrade notes.
+#
+# Digests are the OCI image index (multi-arch manifest) digest as returned in
+# the Docker-Content-Digest response header from the source registry.
+
+#   sidecar: redis-operator - redis-sentinel v8.10.1 (new)
+- name: opstree/redis-sentinel
+  url: quay.io/opstree/redis-sentinel
+  version: "v8.10.1"
+  digest: "sha256:99c6953e947b8e958198b6670d44800f388240a5e1939414be39a74c05953c0e"
+
+# openzaak 1.29.3 -> 1.31.1
+- name: openzaak/open-zaak
+  url: docker.io/openzaak/open-zaak
+  version: "1.31.1"
+  digest: "sha256:63448221142145b0f56eabadaa9ef9578dd4aacc7f95476bd5368f767883ada0"
+
+# openarchiefbeheer 2.0.0 -> 2.2.0
+- name: maykinmedia/open-archiefbeheer
+  url: docker.io/maykinmedia/open-archiefbeheer
+  version: "2.2.0"
+  digest: "sha256:890a7f77c0bd1483b96796d5dee9c71bf4c835a0868b026e20a6fc12d54c1468"
+
+# openklant 2.15.0 -> 2.19.2
+- name: maykinmedia/open-klant
+  url: docker.io/maykinmedia/open-klant
+  version: "2.19.2"
+  digest: "sha256:f85ef0b31610cbf3ef6c09cbe217f113145e11623aa9ba140abd2e4ffb7bddff"
+
+#   sidecar: openinwoner - elasticsearch 9.2.0 (digest pinned)
+- name: elasticsearch/elasticsearch
+  url: docker.elastic.co/elasticsearch/elasticsearch
+  version: "9.2.0"
+  digest: "sha256:5dde04a980faf9105d6380c39469c645579684f1eab571f224989c22253c13e3"
+
+# omc 2.3.1 -> 2.4.3
+- name: worthnl/notifynl-omc
+  url: docker.io/worthnl/notifynl-omc
+  version: "2.4.3"
+  digest: "sha256:c5cf317953db6d3f89af50c9bd0ce8d2c30cd4e55876f657bf9e92da2b6a83ee"

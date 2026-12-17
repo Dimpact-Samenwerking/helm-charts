@@ -1,8 +1,7 @@
 """Resolve a release-baseline.yaml value (upgrade_docs, release_table, or a
 raw git ref) and read Chart.yaml/values.yaml as they were at that ref.
 
-The single shared implementation for historical chart snapshots.
-resolve_baseline_values is the values.yaml-only variant."""
+The single shared implementation for historical chart snapshots."""
 
 from pathlib import Path
 from typing import NamedTuple
@@ -70,21 +69,6 @@ def resolve_baseline_chart_state(chart_dir: Path, baseline: str) -> BaselineChar
     baseline_deps = parse_chart_dependencies(chart_yaml_text, f"{resolved.ref}:{chart_yaml_path}")
     values_text = git_show_text(resolved.repo_root, resolved.ref, f"{resolved.rel_chart_dir}/values.yaml") or ""
     return _with_values(resolved, baseline_deps, values_text)
-
-
-def resolve_baseline_values(chart_dir: Path, baseline: str) -> BaselineChartState:
-    """The BaselineChartState of `baseline` without its dependencies (deps is []).
-
-    Chart.yaml is not read, and an unreadable values.yaml IS a failure here
-    (it's the only thing requested). Failure conventions otherwise match
-    resolve_baseline_chart_state."""
-    resolved = _resolve_ref(chart_dir, baseline)
-    if isinstance(resolved, str):
-        return _failed(resolved)
-    values_text = git_show_text(resolved.repo_root, resolved.ref, f"{resolved.rel_chart_dir}/values.yaml")
-    if values_text is None:
-        return _failed(f"could not read {resolved.rel_chart_dir}/values.yaml at {resolved.ref}")
-    return _with_values(resolved, [], values_text)
 
 
 def _with_values(resolved: _BaselineRef, deps: list[ChartDependency], values_text: str) -> BaselineChartState:

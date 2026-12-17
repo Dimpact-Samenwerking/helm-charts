@@ -77,10 +77,15 @@
   version: "v1.89.0"
   digest: "sha256:00a3628bdd3bb3423a15c5daefa328c471ee609798eed1744fe578c906d20cab"
 
+- name: opstree/redis-sentinel
+  url: quay.io/opstree/redis-sentinel
+  version: "v8.10.1"
+  digest: "sha256:99c6953e947b8e958198b6670d44800f388240a5e1939414be39a74c05953c0e"
+
 - name: openzaak/open-zaak
   url: docker.io/openzaak/open-zaak
-  version: "1.29.3"
-  digest: "sha256:7ac22da287ac190a0e1c14849a370c433d3511678dcc8f3897007fd6de6dd4ac"
+  version: "1.31.1"
+  digest: "sha256:63448221142145b0f56eabadaa9ef9578dd4aacc7f95476bd5368f767883ada0"
 
 - name: openzaak/open-notificaties
   url: docker.io/openzaak/open-notificaties
@@ -94,13 +99,13 @@
 
 - name: maykinmedia/open-archiefbeheer
   url: docker.io/maykinmedia/open-archiefbeheer
-  version: "2.0.0"
-  digest: "sha256:e5217d748869c62d26393311c3cfdcaacf69d8dde80ca3bc172ff41f3885f0ff"
+  version: "2.2.0"
+  digest: "sha256:890a7f77c0bd1483b96796d5dee9c71bf4c835a0868b026e20a6fc12d54c1468"
 
 - name: maykinmedia/open-klant
   url: docker.io/maykinmedia/open-klant
-  version: "2.15.0"
-  digest: "sha256:ce59a2c60dab1c14e62fe34a99511839390dd2d482983c27334241e0d60c693d"
+  version: "2.19.2"
+  digest: "sha256:f85ef0b31610cbf3ef6c09cbe217f113145e11623aa9ba140abd2e4ffb7bddff"
 
 - name: openformulieren/open-forms
   url: docker.io/openformulieren/open-forms
@@ -111,6 +116,11 @@
   url: docker.io/maykinmedia/open-inwoner
   version: "2.5.2"
   digest: "sha256:e4e79a260a628517bd7f3654eed76e7fe76d59715a79aebfee0ad65863f34bef"
+
+- name: elasticsearch/elasticsearch
+  url: docker.elastic.co/elasticsearch/elasticsearch
+  version: "9.2.0"
+  digest: "sha256:5dde04a980faf9105d6380c39469c645579684f1eab571f224989c22253c13e3"
 
 - name: maykinmedia/referentielijsten-api
   url: docker.io/maykinmedia/referentielijsten-api
@@ -254,8 +264,8 @@
 
 - name: worthnl/notifynl-omc
   url: docker.io/worthnl/notifynl-omc
-  version: "2.3.1"
-  digest: "sha256:e4e232b4aab94c897604e23e9c2f02835cf32dd6ff1d5e561a9d6f1197b15338"
+  version: "2.4.3"
+  digest: "sha256:c5cf317953db6d3f89af50c9bd0ce8d2c30cd4e55876f657bf9e92da2b6a83ee"
 
 - name: wearefrank/frank-gateway
   url: ghcr.io/wearefrank/frank-gateway

@@ -1,5 +1,6 @@
 {{- define "podiumd.openzaak.createRequiredCatalogiJob.podTemplate" }}
     spec:
+      automountServiceAccountToken: false
       containers:
         - image: {{ include "podiumd.image" .Values.objecten.image }}
           command: {{ include "podiumd.retryCommand" (list "/jobs/create-required-catalogi.py") }}
@@ -35,7 +36,8 @@
             name: create-required-catalogi-configmap
           name: jobs
         - name: tmp
-          emptyDir: {}
+          emptyDir:
+            sizeLimit: 64Mi
       {{- with .Values.openzaak.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

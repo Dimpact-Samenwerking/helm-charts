@@ -203,6 +203,18 @@ def parse_repo(repository: str) -> tuple[str, str]:
     return "docker.io", repository
 
 
+def split_image_ref(ref: str) -> tuple[str, str | None, str | None]:
+    """ "<repository>[:<tag>][@sha256:<digest>]" -> (repository, tag, digest), None for a missing part.
+
+    A "host:port" colon is not a tag (a tag has no "/").
+    """
+    repo_and_tag, _, digest = ref.partition("@sha256:")
+    repository, sep, tag = repo_and_tag.rpartition(":")
+    if not sep or "/" in tag:
+        return repo_and_tag, None, digest or None
+    return repository, tag, digest or None
+
+
 def _registry_request(
     registry_host: str, repo: str, path: str, accept: str | None, timeout: float | None
 ) -> tuple[str, dict[str, str]]:
