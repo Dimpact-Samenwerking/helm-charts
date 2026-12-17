@@ -83,11 +83,11 @@ error (a 500). Apply the `SnippetsFilter` first and check that its status has
 the condition `Accepted` before the routes. Where the gateway file has no
 `SnippetsFilter` or `SnippetsPolicy` yet, SSC first runs the Haven pipeline
 with `enableSnippetsFilter` on, once per cluster
-([A2 of the 4.11.0 upgrade guide](../_UPGRADE_PATHS/4.10.3-to-4.11.0-upgrade.md#a2-ngf-snippets-on));
+([A2 of the 4.11.0 upgrade guide](../_UPGRADE_PATHS/4.10.4-to-4.11.0-upgrade.md#a2-ngf-snippets-on));
 then check `--snippets` in the args, and only then run the script with
 `--snippets-confirmed`. Without the flag the script changes nothing there, and
 its error names `enableSnippetsFilter`. See the
-[4.11.0 upgrade guide](../_UPGRADE_PATHS/4.10.3-to-4.11.0-upgrade.md#b1-hand-edits).
+[4.11.0 upgrade guide](../_UPGRADE_PATHS/4.10.4-to-4.11.0-upgrade.md#b1-hand-edits).
 
 ## What the apps send themselves
 
