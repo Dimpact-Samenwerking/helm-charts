@@ -2603,6 +2603,10 @@ openinwoner:
     # on every run, the default where site_config sets none, and those
     # include enable_virus_scan and clamav_host/port/timeout. It would reset
     # the Job's values on each run.
+    # Notificaties API and the webhook on kanaal zaken (podiumd-chart-69): Open
+    # Inwoner 2.5 has no setup-configuration step for them, so they are set up
+    # in its admin (docs/_UPGRADE_PATHS/4.10.4-to-4.11.0-upgrade.md, C8).
+    # Without the webhook it sends no mail on a zaak's status or document.
     secrets:
       keycloak_client_secret: ""
       # openzaak_openinwoner_secret: "<openzaak_openinwoner_secret>"
