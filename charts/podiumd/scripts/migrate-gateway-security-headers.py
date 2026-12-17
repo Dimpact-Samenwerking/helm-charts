@@ -58,17 +58,19 @@ import copy
 import re
 import sys
 
+from migrate_common import Inserts
 from migrate_common import MigrationError
+from migrate_common import last_line
 from migrate_common import load_rt_all
 from migrate_common import load_safe_all
 from migrate_common import plain_scalar
 from migrate_common import run
 from migrate_common import seq_offset
+from migrate_common import serves_backend
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
 DEFAULT_HSTS_MAX_AGE = 31536000
 HEADER_FILTER = "ResponseHeaderModifier"
-NO_BACKEND_FILTERS = {"RequestRedirect"}
 WARNING = "warning: "
 
 
@@ -77,23 +79,6 @@ def headers(hsts_max_age: int) -> list[dict]:
         {"name": "Strict-Transport-Security", "value": f"max-age={hsts_max_age}"},
         {"name": "X-Content-Type-Options", "value": "nosniff"},
     ]
-
-
-def _last_line(node, start_line: int) -> int:
-    """The last line (0-based) a block node occupies, from ruamel's line info."""
-    last = start_line
-    if isinstance(node, CommentedMap):
-        for key, value in node.items():
-            key_line, _ = node.lc.key(key)
-            value_line, _ = node.lc.value(key)
-            last = max(last, key_line, value_line, _last_line(value, value_line))
-    elif isinstance(node, CommentedSeq):
-        for index, item in enumerate(node):
-            item_line, _ = node.lc.item(index)
-            last = max(last, item_line, _last_line(item, item_line))
-    elif isinstance(node, str) and "\n" in node.rstrip("\n"):
-        last = max(last, start_line + node.rstrip("\n").count("\n") + 1)
-    return last
 
 
 def _block_seq(node, what: str) -> CommentedSeq:
@@ -120,23 +105,6 @@ def _filter_lines(items: list[dict], dash_col: int, offset: int) -> list[str]:
         " " * (body + 2) + "set:",
         *_header_lines(items, body + 2 + offset),
     ]
-
-
-class Inserts:
-    """Lines to insert after given 0-based lines, applied bottom-up."""
-
-    def __init__(self) -> None:
-        self.ops: list[tuple[int, list[str]]] = []
-
-    def after(self, line: int, new: list[str]) -> None:
-        self.ops.append((line, new))
-
-    def apply(self, lines: list[str]) -> list[str]:
-        out = list(lines)
-        ordered = sorted(enumerate(self.ops), key=lambda op: (op[1][0], op[0]), reverse=True)
-        for _, (line, new) in ordered:
-            out[line + 1:line + 1] = new
-        return out
 
 
 def _named(items, name: str) -> bool:
@@ -178,12 +146,11 @@ def _migrate_rule(rule: CommentedMap, rule_line: int, rule_col: int, want_rule: 
     A header the rule already sets weaker than wanted is appended to warnings; it is kept as it is.
     """
     filters = rule.get("filters")
-    types = [f.get("type") for f in filters or [] if isinstance(f, dict)]
-    if NO_BACKEND_FILTERS & set(types) or not rule.get("backendRefs"):
+    if not serves_backend(rule):
         return "skipped (redirect or no backendRefs)"
 
     if "filters" not in rule:
-        ins.after(_last_line(rule, rule_line),
+        ins.after(last_line(rule, rule_line),
                   [" " * rule_col + "filters:", *_filter_lines(wanted, rule_col + offset, offset)])
         want_rule["filters"] = [{"type": HEADER_FILTER, "responseHeaderModifier": {"set": copy.deepcopy(wanted)}}]
         return "added"
@@ -193,7 +160,7 @@ def _migrate_rule(rule: CommentedMap, rule_line: int, rule_col: int, want_rule: 
 
     existing = [i for i, f in enumerate(filters) if isinstance(f, dict) and f.get("type") == HEADER_FILTER]
     if not existing:
-        ins.after(_last_line(filters, key_line), _filter_lines(wanted, key_col + local, local))
+        ins.after(last_line(filters, key_line), _filter_lines(wanted, key_col + local, local))
         want_rule["filters"].append({"type": HEADER_FILTER, "responseHeaderModifier": {"set": copy.deepcopy(wanted)}})
         return "added"
 
@@ -215,12 +182,12 @@ def _migrate_rule(rule: CommentedMap, rule_line: int, rule_col: int, want_rule: 
         set_line, set_col = modifier.lc.key("set")
         if not set_list:
             raise MigrationError("responseHeaderModifier.set is empty; add the headers by hand")
-        ins.after(_last_line(set_list, set_line),
+        ins.after(last_line(set_list, set_line),
                   _header_lines(missing, set_col + seq_offset(set_list, set_col, local)))
     else:
         mod_line, mod_col = filters[index].lc.key("responseHeaderModifier")
         child_col = modifier.lc.key(next(iter(modifier)))[1] if modifier else mod_col + 2
-        ins.after(_last_line(modifier, mod_line), [" " * child_col + "set:", *_header_lines(missing, child_col + local)])
+        ins.after(last_line(modifier, mod_line), [" " * child_col + "set:", *_header_lines(missing, child_col + local)])
     return "completed"
 
 
