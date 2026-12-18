@@ -1,0 +1,165 @@
+# SPDX-FileCopyrightText: 2026 INFO.nl
+# SPDX-License-Identifier: EUPL-1.2+
+#
+# Step 3: run after step 2 has restored the resultaattype references and you have checked the zaaktype configurations.
+#
+# Drops the table zaakafhandelcomponent.tmp_resultaattype_backup. The job prints the whole table first, so its log keeps
+# a copy: save the log with kubectl logs. It refuses to drop the table before the upgrade to ZAC 5.10.0 or later, and
+# when none of the backed up references is back in ZAC, because step 2 then has not run yet. When the table does not
+# exist, the job has nothing to do and succeeds, so it can be rerun: delete the job first.
+#
+# The database connection comes from the ConfigMap and Secret "zac" that the podiumd chart creates in its namespace.
+# The image is podiumd's global.images.postgres; where the environment pulls from a mirror, prefix its registry.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: zac-resultaattype-remove-tmp-table
+  labels:
+    app.kubernetes.io/name: zac-resultaattype-restore
+    app.kubernetes.io/component: remove-tmp-table
+data:
+  remove-tmp-table.sh: |
+    #!/bin/sh
+    set -eu
+
+    # The ZAC chart puts an optional port in DB_HOST, as in the JDBC URL.
+    case "$DB_HOST" in
+      *:*) ZAC_DB_HOST="${DB_HOST%:*}"; ZAC_DB_PORT="${DB_HOST##*:}" ;;
+      *) ZAC_DB_HOST="$DB_HOST"; ZAC_DB_PORT=5432 ;;
+    esac
+
+    zac_psql() {
+      PGHOST="$ZAC_DB_HOST" PGPORT="$ZAC_DB_PORT" PGDATABASE="$DB_NAME" PGUSER="$DB_USER" PGPASSWORD="$DB_PASSWORD" \
+        psql -X -q -v ON_ERROR_STOP=1 "$@"
+    }
+
+    table_exists=$(zac_psql -t -A -c "SELECT to_regclass('zaakafhandelcomponent.tmp_resultaattype_backup') IS NOT NULL")
+    if [ "$table_exists" != "t" ]; then
+      echo "Table zaakafhandelcomponent.tmp_resultaattype_backup does not exist. Nothing to do."
+      exit 0
+    fi
+
+    echo "Removing the table zaakafhandelcomponent.tmp_resultaattype_backup"
+    zac_psql <<'SQL'
+    BEGIN;
+
+    DO $$
+    DECLARE
+        current_version INTEGER;
+        backed_up_reference_count INTEGER;
+        restored_reference_count INTEGER;
+    BEGIN
+        SELECT MAX(version::INTEGER) INTO current_version
+        FROM zaakafhandelcomponent.flyway_schema_history
+        WHERE success AND version ~ '^[0-9]+$';
+        IF current_version IS NULL OR current_version < 104 THEN
+            RAISE EXCEPTION 'Expected ZAC database version 104 or later, found %. The upgrade to ZAC 5.10.0 or later still needs this backup.',
+                current_version;
+        END IF;
+
+        SELECT COUNT(*) INTO backed_up_reference_count FROM zaakafhandelcomponent.tmp_resultaattype_backup;
+
+        -- After V104 a completion parameter with a backed up id can only come from step 2, which keeps the original ids.
+        SELECT COUNT(*) INTO restored_reference_count
+        FROM zaakafhandelcomponent.tmp_resultaattype_backup backup
+        WHERE (backup.kind = 'COMPLETION' AND EXISTS (
+                    SELECT 1 FROM zaakafhandelcomponent.zaaktype_completion_parameters completion
+                    WHERE completion.id = backup.completion_parameters_id
+                ))
+            OR (backup.kind = 'NIET_ONTVANKELIJK' AND EXISTS (
+                    SELECT 1 FROM zaakafhandelcomponent.zaaktype_configuration configuration
+                    WHERE configuration.id = backup.zaaktype_configuration_id
+                        AND configuration.niet_ontvankelijk_resultaattype_omschrijving = backup.resultaattype_omschrijving
+                ));
+        IF backed_up_reference_count > 0 AND restored_reference_count = 0 THEN
+            RAISE EXCEPTION 'None of the % backed up reference(s) is back in ZAC, so step 2 has not run yet. Run step 2 first.',
+                backed_up_reference_count;
+        END IF;
+        RAISE NOTICE '% of the % backed up reference(s) are back in ZAC.', restored_reference_count, backed_up_reference_count;
+    END $$;
+
+    \echo
+    \echo 'Contents of zaakafhandelcomponent.tmp_resultaattype_backup before it is dropped:'
+    SELECT * FROM zaakafhandelcomponent.tmp_resultaattype_backup
+    ORDER BY kind, zaaktype_configuration_id, completion_parameters_id;
+
+    DROP TABLE zaakafhandelcomponent.tmp_resultaattype_backup;
+    COMMIT;
+    SQL
+
+    echo "Table zaakafhandelcomponent.tmp_resultaattype_backup removed."
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: zac-resultaattype-remove-tmp-table
+  labels:
+    app.kubernetes.io/name: zac-resultaattype-restore
+    app.kubernetes.io/component: remove-tmp-table
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: zac-resultaattype-restore
+        app.kubernetes.io/component: remove-tmp-table
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70
+        runAsGroup: 70
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: remove-tmp-table
+          image: library/postgres:16.16-alpine@sha256:a0aa83bb6b608d6d3471e79745b6be0fd25f09d1ae6a2ad87bb4b0074816ffbf
+          command: ["/bin/sh", "/scripts/remove-tmp-table.sh"]
+          env:
+            - name: HOME
+              value: /work
+            - name: DB_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: zac
+                  key: DB_HOST
+            - name: DB_NAME
+              valueFrom:
+                configMapKeyRef:
+                  name: zac
+                  key: DB_NAME
+            - name: DB_USER
+              valueFrom:
+                configMapKeyRef:
+                  name: zac
+                  key: DB_USER
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: zac
+                  key: DB_PASSWORD
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+              readOnly: true
+            - name: work
+              mountPath: /work
+      volumes:
+        - name: scripts
+          configMap:
+            name: zac-resultaattype-remove-tmp-table
+        - name: work
+          emptyDir:
+            sizeLimit: 64Mi

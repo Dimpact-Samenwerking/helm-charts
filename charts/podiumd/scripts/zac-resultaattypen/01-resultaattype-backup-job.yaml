@@ -1,0 +1,314 @@
+# SPDX-FileCopyrightText: 2026 INFO.nl
+# SPDX-License-Identifier: EUPL-1.2+
+#
+# Step 1: run on ZAC 5.9.1 (database version 99), with ZAC scaled down to 0, before the upgrade to ZAC 5.10.0 or later.
+# Keep ZAC scaled down to 0 until you upgrade it.
+#
+# Copies the resultaattype references that the migrations V103-V105 of ZAC 5.10.0 and later drop into the table
+# zaakafhandelcomponent.tmp_resultaattype_backup, and looks up the omschrijving of each resultaattype in the Open Zaak
+# database.
+#
+# A reference to a resultaattype that Open Zaak does not know cannot be resolved by any ZAC version, and V104 deletes it
+# during the upgrade anyway. The job lists such references as a warning, removes them from ZAC (a zaakbeeindig
+# parameter is deleted, a niet-ontvankelijk resultaattype is emptied) and backs up the remaining references. When Open
+# Zaak knows none of the resultaattypen, the job is probably connected to the wrong database: it then fails and changes
+# nothing.
+#
+# From ZAC 5.10.0 on, ZAC finds a resultaattype by its omschrijving among the resultaattypen of the zaaktype of the
+# configuration. The job warns about references whose omschrijving does not occur exactly once there: ZAC cannot find
+# them, or picks the first of several. It still backs them up; correct them in the zaaktype configuration after step 2.
+#
+# The job can be rerun as long as the ZAC database is at version 99: delete the job first, after saving its log.
+#
+# The database connections come from the ConfigMaps and Secrets "zac" and "openzaak" that the podiumd chart creates
+# in its namespace.
+# The image is podiumd's global.images.postgres; where the environment pulls from a mirror, prefix its registry.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: zac-resultaattype-backup
+  labels:
+    app.kubernetes.io/name: zac-resultaattype-restore
+    app.kubernetes.io/component: backup
+data:
+  backup.sh: |
+    #!/bin/sh
+    set -eu
+
+    # The ZAC chart puts an optional port in DB_HOST, as in the JDBC URL.
+    case "$DB_HOST" in
+      *:*) ZAC_DB_HOST="${DB_HOST%:*}"; ZAC_DB_PORT="${DB_HOST##*:}" ;;
+      *) ZAC_DB_HOST="$DB_HOST"; ZAC_DB_PORT=5432 ;;
+    esac
+
+    zac_psql() {
+      PGHOST="$ZAC_DB_HOST" PGPORT="$ZAC_DB_PORT" PGDATABASE="$DB_NAME" PGUSER="$DB_USER" PGPASSWORD="$DB_PASSWORD" \
+        psql -X -q -v ON_ERROR_STOP=1 "$@"
+    }
+
+    openzaak_psql() {
+      PGHOST="$OPENZAAK_DB_HOST" PGPORT="${OPENZAAK_DB_PORT:-5432}" PGDATABASE="$OPENZAAK_DB_NAME" \
+        PGUSER="$OPENZAAK_DB_USER" PGPASSWORD="$OPENZAAK_DB_PASSWORD" \
+        psql -X -q -v ON_ERROR_STOP=1 "$@"
+    }
+
+    echo "Copying the resultaattype references of ZAC to zaakafhandelcomponent.tmp_resultaattype_backup"
+    zac_psql <<'SQL'
+    DO $$
+    DECLARE
+        current_version INTEGER;
+        zac_session_count INTEGER;
+    BEGIN
+        SELECT MAX(version::INTEGER) INTO current_version
+        FROM zaakafhandelcomponent.flyway_schema_history
+        WHERE success AND version ~ '^[0-9]+$';
+        IF current_version IS DISTINCT FROM 99 THEN
+            RAISE EXCEPTION 'Expected ZAC database version 99 (ZAC 5.9.1), found %. This job must run before the upgrade to ZAC 5.10.0 or later.',
+                current_version;
+        END IF;
+
+        -- ZAC and its Flowable engine connect with the PostgreSQL JDBC driver, which reports this application name.
+        SELECT COUNT(*) INTO zac_session_count
+        FROM pg_stat_activity
+        WHERE datname = current_database()
+            AND pid <> pg_backend_pid()
+            AND application_name = 'PostgreSQL JDBC Driver';
+        IF zac_session_count > 0 THEN
+            RAISE EXCEPTION 'Found % JDBC session(s) on the ZAC database, so ZAC still seems to run. Scale ZAC down to 0 and wait until its pod is gone.',
+                zac_session_count;
+        END IF;
+    END $$;
+
+    BEGIN;
+    DROP TABLE IF EXISTS zaakafhandelcomponent.tmp_resultaattype_backup;
+    CREATE TABLE zaakafhandelcomponent.tmp_resultaattype_backup (
+        kind                       VARCHAR NOT NULL CHECK (kind IN ('COMPLETION', 'NIET_ONTVANKELIJK')),
+        completion_parameters_id   BIGINT,
+        zaaktype_configuration_id  BIGINT  NOT NULL,
+        zaaktype_uuid              UUID,
+        id_zaakbeeindigreden       BIGINT,
+        resultaattype_uuid         UUID    NOT NULL,
+        resultaattype_omschrijving VARCHAR,
+        zaaktype_in_openzaak       BOOLEAN,
+        matching_resultaattypen    INTEGER,
+        backed_up_at               TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+    );
+
+    INSERT INTO zaakafhandelcomponent.tmp_resultaattype_backup
+        (kind, completion_parameters_id, zaaktype_configuration_id, zaaktype_uuid, id_zaakbeeindigreden, resultaattype_uuid)
+    SELECT 'COMPLETION', cp.id, cp.zaaktype_configuration_id, zc.zaaktype_uuid, cp.id_zaakbeeindigreden, cp.resultaattype_uuid
+    FROM zaakafhandelcomponent.zaaktype_completion_parameters cp
+    LEFT JOIN zaakafhandelcomponent.zaaktype_configuration zc ON zc.id = cp.zaaktype_configuration_id;
+
+    INSERT INTO zaakafhandelcomponent.tmp_resultaattype_backup
+        (kind, zaaktype_configuration_id, zaaktype_uuid, resultaattype_uuid)
+    SELECT 'NIET_ONTVANKELIJK', zc.id, zc.zaaktype_uuid, zc.niet_ontvankelijk_resultaattype_uuid
+    FROM zaakafhandelcomponent.zaaktype_configuration zc
+    WHERE zc.niet_ontvankelijk_resultaattype_uuid IS NOT NULL;
+    COMMIT;
+
+    \copy (SELECT DISTINCT resultaattype_uuid FROM zaakafhandelcomponent.tmp_resultaattype_backup) TO '/work/resultaattype-uuids.csv' WITH (FORMAT csv)
+    \copy (SELECT DISTINCT zaaktype_uuid FROM zaakafhandelcomponent.tmp_resultaattype_backup WHERE zaaktype_uuid IS NOT NULL) TO '/work/zaaktype-uuids.csv' WITH (FORMAT csv)
+    SQL
+
+    echo "Looking up $(wc -l < /work/resultaattype-uuids.csv) resultaattypen and $(wc -l < /work/zaaktype-uuids.csv) zaaktypen in Open Zaak"
+    openzaak_psql <<'SQL'
+    CREATE TEMPORARY TABLE zac_resultaattype_uuid (uuid UUID PRIMARY KEY);
+    \copy zac_resultaattype_uuid FROM '/work/resultaattype-uuids.csv' WITH (FORMAT csv)
+    \copy (SELECT resultaattype.uuid, resultaattype.omschrijving FROM catalogi_resultaattype resultaattype JOIN zac_resultaattype_uuid zac ON zac.uuid = resultaattype.uuid) TO '/work/resultaattype-omschrijvingen.csv' WITH (FORMAT csv)
+
+    CREATE TEMPORARY TABLE zac_zaaktype_uuid (uuid UUID PRIMARY KEY);
+    \copy zac_zaaktype_uuid FROM '/work/zaaktype-uuids.csv' WITH (FORMAT csv)
+    \copy (SELECT zac.uuid, zaaktype.id IS NOT NULL, resultaattype.omschrijving FROM zac_zaaktype_uuid zac LEFT JOIN catalogi_zaaktype zaaktype ON zaaktype.uuid = zac.uuid LEFT JOIN catalogi_resultaattype resultaattype ON resultaattype.zaaktype_id = zaaktype.id) TO '/work/zaaktype-resultaattypen.csv' WITH (FORMAT csv)
+    SQL
+
+    echo "Storing the omschrijvingen in zaakafhandelcomponent.tmp_resultaattype_backup"
+    zac_psql <<'SQL'
+    BEGIN;
+    CREATE TEMPORARY TABLE openzaak_resultaattype (uuid UUID PRIMARY KEY, omschrijving VARCHAR NOT NULL);
+    \copy openzaak_resultaattype FROM '/work/resultaattype-omschrijvingen.csv' WITH (FORMAT csv)
+    UPDATE zaakafhandelcomponent.tmp_resultaattype_backup backup
+    SET resultaattype_omschrijving = openzaak_resultaattype.omschrijving
+    FROM openzaak_resultaattype
+    WHERE openzaak_resultaattype.uuid = backup.resultaattype_uuid;
+
+    CREATE TEMPORARY TABLE openzaak_zaaktype_resultaattype (
+        zaaktype_uuid              UUID    NOT NULL,
+        zaaktype_exists            BOOLEAN NOT NULL,
+        resultaattype_omschrijving VARCHAR
+    );
+    \copy openzaak_zaaktype_resultaattype FROM '/work/zaaktype-resultaattypen.csv' WITH (FORMAT csv)
+    UPDATE zaakafhandelcomponent.tmp_resultaattype_backup backup
+    SET zaaktype_in_openzaak = EXISTS (
+            SELECT 1 FROM openzaak_zaaktype_resultaattype zaaktype
+            WHERE zaaktype.zaaktype_uuid = backup.zaaktype_uuid AND zaaktype.zaaktype_exists
+        ),
+        matching_resultaattypen = (
+            SELECT COUNT(*) FROM openzaak_zaaktype_resultaattype zaaktype
+            WHERE zaaktype.zaaktype_uuid = backup.zaaktype_uuid
+                AND zaaktype.resultaattype_omschrijving = backup.resultaattype_omschrijving
+        );
+
+    DO $$
+    DECLARE
+        reference_count INTEGER;
+    BEGIN
+        SELECT COUNT(*) INTO reference_count FROM zaakafhandelcomponent.tmp_resultaattype_backup;
+        IF reference_count > 0 AND NOT EXISTS (
+            SELECT 1 FROM zaakafhandelcomponent.tmp_resultaattype_backup WHERE resultaattype_omschrijving IS NOT NULL
+        ) THEN
+            RAISE EXCEPTION 'Open Zaak knows none of the resultaattypen of the % reference(s) in ZAC. Check that the job connects to the Open Zaak database of this environment. Nothing has been changed.',
+                reference_count;
+        END IF;
+    END $$;
+
+    \echo
+    \echo 'Resultaattype references in ZAC:'
+    SELECT kind, COUNT(*) AS total, COUNT(*) FILTER (WHERE resultaattype_omschrijving IS NULL) AS unknown_in_openzaak,
+        COUNT(*) FILTER (WHERE matching_resultaattypen = 1) AS resolvable_by_zac
+    FROM zaakafhandelcomponent.tmp_resultaattype_backup
+    GROUP BY kind
+    ORDER BY kind;
+
+    \echo 'WARNING - resultaattype references that ZAC 5.10.0 and later cannot resolve unambiguously; correct them in the zaaktype configuration after step 2:'
+    SELECT kind, zaaktype_configuration_id, zaaktype_uuid, id_zaakbeeindigreden, resultaattype_uuid, resultaattype_omschrijving,
+        CASE
+            WHEN zaaktype_uuid IS NULL THEN 'no zaaktype configuration'
+            WHEN NOT zaaktype_in_openzaak THEN 'zaaktype not in Open Zaak'
+            WHEN matching_resultaattypen = 0 THEN 'omschrijving not among the resultaattypen of the zaaktype'
+            ELSE 'omschrijving occurs ' || matching_resultaattypen || ' times among the resultaattypen of the zaaktype'
+        END AS problem
+    FROM zaakafhandelcomponent.tmp_resultaattype_backup
+    WHERE resultaattype_omschrijving IS NOT NULL AND matching_resultaattypen <> 1
+    ORDER BY kind, zaaktype_configuration_id, completion_parameters_id;
+
+    \echo 'WARNING - resultaattype references that Open Zaak does not know; removed from ZAC and not backed up:'
+    SELECT kind, completion_parameters_id, zaaktype_configuration_id, zaaktype_uuid, id_zaakbeeindigreden, resultaattype_uuid
+    FROM zaakafhandelcomponent.tmp_resultaattype_backup
+    WHERE resultaattype_omschrijving IS NULL
+    ORDER BY kind, zaaktype_configuration_id, completion_parameters_id;
+
+    DELETE FROM zaakafhandelcomponent.zaaktype_completion_parameters completion
+    USING zaakafhandelcomponent.tmp_resultaattype_backup backup
+    WHERE backup.kind = 'COMPLETION'
+        AND backup.resultaattype_omschrijving IS NULL
+        AND completion.id = backup.completion_parameters_id;
+
+    UPDATE zaakafhandelcomponent.zaaktype_configuration configuration
+    SET niet_ontvankelijk_resultaattype_uuid = NULL
+    FROM zaakafhandelcomponent.tmp_resultaattype_backup backup
+    WHERE backup.kind = 'NIET_ONTVANKELIJK'
+        AND backup.resultaattype_omschrijving IS NULL
+        AND configuration.id = backup.zaaktype_configuration_id;
+
+    DELETE FROM zaakafhandelcomponent.tmp_resultaattype_backup WHERE resultaattype_omschrijving IS NULL;
+    COMMIT;
+
+    \echo 'Backed up resultaattype references:'
+    SELECT kind, COUNT(*) AS backed_up
+    FROM zaakafhandelcomponent.tmp_resultaattype_backup
+    GROUP BY kind
+    ORDER BY kind;
+    SQL
+
+    echo "Backup complete. Keep ZAC scaled down to 0 and upgrade it."
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: zac-resultaattype-backup
+  labels:
+    app.kubernetes.io/name: zac-resultaattype-restore
+    app.kubernetes.io/component: backup
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: zac-resultaattype-restore
+        app.kubernetes.io/component: backup
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70
+        runAsGroup: 70
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: backup
+          image: library/postgres:16.16-alpine@sha256:a0aa83bb6b608d6d3471e79745b6be0fd25f09d1ae6a2ad87bb4b0074816ffbf
+          command: ["/bin/sh", "/scripts/backup.sh"]
+          env:
+            - name: HOME
+              value: /work
+            - name: DB_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: zac
+                  key: DB_HOST
+            - name: DB_NAME
+              valueFrom:
+                configMapKeyRef:
+                  name: zac
+                  key: DB_NAME
+            - name: DB_USER
+              valueFrom:
+                configMapKeyRef:
+                  name: zac
+                  key: DB_USER
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: zac
+                  key: DB_PASSWORD
+            - name: OPENZAAK_DB_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: openzaak
+                  key: DB_HOST
+            - name: OPENZAAK_DB_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: openzaak
+                  key: DB_PORT
+            - name: OPENZAAK_DB_NAME
+              valueFrom:
+                configMapKeyRef:
+                  name: openzaak
+                  key: DB_NAME
+            - name: OPENZAAK_DB_USER
+              valueFrom:
+                configMapKeyRef:
+                  name: openzaak
+                  key: DB_USER
+            - name: OPENZAAK_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: openzaak
+                  key: DB_PASSWORD
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+              readOnly: true
+            - name: work
+              mountPath: /work
+      volumes:
+        - name: scripts
+          configMap:
+            name: zac-resultaattype-backup
+        - name: work
+          emptyDir:
+            sizeLimit: 64Mi
