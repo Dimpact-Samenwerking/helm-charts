@@ -4063,11 +4063,11 @@ zac:
     mail: "noreply@example.nl"
   global:
     curlImage: *curlImage
-  # ghcr.io/infonl/zaakafhandelcomponent:5.14.0
+  # ghcr.io/infonl/zaakafhandelcomponent:main-37718
   image:
     #repository: ghcr.io/infonl/zaakafhandelcomponent
     pullPolicy: IfNotPresent
-    tag: 5.14.0@sha256:d8f14297b7a850e287ccb9fe68b40c9aa2b9e386adc01d9230d714e437a0658f
+    tag: main-37718@sha256:eb84c7556b9ea4581d04162fbdf6e932230a0f82718585e1ff43612084730045
   # Liveness probe uses /health/ready (not /health/live) with a high failureThreshold so
   # Kubernetes automatically restarts ZAC after extended OpenZaak/catalogus unavailability.
   # The ZGW-API-Client has no connectTimeout/readTimeout, causing stale TCP connections
@@ -4157,10 +4157,10 @@ zac:
     username: "dummy"
     # -- Basic auth password for the office converter; see username.
     password: "dummy"
-    # gotenberg/gotenberg:9.13.0@sha256:5365650fad7b5e49bdff05b4a07486c64131c889008b0799a578c05132cded1f
+    # gotenberg/gotenberg:9.16.0@sha256:bb1516dc41ef6cfdea4a38101db56613d21238c6e7bd4cc0066c054a83634c1d
     image:
       # repository: gotenberg/gotenberg
-      tag: "9.13.0@sha256:5365650fad7b5e49bdff05b4a07486c64131c889008b0799a578c05132cded1f"
+      tag: "9.16.0@sha256:bb1516dc41ef6cfdea4a38101db56613d21238c6e7bd4cc0066c054a83634c1d"
     # Gotenberg needs about 200Mi plus 60Mi per 12-megapixel photo, and ZAC accepts
     # files up to 500 MB: the zac chart's 1Gi limit OOM-kills a Word file with 40
     # photos (podiumd-chart-39).
@@ -4182,10 +4182,10 @@ zac:
       # null cancels the zac chart's runAsGroup 10001 (1.0.354 and later): the 5.9.1 image runs with its own group, as tested.
       runAsGroup: null
     sidecar: true
-    # openpolicyagent/opa:1.23.1-static@sha256:1a62269dd1d1b02888e92310fa92922a3f075d7cc4738b3d90a50a92424d3c80
+    # openpolicyagent/opa:1.23.3-static@sha256:897ef5d4b6620fdefbf24cc2bcb82d1fddc66d0f89235f4ca723710b722323a2
     image:
       #repository: openpolicyagent/opa
-      tag: "1.23.1-static@sha256:1a62269dd1d1b02888e92310fa92922a3f075d7cc4738b3d90a50a92424d3c80"
+      tag: "1.23.3-static@sha256:897ef5d4b6620fdefbf24cc2bcb82d1fddc66d0f89235f4ca723710b722323a2"
     resources:
       requests:
         cpu: 10m
@@ -4198,7 +4198,7 @@ zac:
     # check_digest_pinning (charts/podiumd's own values.yaml only) noticing.
     image:
       repository: otel/opentelemetry-collector-contrib
-      tag: "0.166.0@sha256:3e18fe04181de50bdd72e23ad4a4d6214b54351e63d496f1c58127cc4541ad7f"
+      tag: "0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0"
   organizations:
     bron:
       rsin: "000000000"
@@ -4245,10 +4245,10 @@ zac:
       busyBoxImage: *busyboxImage
       # -- set enabled to provision solrcloud as well
       enabled: true
-      # library/solr:9.11.0-slim@sha256:ad318c4407aef2f1a860b5886026818ca86ade57f99536bb87c15564a0aa77de
+      # library/solr:10.1.0-slim@sha256:8ffda788d25e4c2a90e651a3c86b2dfd38464a784378c531c881d7dd69469739
       image:
         #repository:
-        tag: 9.11.0-slim@sha256:ad318c4407aef2f1a860b5886026818ca86ade57f99536bb87c15564a0aa77de
+        tag: 10.1.0-slim@sha256:8ffda788d25e4c2a90e651a3c86b2dfd38464a784378c531c881d7dd69469739
       # -- define memory settings for solr in the solrcloud
       javaMem: -Xms512m -Xmx768m
       # Solr jobs (affinity, annotations, nodeSelector, tolerations): ZAC chart defaults.

@@ -179,23 +179,23 @@
 
 - name: infonl/zaakafhandelcomponent
   url: ghcr.io/infonl/zaakafhandelcomponent
-  version: "5.14.0"
-  digest: "sha256:d8f14297b7a850e287ccb9fe68b40c9aa2b9e386adc01d9230d714e437a0658f"
+  version: "main-37718"
+  digest: "sha256:eb84c7556b9ea4581d04162fbdf6e932230a0f82718585e1ff43612084730045"
 
 - name: gotenberg/gotenberg
   url: docker.io/gotenberg/gotenberg
-  version: "9.13.0"
-  digest: "sha256:5365650fad7b5e49bdff05b4a07486c64131c889008b0799a578c05132cded1f"
+  version: "9.16.0"
+  digest: "sha256:bb1516dc41ef6cfdea4a38101db56613d21238c6e7bd4cc0066c054a83634c1d"
 
 - name: openpolicyagent/opa
   url: docker.io/openpolicyagent/opa
-  version: "1.23.1-static"
-  digest: "sha256:1a62269dd1d1b02888e92310fa92922a3f075d7cc4738b3d90a50a92424d3c80"
+  version: "1.23.3-static"
+  digest: "sha256:897ef5d4b6620fdefbf24cc2bcb82d1fddc66d0f89235f4ca723710b722323a2"
 
 - name: otel/opentelemetry-collector-contrib
   url: docker.io/otel/opentelemetry-collector-contrib
-  version: "0.166.0"
-  digest: "sha256:3e18fe04181de50bdd72e23ad4a4d6214b54351e63d496f1c58127cc4541ad7f"
+  version: "0.167.0"
+  digest: "sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0"
 
 - name: apache/solr-operator
   url: docker.io/apache/solr-operator
@@ -204,8 +204,8 @@
 
 - name: library/solr
   url: docker.io/library/solr
-  version: "9.11.0-slim"
-  digest: "sha256:ad318c4407aef2f1a860b5886026818ca86ade57f99536bb87c15564a0aa77de"
+  version: "10.1.0-slim"
+  digest: "sha256:8ffda788d25e4c2a90e651a3c86b2dfd38464a784378c531c881d7dd69469739"
 
 - name: pravega/zookeeper-operator
   url: docker.io/pravega/zookeeper-operator
