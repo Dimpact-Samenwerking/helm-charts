@@ -57,6 +57,81 @@ helm upgrade podiumd charts/podiumd \
   -n podiumd
 ```
 
+### Per environment (SSC, ExternalsPodiumD)
+
+SSC deploys with one values file per environment, `applications/gemeenten/<gemeente>/<env>/podiumd.yml`
+in ExternalsPodiumD, and does not pass `values-enable-observability.yaml`. To enable observability there,
+copy the blocks you need from the overlay into that file.
+
+**Check the collector first.** The Maykin apps and ZAC push to the collector of the `monitoring-logging`
+chart. It must run before you enable them:
+
+```bash
+kubectl --context <cluster> -n monitoring get deploy monitoring-opentelemetry-collector
+```
+
+**Copy only what you need.** The overlay turns on everything at once. Each part has its own side effects:
+
+| Part of the overlay | Side effect |
+|---|---|
+| Maykin apps (`settings.otel`) | Rolling restart of each app: the ConfigMap checksum on its Deployments changes. No new images. |
+| ZAC (`javaOptions`) | Replaces the `zac.javaOptions` of the environment. Merge it with an existing override by hand. |
+| redis-ha, ClamAV | New exporter sidecar images: add the ACR overrides below. |
+| OpenBao | All OpenBao pods restart. With the Shamir seal, unseal each pod right after the deploy. |
+| ServiceMonitors and PodMonitors | Need the Prometheus Operator CRDs (see below). |
+
+For only the metrics of the Maykin apps, copy the Maykin part. Leave out the apps that the
+environment does not run.
+
+**YAML anchors stay in their own file.** The overlay defines `&maykinOtel` once and the apps use it as
+`*maykinOtel`. An alias works only in the same file, and only after its anchor. When you copy the blocks
+into `podiumd.yml`, copy the `_maykinOtel` and `_otelEndpoint` keys too and put them above their first
+use. Or put the anchor on the first app in the file:
+
+```yaml
+openzaak:
+  settings:
+    otel: &maykinOtel
+      disabled: false
+      exporterOtlpEndpoint: "http://monitoring-opentelemetry-collector.monitoring.svc.cluster.local:4317"
+      exporterOtlpProtocol: grpc
+      exporterOtlpMetricsInsecure: true
+      metricExportInterval: 60000
+      metricExportTimeout: 10000
+
+openformulieren:
+  settings:
+    otel: *maykinOtel
+```
+
+When the app with the anchor moves or goes, the anchor goes with it. Otherwise the file is no longer
+valid YAML and the deploy fails.
+
+**Check after the deploy.**
+
+1. The ConfigMap of each app has `OTEL_SDK_DISABLED: "False"` and `OTEL_EXPORTER_OTLP_ENDPOINT` set:
+
+   ```bash
+   kubectl --context <cluster> -n podiumd get configmap openformulieren \
+     -o jsonpath='{.data.OTEL_SDK_DISABLED} {.data.OTEL_EXPORTER_OTLP_ENDPOINT}{"\n"}'
+   ```
+
+2. Within a few minutes the metrics are in Prometheus (Grafana, Explore). The service name becomes
+   the `job` label, for example `openforms`, `openforms-scheduler`, `openforms-worker-celery`,
+   `openzaak`, `openklant`, `opennotificaties`, `openobject` (Objecten) and `openinwoner-web`.
+   Metrics to look for (checked on test-dimp):
+
+   | App | Metrics |
+   |---|---|
+   | All | `http_server_duration_milliseconds_*` (web pods), `<app>_auth_user_count` (Open Inwoner: `oip_accounts_user_count`) |
+   | Open Zaak, Open Notificaties, Objecten | `http_client_duration_milliseconds_*` |
+   | Open Formulieren | `openforms_form_count`, `openforms_form_component_count`, `openforms_plugin_usage_count`, `openforms_submission_step_saves_total` |
+   | Open Notificaties | `opennotificaties_notificatie_publishes_total` |
+   | Objecten | `openobject_object_creates_total`, `openobject_object_deletes_total` |
+
+   `openforms_form_count` comes from the scheduler (`job="openforms-scheduler"`), so it appears only once
+   that pod runs with the new settings.
+
 ---
 
 ## ACR image overrides for observability
@@ -218,7 +293,7 @@ All Maykin subcharts share the same `settings.otel` schema:
       metricExportTimeout: 10000      # ms
 ```
 
-`values.yaml` defaults all components to `disabled: true` (openformulieren has no otel block at all). All settings are applied via `values-enable-observability.yaml`.
+The Maykin charts default `settings.otel.disabled` to `true`. All settings are applied via `values-enable-observability.yaml`.
 
 ---
 
