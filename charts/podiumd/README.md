@@ -669,7 +669,6 @@ PodiumD Helm chart
 | objecten.image.repository | string | `"maykinmedia/open-object"` |  |
 | objecten.image.tag | string | `"4.3.0@sha256:502b75f194c15efe673d62648e1f5199589dace3368e16ba2af4b99b2a7c3847"` |  |
 | objecten.nameOverride | string | `"objecten"` |  |
-| objecten.otel.disabled | bool | `true` |  |
 | objecten.pdb.create | bool | `true` |  |
 | objecten.pdb.maxUnavailable | int | `1` |  |
 | objecten.pdb.minAvailable | string | `""` |  |
@@ -753,7 +752,6 @@ PodiumD Helm chart
 | openarchiefbeheer.nginx.image.tag | string | `"1.31.11@sha256:87cd6e890c9addbe788e5d6ca2eeef0d7eef4ae287a26ed8e7c0dce5e8e32087"` |  |
 | openarchiefbeheer.nginx.resources.requests.cpu | string | `"10m"` |  |
 | openarchiefbeheer.nginx.resources.requests.memory | string | `"16Mi"` |  |
-| openarchiefbeheer.otel.disabled | bool | `true` |  |
 | openarchiefbeheer.persistence.existingClaim | string | `"openarchiefbeheer"` |  |
 | openarchiefbeheer.persistence.size | string | `"10Gi"` |  |
 | openarchiefbeheer.persistence.storageClassName | string | `"podiumd-standard"` |  |
@@ -1134,7 +1132,6 @@ PodiumD Helm chart
 | openklant.nginx.resources.requests.cpu | string | `"10m"` |  |
 | openklant.nginx.resources.requests.memory | string | `"16Mi"` |  |
 | openklant.nginx.securityContext.allowPrivilegeEscalation | bool | `false` |  |
-| openklant.otel.disabled | bool | `true` |  |
 | openklant.pdb.create | bool | `true` |  |
 | openklant.pdb.maxUnavailable | int | `1` |  |
 | openklant.pdb.minAvailable | string | `""` |  |
@@ -1183,7 +1180,6 @@ PodiumD Helm chart
 | opennotificaties.fullnameOverride | string | `"opennotificaties"` |  |
 | opennotificaties.image.tag | string | `"1.17.0@sha256:5200540e78eb67993760bd9ad98d6c7f174ce61f5122b3e20627a690cbf3dfe0"` |  |
 | opennotificaties.nameOverride | string | `"opennotificaties"` |  |
-| opennotificaties.otel.disabled | bool | `true` |  |
 | opennotificaties.pdb.create | bool | `true` |  |
 | opennotificaties.pdb.maxUnavailable | int | `1` |  |
 | opennotificaties.pdb.minAvailable | string | `""` |  |
@@ -1355,7 +1351,6 @@ PodiumD Helm chart
 | openzaak.nginx.resources.requests.cpu | string | `"10m"` |  |
 | openzaak.nginx.resources.requests.memory | string | `"16Mi"` |  |
 | openzaak.nginx.securityContext.allowPrivilegeEscalation | bool | `false` |  |
-| openzaak.otel.disabled | bool | `true` |  |
 | openzaak.pdb.create | bool | `true` |  |
 | openzaak.pdb.maxUnavailable | int | `1` |  |
 | openzaak.pdb.minAvailable | string | `""` |  |
