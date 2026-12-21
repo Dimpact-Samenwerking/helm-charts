@@ -613,3 +613,15 @@
 {{- fail "openzaak.extraEnvVars has no CELERY_MAX_AGE while openzaak.worker.livenessProbe.enabled is true. An environment that sets its own openzaak.extraEnvVars repeats the chart's CELERY_MAX_AGE entry (see values.yaml, maykin-common-1)." -}}
 {{- end -}}
 {{- end -}}
+
+{{- /* ZaakBrug's management endpoints require a login when
+     zaakbrug.frank.security.http.authentication is on (the default). Without
+     a console authenticator Frank!Framework seals the console and Ladybug, so
+     nobody can log in. */ -}}
+{{- if .Values.zaakbrug.enabled -}}
+{{- $frank := .Values.zaakbrug.frank -}}
+{{- $http := $frank.security.http -}}
+{{- if and $http.authentication (not (index ($frank.environmentVariables | default dict) "application.security.console.authentication.type")) (not $http.localUsers) (not $http.localUsersExistingSecret) -}}
+{{- fail "zaakbrug.frank.environmentVariables must set application.security.console.authentication.type (OAUTH2 with the Keycloak client zaakbrug, see docs/apps/zaakbrug/zaakbrug-deploy.md), or nobody can log in to ZaakBrug's console." -}}
+{{- end -}}
+{{- end -}}
