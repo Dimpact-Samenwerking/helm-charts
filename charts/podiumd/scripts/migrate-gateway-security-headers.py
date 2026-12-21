@@ -336,7 +336,7 @@ def _add_defaults_doc(docs: list, want: list, namespaces: set, notes: list[str])
     if not namespaces:
         return None
     if len(namespaces) > 1:
-        names = ", ".join(sorted(str(n) for n in namespaces))
+        names = ", ".join(sorted(str(n or "(no namespace)") for n in namespaces))
         raise MigrationError(f"routes in more than one namespace ({names}) need {DEFAULTS_FILTER}; add it by hand")
     namespace = next(iter(namespaces))
     text = _defaults_doc(namespace)
