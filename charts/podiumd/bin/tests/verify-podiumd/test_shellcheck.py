@@ -514,3 +514,37 @@ def test_check_shellcheck_unparseable_output_fails(
     ok, detail = vp.check_shellcheck(tmp_path, [])
     assert ok is False
     assert "unparseable" in detail
+
+
+@pytest.mark.parametrize(
+    ("args", "script"),
+    [
+        (["-c", "s"], "s"),
+        (["-ec", "s"], "s"),
+        (["-euc", "s"], "s"),
+        (["-xec", "s"], "s"),
+        (["-eu", "-c", "s"], "s"),
+        (["-o", "pipefail", "-c", "s"], "s"),
+        (["-eo", "pipefail", "-c", "s"], "s"),
+        (["-c", "--", "s"], "s"),
+        (["--login", "-c", "s"], "s"),
+        (["+e", "-c", "s"], "s"),
+        (["+c", "s"], None),
+        (["-e", "/scripts/run.sh"], None),
+        (["/scripts/run.sh", "-c", "s"], None),
+        (["-c"], None),
+    ],
+)
+def test_shell_command_script_parses_the_options(libshellcheckcheck: ModuleType, args: list[str], script: str | None):
+    assert libshellcheckcheck.shell_command_script(args) == script
+
+
+def test_find_shell_scripts_sees_combined_flags_and_psql_command(libshellcheckcheck: ModuleType):
+    pod = {
+        "containers": [
+            {"name": "a", "command": ["/bin/sh", "-ec"], "args": ["echo a"]},
+            {"name": "b", "command": ["psql", "-v", "ON_ERROR_STOP=1", "-c", "SELECT 1"]},
+        ]
+    }
+    found = libshellcheckcheck.find_shell_scripts(pod, "src", SHELL_NAMES | {"psql"})
+    assert [(script.shell, script.script_text) for script in found] == [("sh", "echo a"), ("psql", "SELECT 1")]
