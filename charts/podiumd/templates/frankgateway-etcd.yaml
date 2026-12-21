@@ -113,6 +113,10 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.name
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
             - name: NAMESPACE
               value: {{ $ns | quote }}
             - name: REPLICAS
@@ -148,8 +152,8 @@ spec:
           {{- include "podiumd.frankgateway.containerSecurity" (dict "instance" $.Values.frankgateway "user" "etcd") | nindent 10 }}
           command: ["/usr/local/bin/etcd", "--config-file", "/etc/etcd-config/etcd.yaml"]
           env:
-            # For the readiness probe's etcdctl; etcd itself reads only its
-            # config file.
+            # For etcdctl run in the pod by hand (with --user); etcd itself
+            # reads only its config file.
             - name: ETCDCTL_ENDPOINTS
               value: "https://127.0.0.1:2379"
             - name: ETCDCTL_CACERT
@@ -163,14 +167,22 @@ spec:
               containerPort: 2379
             - name: peer-tls
               containerPort: 2381
+            - name: health
+              containerPort: 2382
+          # etcd's health endpoints on the pod's own address (listen-metrics-urls):
+          # they need no login, so etcd logs nothing per probe, which an
+          # etcdctl call without a user does once authentication is on.
+          # /readyz fails without quorum; /livez only when the process hangs.
           readinessProbe:
-            exec:
-              command: ["etcdctl", "endpoint", "health"]
+            httpGet:
+              path: /readyz
+              port: health
             initialDelaySeconds: 5
             periodSeconds: 10
           livenessProbe:
-            tcpSocket:
-              port: 2379
+            httpGet:
+              path: /livez
+              port: health
             initialDelaySeconds: 10
             periodSeconds: 15
           resources:

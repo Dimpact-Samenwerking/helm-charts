@@ -75,6 +75,13 @@ rolled() {
     [ "$(field currentRevision "${s}")" = "$(field updateRevision "${s}")" ]
 }
 
+# The gateways' wait-for-etcd starts APISIX only once this key exists, so a
+# gateway does not connect while the members still restart.
+DONE_KEY=$(printf '%s' /podiumd/etcd-ready | base64)
+mark_done() {
+  check "$(call /v3/kv/put "{\"key\":\"${DONE_KEY}\",\"value\":\"$(printf '%s' "$1" | base64)\"}")" "_never_"
+}
+
 healthy() {
   etcd_curl -sf --max-time 3 "${ETCD}/health" | grep -q '"health":"true"'
 }
@@ -114,7 +121,7 @@ members=$(call /v3/cluster/member/list '{}')
 check "${members}" "_never_"
 case "${members}" in
   *'"http://'*) ;;
-  *) echo "every member has a TLS peer URL"; exit 0 ;;
+  *) mark_done "tls"; echo "every member has a TLS peer URL"; exit 0 ;;
 esac
 echo "${members}" | grep -o '{"ID":"[0-9]*","name":"[^"]*","peerURLs":\["http://[^"]*:2380"\]' |
   sed 's/{"ID":"\([0-9]*\)".*"peerURLs":\["http:\/\/\([^"]*\):2380"\]/\1 \2/' |
@@ -134,4 +141,6 @@ kube -X PATCH -H 'Content-Type: application/strategic-merge-patch+json' "${STS}"
   -d "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"podiumd.nl/peer-urls-moved\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}}}}}" >/dev/null
 echo "restarting the etcd members without the plain peer listener"
 retry "the etcd members to restart" rolled
+retry "etcd to be healthy" healthy
+mark_done "tls"
 echo "every member has a TLS peer URL and only TLS peer listeners"

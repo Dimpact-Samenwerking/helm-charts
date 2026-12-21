@@ -4,7 +4,7 @@
 # cluster from before 4.11.0, until frankgateway-etcd-auth has moved it), when
 # no other member answers to say so, or when the ConfigMap holds the key
 # plain-peer-listener (a rollback to 4.10, see the 4.11.0 upgrade guide, F).
-# Env: POD_NAME, NAMESPACE, REPLICAS, APISIX_PASSWORD.
+# Env: POD_NAME, POD_IP, NAMESPACE, REPLICAS, APISIX_PASSWORD.
 set -eu
 HEADLESS="frankgateway-etcd-headless.${NAMESPACE}.svc.cluster.local"
 SELF="${POD_NAME}.${HEADLESS}"
@@ -53,6 +53,9 @@ cat >/etc/etcd-config/etcd.yaml <<EOF
 name: ${POD_NAME}
 data-dir: /etcd-data
 listen-client-urls: https://0.0.0.0:2379
+# /readyz and /livez for the kubelet's probes, on the pod's own address only;
+# the NetworkPolicy admits no pod to this port.
+listen-metrics-urls: http://${POD_IP}:2382
 advertise-client-urls: https://${SELF}:2379
 listen-peer-urls: ${PEERS}
 # Only read on the first start of an empty data dir; a member with data

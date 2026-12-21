@@ -160,7 +160,7 @@ spec:
               for e in ${ENDPOINTS}; do TOTAL=$((TOTAL+1)); done
               QUORUM=$((TOTAL/2+1))
               i=0
-              while [ "${i}" -lt 60 ]; do
+              while [ "${i}" -lt 120 ]; do
                 ready=0
                 version=""
                 for e in ${ENDPOINTS}; do
@@ -171,24 +171,30 @@ spec:
                   esac
                 done
                 # Also wait for the frankgateway-etcd-auth Job: APISIX exits
-                # when its login fails.
-                login=""
+                # when its login fails, and the Job restarts the members once
+                # more on a cluster from before 4.11.0; it writes
+                # /podiumd/etcd-ready when it is done.
+                done_key=""
                 for e in ${ENDPOINTS}; do
-                  if curl -s --max-time 3 ${TLS} -X POST "${e}/v3/auth/authenticate" \
-                      -d "{\"name\":\"apisix\",\"password\":\"${ETCD_PASSWORD}\"}" | grep -q '"token"'; then
-                    login=ok
+                  token=$(curl -s --max-time 3 ${TLS} -X POST "${e}/v3/auth/authenticate" \
+                      -d "{\"name\":\"apisix\",\"password\":\"${ETCD_PASSWORD}\"}" \
+                    | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
+                  [ -n "${token}" ] || continue
+                  if curl -s --max-time 3 ${TLS} -X POST -H "Authorization: ${token}" "${e}/v3/kv/range" \
+                      -d "{\"key\":\"$(printf '%s' /podiumd/etcd-ready | base64)\"}" | grep -q '"kvs"'; then
+                    done_key=ok
                     break
                   fi
                 done
-                if [ "${ready}" -ge "${QUORUM}" ] && [ -n "${login}" ]; then
-                  echo "etcd quorum ready (${ready}/${TOTAL} members at version ${version}), user apisix can log in"
+                if [ "${ready}" -ge "${QUORUM}" ] && [ -n "${done_key}" ]; then
+                  echo "etcd quorum ready (${ready}/${TOTAL} members at version ${version}), user apisix can log in, etcd set up"
                   exit 0
                 fi
                 i=$((i+1))
-                echo "waiting for etcd quorum and login: ${ready}/${TOTAL} members ready, need ${QUORUM} (attempt ${i}/60)"
+                echo "waiting for etcd quorum and the frankgateway-etcd-auth Job: ${ready}/${TOTAL} members ready, need ${QUORUM} (attempt ${i}/120)"
                 sleep 5
               done
-              echo "etcd did not reach quorum, or user apisix could not log in, within 5 minutes" >&2
+              echo "etcd did not reach quorum, or the frankgateway-etcd-auth Job did not finish, within 10 minutes" >&2
               exit 1
           env:
             - name: ETCD_PASSWORD
