@@ -1036,9 +1036,6 @@ openzaak:
         memory: 16Mi
   tags:
     redis: false
-  # override: values-enable-observability.yaml sets disabled: false and configures the OTLP endpoint
-  otel:
-    disabled: true
 
 opennotificaties:
   # Security review 4.10.0 WH-02: merged into the chart defaults (drop ALL,
@@ -1339,9 +1336,6 @@ opennotificaties:
   # ("invalid value; expected string" op .Release.Name) en de render breken.
   tags:
     redis: false
-  # override: values-enable-observability.yaml sets disabled: false and configures the OTLP endpoint
-  otel:
-    disabled: true
 
 # -- Service `objecttypen` that sends the old objecttypen Service name to the
 # objecten web pods (Objecten 4 serves the Objecttypen API). Keeps gateway
@@ -1613,9 +1607,6 @@ objecten:
     enabled: false
   tags:
     redis: false
-  # override: values-enable-observability.yaml sets disabled: false and configures the OTLP endpoint
-  otel:
-    disabled: true
   # Podiumd-owned key, no subchart equivalent — consumed by
   # templates/create-required-objecttypen.yaml. Moved here from the deleted
   # objecttypen.create_required_objecttypen_job.* block.
@@ -1649,9 +1640,6 @@ openarchiefbeheer:
     - *uwsgiGracefulStop
   # Reference to an existing secret with the values needed for django-setup-configuration
   # existingConfigurationSecrets: nil
-  # override: values-enable-observability.yaml sets disabled: false and configures the OTLP endpoint
-  otel:
-    disabled: true
   configuration:
     enabled: true
     # -- Public https URL of this component; the Keycloak client's redirect URIs are built from it. No default: the render fails while the component is enabled and this is empty or an example.nl URL. E.g. `https://abc.example.nl`.
@@ -2091,9 +2079,6 @@ openklant:
         memory: 16Mi
   tags:
     redis: false
-  # override: values-enable-observability.yaml sets disabled: false and configures the OTLP endpoint
-  otel:
-    disabled: true
 
 openformulieren:
   # Security review 4.10.0 WH-02: merged into the chart defaults (drop ALL,

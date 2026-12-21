@@ -40,7 +40,7 @@ Runtime components:
   `openzaak.create_required_catalogi_job.client_id`/`secret`; optionally creates
   and publishes the e2e-test zaaktype (`e2eTestZaaktype.create: true`)
 - Flower is disabled by default (`openzaak.flower.enabled: false`); OTel export
-  disabled by default (`openzaak.otel.disabled: true`, see
+  disabled by default (`openzaak.settings.otel.disabled: true`, see
   `values-enable-observability.yaml`)
 
 ## Required resources
