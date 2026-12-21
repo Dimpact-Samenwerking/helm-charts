@@ -111,8 +111,8 @@ spec:
                 name: {{ $app }}
                 optional: true
           env:
-            {{- with $v.extraEnvVars }}
-            {{- tpl (toYaml .) $sc | nindent 12 }}
+            {{- with include "podiumd.appExtraEnv" $sc }}
+            {{- . | nindent 12 }}
             {{- end }}
             {{- /* One "identifier api_root" pair per line, in the values' order; neither contains whitespace. */}}
             - name: SERVICES
