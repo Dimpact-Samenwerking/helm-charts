@@ -36,7 +36,7 @@ WARNING: cluster names refused (podiumd-chart-49)
 {{- end }}
 {{- end }}
 
-{{- $noGracefulStop := include "podiumd.withoutUwsgiGracefulStop" . | fromYamlArray }}
+{{- $noGracefulStop := include "podiumd.appsWithoutExtraEnv" (dict "root" . "name" "UWSGI_HOOK_MASTER_START") | fromYamlArray }}
 {{- if $noGracefulStop }}
 
 WARNING: uWSGI stops without finishing requests (podiumd-chart-56)

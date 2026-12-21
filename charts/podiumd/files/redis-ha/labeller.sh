@@ -82,9 +82,11 @@ log() {
 }
 
 # One command to a Redis or Sentinel server; prints the reply without CRs.
-# QUIT makes the server close the connection, so nc returns at once.
+# QUIT makes the server close the connection, so nc returns at once. Redis and
+# the sentinels share REDIS_PASSWORD; the AUTH reply is dropped, so callers see
+# only the command's reply.
 redis_cmd() {
-  printf '%s\r\nQUIT\r\n' "$3" | timeout 3 nc -w 2 "$1" "$2" 2>/dev/null | tr -d '\r'
+  printf 'AUTH %s\r\n%s\r\nQUIT\r\n' "$REDIS_PASSWORD" "$3" | timeout 3 nc -w 2 "$1" "$2" 2>/dev/null | tr -d '\r' | sed 1d
 }
 
 # The pod that at least QUORUM sentinels report as master, or nothing.
@@ -189,6 +191,7 @@ watch_switches() {
     # -w only bounds the connect, so without a reply (PONG or event) for 10 s
     # this side ends nc itself.
     {
+      printf 'AUTH %s\r\n' "$REDIS_PASSWORD"
       printf 'SUBSCRIBE +failover-state-select-slave -failover-abort-no-good-slave -failover-abort-slave-timeout +failover-state-send-slaveof-noone +promoted-slave +switch-master\r\n'
       started=$(date +%s)
       while sleep 2; do
