@@ -560,6 +560,16 @@
 {{- fail (printf "%s is removed: PKCE (S256) is required on this Keycloak client since 4.11.0 and has no opt-out. Remove %s from the environment values. See \"Reference: PKCE for KISS, ITA and PABC\" in docs/_UPGRADE_PATHS/4.10.2-to-4.11.0-upgrade.md" $path $path) -}}
 {{- end -}}
 {{- end -}}
+{{- /* zac-54: with BRP protocollering on, ZAC before 5.14 writes more to its
+     log at BRP_LOG_LEVEL INFO and finer than a log may hold. The ZAC chart
+     renders an empty level as INFO; ZAC reads it with Level.parse, which takes
+     the exact names and a number (INFO is 800) and makes anything else OFF.
+     Remove this check with the ZAC 5.14 bump. */ -}}
+{{- $brpLogLevel := toString (.Values.zac.brpApi.logLevel | default "INFO") -}}
+{{- $brpLogTooFine := or (has $brpLogLevel (list "INFO" "CONFIG" "FINE" "FINER" "FINEST" "ALL")) (and (regexMatch "^-?[0-9]+$" $brpLogLevel) (le (atoi $brpLogLevel) 800)) -}}
+{{- if and .Values.zac.enabled .Values.zac.brpApi.protocollering.enabled $brpLogTooFine -}}
+{{- fail (printf "zac.brpApi.logLevel is %s: set it to WARNING, SEVERE or OFF while zac.brpApi.protocollering.enabled is true (until ZAC 5.14). See B2 in docs/_UPGRADE_PATHS/4.10.4-to-4.11.0-upgrade.md" $brpLogLevel) -}}
+{{- end -}}
 {{- /* ZooKeeper operator hooks: 4.10.0 pins alpine/k8s 1.37.1 by tag. An
      environment that still overrides the repository with its mirror of the old
      lachlanevenson/k8s-kubectl gets <mirror>/k8s-kubectl:1.37.1@sha256:..., which
