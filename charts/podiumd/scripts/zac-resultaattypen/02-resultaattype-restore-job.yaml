@@ -13,7 +13,8 @@
 # with their original ids, and the niet-ontvankelijk resultaattype of each zaaktype configuration that V104 emptied.
 # It refuses a backup from a failed step 1. It never overwrites what an admin has entered since the upgrade, so it can
 # be rerun: delete the job first, after saving its log. It reports every backed up reference that it could not
-# restore, the restored references that ZAC cannot resolve, and the zaaktype configurations created after the backup.
+# restore, the backed up references that ZAC cannot resolve unambiguously, and the zaaktype configurations created
+# after the backup.
 #
 # The database connection comes from the ConfigMap and Secret "zac" that the podiumd chart creates in its namespace.
 # The image is podiumd's global.images.postgres; where the environment pulls from a mirror, prefix its registry.
@@ -146,7 +147,7 @@ data:
         AND configuration.niet_ontvankelijk_resultaattype_omschrijving IS DISTINCT FROM backup.resultaattype_omschrijving
     ORDER BY backup.zaaktype_configuration_id;
 
-    \echo 'Restored references that ZAC cannot resolve unambiguously; correct them in the zaaktype configuration:'
+    \echo 'Backed up references that ZAC cannot resolve unambiguously (restored or not); correct them in the zaaktype configuration:'
     SELECT backup.kind, backup.zaaktype_configuration_id, backup.zaaktype_uuid, backup.id_zaakbeeindigreden,
         backup.resultaattype_omschrijving, backup.matching_resultaattypen
     FROM zaakafhandelcomponent.tmp_resultaattype_backup backup
@@ -191,7 +192,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: restore
-          image: library/postgres:16.16-alpine@sha256:a0aa83bb6b608d6d3471e79745b6be0fd25f09d1ae6a2ad87bb4b0074816ffbf
+          image: library/postgres:16.16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
           command: ["/bin/sh", "/scripts/restore.sh"]
           env:
             - name: HOME

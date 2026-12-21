@@ -114,7 +114,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: remove-tmp-table
-          image: library/postgres:16.16-alpine@sha256:a0aa83bb6b608d6d3471e79745b6be0fd25f09d1ae6a2ad87bb4b0074816ffbf
+          image: library/postgres:16.16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
           command: ["/bin/sh", "/scripts/remove-tmp-table.sh"]
           env:
             - name: HOME
