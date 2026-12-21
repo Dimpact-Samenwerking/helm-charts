@@ -1,4 +1,4 @@
-"""charts/podiumd/scripts/migrate-gateway-admin-allowlist.py: /admin rules behind the environment's allowlist."""
+"""charts/podiumd/scripts/migrate-gateway-admin-allowlist.py: admin and master realm rules behind the allowlist."""
 
 from collections.abc import Callable
 from pathlib import Path
@@ -87,6 +87,23 @@ def test_guards_the_admin_tools_outside_admin(gateway: ModuleType):
     paths = ["/admin", "/mail-editor", "/prosemirror"]
     assert notes == [f"hr-openinwoner: {path} rule added" for path in paths]
     assert gateway.migrate_text(migrated) == (migrated, [])
+
+
+def test_guards_keycloaks_master_realm_on_the_realm_host_only(gateway: ModuleType):
+    realm = route("hr-keycloak-nginx", rule("/", "keycloak-service"))
+    admin_host = route("hr-keycloak-admin-nginx", rule("/", "keycloak-service", REF))
+    before = f"{realm}---\n{admin_host}{ALLOWLIST}"
+    guarded = route("hr-keycloak-nginx", rule("/", "keycloak-service") + added("/realms/master", "keycloak-service"))
+    after = f"{guarded}---\n{admin_host}{ALLOWLIST}"
+    assert gateway.migrate_text(before) == (after, ["hr-keycloak-nginx: /realms/master rule added"])
+    assert gateway.migrate_text(after) == (after, [])
+
+
+def test_refuses_an_open_master_realm_rule(gateway: ModuleType):
+    open_rule = rule("", "keycloak-service", matches=match("/realms/master/protocol", "PathPrefix"))
+    text = route("hr-keycloak-nginx", rule("/", "keycloak-service") + open_rule) + ALLOWLIST
+    with pytest.raises(gateway.MigrationError, match="without keycloak-admin-allowlist"):
+        gateway.migrate_text(text)
 
 
 def test_guards_every_route_of_the_file(gateway: ModuleType):
