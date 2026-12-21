@@ -65,7 +65,10 @@ meant:
   Members find each other through the headless Service
   `frankgateway-etcd-headless`, which publishes not-ready addresses so the
   cluster can form before any member is ready; `frankgateway-etcd` remains as
-  the load-balanced Service for ad-hoc `etcdctl`. **Retired in the next
+  the load-balanced Service for ad-hoc `etcdctl`. Clients and members use TLS
+  (Secret `frankgateway-etcd-tls`) and clients log in as etcd user `apisix`
+  (Secret `frankgateway-etcd-auth`, set up by the Job
+  `frankgateway-etcd-auth-<hash>`), since 4.11.0. **Retired in the next
   release** — see [Changing in the next release](#changing-in-the-next-release).
 - **frankgateway-\<class\>-seed** (hook Job, post-install/post-upgrade) —
   seeds that class's routes from **values only**

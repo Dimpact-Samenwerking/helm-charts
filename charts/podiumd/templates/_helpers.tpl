@@ -346,8 +346,75 @@ Usage: {{ include "podiumd.frankgateway.etcdEndpoints" (dict "root" $root "inden
 {{- $root := .root -}}
 {{- $ns := $root.Release.Namespace -}}
 {{- range $i := until (int $root.Values.frankgateway.etcd.replicas) }}
-- "http://frankgateway-etcd-{{ $i }}.frankgateway-etcd-headless.{{ $ns }}.svc.cluster.local:2379"
+- "https://frankgateway-etcd-{{ $i }}.frankgateway-etcd-headless.{{ $ns }}.svc.cluster.local:2379"
 {{- end }}
+{{- end -}}
+
+{{/*
+Frank!Gateway — "true" while the etcd members still need the plain peer
+listener on 2380: the live StatefulSet has it and the auth Job has not yet
+marked it podiumd.nl/etcd-peer-urls: https (every member's stored peer URL on
+https://...:2381). A new install and a moved cluster render TLS peers only.
+
+Usage: {{ $peerHttp := include "podiumd.frankgateway.etcdPeerHttp" $ }}
+*/}}
+{{- define "podiumd.frankgateway.etcdPeerHttp" -}}
+{{- with lookup "apps/v1" "StatefulSet" .Release.Namespace "frankgateway-etcd" -}}
+{{-   $listen := "" -}}
+{{-   range $c := .spec.template.spec.containers -}}{{- range $e := $c.env | default list -}}{{- if eq $e.name "ETCD_LISTEN_PEER_URLS" -}}{{- $listen = $e.value -}}{{- end -}}{{- end -}}{{- end -}}
+{{-   if and (contains "http://0.0.0.0:2380" $listen) (ne (dig "metadata" "annotations" "podiumd.nl/etcd-peer-urls" "" .) "https") -}}true{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Frank!Gateway — etcd's TLS material and passwords, from the Secrets
+frankgateway-etcd-tls and frankgateway-etcd-auth.
+
+Generated once and then read back with lookup, so an upgrade keeps them. Each
+key is regenerated on its own when it is missing: removing tls.crt/tls.key or
+client.crt/client.key from the TLS Secret re-issues that certificate from the
+existing CA, removing ca.crt re-issues everything, and removing a password key
+generates a new password that the auth Job sets in etcd. The root password is
+the exception: the Job logs in with it, so it is changed in etcd by hand first.
+The client certificate has no CommonName: once authentication is on, etcd's
+JSON API (APISIX's client and the auth Job use it) refuses a client
+certificate with one.
+The keys come back with "_" for "." and "-" (ca_crt, root_password). Cached
+per render, because the etcd StatefulSet, the auth Job, every gateway
+config and every dashboard config must use the same values.
+
+Usage: {{ $etcdSecrets := include "podiumd.frankgateway.etcdSecrets" $ | fromYaml }}
+*/}}
+{{- define "podiumd.frankgateway.etcdSecrets" -}}
+{{- if not (hasKey .Values "__frankgatewayEtcdSecrets") -}}
+{{-   $ns := .Release.Namespace -}}
+{{-   $days := 3650 -}}
+{{-   $tls := dict -}}
+{{-   with lookup "v1" "Secret" $ns "frankgateway-etcd-tls" -}}{{- range $k, $v := .data -}}{{- $_ := set $tls (replace "." "_" $k) (b64dec $v) -}}{{- end -}}{{- end -}}
+{{-   $auth := dict -}}
+{{-   with lookup "v1" "Secret" $ns "frankgateway-etcd-auth" -}}{{- range $k, $v := .data -}}{{- $_ := set $auth (replace "-" "_" $k) (b64dec $v) -}}{{- end -}}{{- end -}}
+{{-   if not (and $tls.ca_crt $tls.ca_key) -}}
+{{-     $ca := genCA "frankgateway-etcd-ca" $days -}}
+{{-     $tls = dict "ca_crt" $ca.Cert "ca_key" $ca.Key -}}
+{{-   end -}}
+{{-   $ca := buildCustomCert (b64enc $tls.ca_crt) (b64enc $tls.ca_key) -}}
+{{-   if not (and $tls.tls_crt $tls.tls_key) -}}
+{{-     $sans := list "localhost" (printf "*.frankgateway-etcd-headless.%s.svc.cluster.local" $ns) (printf "frankgateway-etcd.%s.svc.cluster.local" $ns) (printf "frankgateway-etcd.%s.svc" $ns) "frankgateway-etcd" -}}
+{{-     $cert := genSignedCert "frankgateway-etcd" (list "127.0.0.1") $sans $days $ca -}}
+{{-     $_ := set $tls "tls_crt" $cert.Cert -}}
+{{-     $_ := set $tls "tls_key" $cert.Key -}}
+{{-   end -}}
+{{-   if not (and $tls.client_crt $tls.client_key) -}}
+{{-     $cert := genSignedCert "" nil nil $days $ca -}}
+{{-     $_ := set $tls "client_crt" $cert.Cert -}}
+{{-     $_ := set $tls "client_key" $cert.Key -}}
+{{-   end -}}
+{{-   range $k := list "root_password" "apisix_password" -}}
+{{-     if not (index $auth $k) -}}{{- $_ := set $auth $k (randAlphaNum 32) -}}{{- end -}}
+{{-   end -}}
+{{-   $_ := set .Values "__frankgatewayEtcdSecrets" (dict "tls" $tls "auth" $auth) -}}
+{{- end -}}
+{{- toYaml (index .Values "__frankgatewayEtcdSecrets") -}}
 {{- end -}}
 
 {{/*
@@ -418,14 +485,16 @@ apisix:
   # this the route's serverless function fails to load and every request
   # through it errors.
   extra_lua_path: "/usr/local/apisix/conf/lua/?.lua"
-  {{- if $fg.tls.enabled }}
-  # TLS data-plane listener; per-SNI certificates come from SSL objects
-  # in etcd (seeded via the Admin API), not from mounted files.
   ssl:
+    # The system CAs plus etcd's CA, bundled by the copy-conf init container.
+    ssl_trusted_certificate: /usr/local/apisix/conf/trusted-ca.crt
+    {{- if $fg.tls.enabled }}
+    # TLS data-plane listener; per-SNI certificates come from SSL objects
+    # in etcd (seeded via the Admin API), not from mounted files.
     enable: true
     listen:
       - port: {{ $fg.tls.port }}
-  {{- end }}
+    {{- end }}
 
   # Control API: unauthenticated, and nothing in this chart uses it, so it
   # only listens on the pod's loopback (NW-15).
@@ -457,6 +526,12 @@ deployment:
       {{- include "podiumd.frankgateway.etcdEndpoints" (dict "root" .root) | nindent 6 }}
     prefix: {{ .prefix | quote }}
     timeout: 30
+    user: apisix
+    password: {{ (include "podiumd.frankgateway.etcdSecrets" .root | fromYaml).auth.apisix_password | quote }}
+    tls:
+      cert: /etc/frankgateway/etcd-tls/client.crt
+      key: /etc/frankgateway/etcd-tls/client.key
+      verify: true
 
 plugin_attr:
   prometheus:

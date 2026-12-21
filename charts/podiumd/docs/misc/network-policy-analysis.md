@@ -126,13 +126,15 @@ The activation script (`scripts/openbao-activate.sh`) uses
 
 ### Frank!Gateway etcd
 
-Security review NW-02: no TLS, no authentication.
+Clients and peers use TLS with certificates from `frankgateway-etcd-tls`;
+clients also log in as etcd user `apisix` (since 4.11.0).
 
 | From | Port |
 |---|---|
 | gateway pods (component `frankgateway`, also their wait-for-etcd init container) | 2379 |
 | dashboards (component `frankgateway-dashboard`) | 2379 |
-| etcd members | 2379, 2380 |
+| the auth Job (component `frankgateway-etcd-auth`) | 2379 |
+| etcd members | 2379, 2381 (TLS peers); 2380 only while a cluster from before 4.11.0 moves its peer URLs |
 
 The seed, ssl-sync and client-cert-sync jobs only use the Admin API (9180)
 and OpenBao, not etcd.

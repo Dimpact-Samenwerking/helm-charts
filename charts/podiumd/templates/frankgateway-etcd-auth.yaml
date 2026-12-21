@@ -1,0 +1,212 @@
+{{/*
+Frank!Gateway — pod template of the etcd auth Job. The checksum annotation
+gives the Job a new name when a password, a certificate or the script changes.
+
+Usage: {{ include "podiumd.frankgateway.etcdAuthJob.podTemplate" (dict "root" $ "secrets" $etcdSecrets "peerHttp" $peerHttp) }}
+*/}}
+{{- define "podiumd.frankgateway.etcdAuthJob.podTemplate" -}}
+{{- $root := .root -}}
+{{- $fg := $root.Values.frankgateway -}}
+metadata:
+  labels:
+    {{- include "podiumd.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: frankgateway-etcd-auth
+  annotations:
+    checksum/etcd: {{ list .secrets ($root.Files.Get "files/frankgateway/etcd-auth.sh") .peerHttp | toYaml | sha256sum }}
+spec:
+  restartPolicy: Never
+  {{- with $fg.etcd.nodeSelector }}
+  nodeSelector:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- include "podiumd.frankgateway.podSecurity" (dict "instance" $fg "user" "jobs") | nindent 2 }}
+  {{- if .peerHttp }}
+  serviceAccountName: frankgateway-etcd-auth
+  {{- end }}
+  containers:
+    - name: etcd-auth
+      image: {{ include "podiumd.image" $fg.seed.job.image }}
+      imagePullPolicy: IfNotPresent
+      {{- include "podiumd.frankgateway.containerSecurity" (dict "instance" $fg "user" "jobs") | nindent 6 }}
+      command: ["sh", "/scripts/etcd-auth.sh"]
+      env:
+        - name: ETCD
+          value: "https://frankgateway-etcd.{{ $root.Release.Namespace }}.svc:2379"
+        - name: NAMESPACE
+          value: {{ $root.Release.Namespace | quote }}
+        - name: MOVE_PEER_URLS
+          value: {{ .peerHttp | default "false" | quote }}
+        - name: ROOT_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: frankgateway-etcd-auth
+              key: root-password
+        - name: APISIX_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: frankgateway-etcd-auth
+              key: apisix-password
+      resources:
+        requests:
+          cpu: 10m
+          memory: 16Mi
+        limits:
+          cpu: 100m
+          memory: 64Mi
+      volumeMounts:
+        - name: scripts
+          mountPath: /scripts
+          readOnly: true
+        - name: tls
+          mountPath: /tls
+          readOnly: true
+        {{- if .peerHttp }}
+        - name: sa-token
+          mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+          readOnly: true
+        {{- end }}
+  volumes:
+    - name: scripts
+      configMap:
+        name: frankgateway-etcd-auth
+    - name: tls
+      secret:
+        secretName: frankgateway-etcd-tls
+        defaultMode: 0440
+        items:
+          - key: ca.crt
+            path: ca.crt
+          - key: client.crt
+            path: client.crt
+          - key: client.key
+            path: client.key
+    {{- if .peerHttp }}
+    {{- /* podSecurity turns the automatic token off for every Frank!Gateway
+           pod; only this one needs it, to mark the StatefulSet. */}}
+    - name: sa-token
+      projected:
+        sources:
+          - serviceAccountToken:
+              path: token
+              expirationSeconds: 3600
+          - configMap:
+              name: kube-root-ca.crt
+              items:
+                - key: ca.crt
+                  path: ca.crt
+    {{- end }}
+{{- end -}}
+{{- if .Values.frankgateway.enabled }}
+{{- /*
+  etcd's TLS material and passwords (podiumd.frankgateway.etcdSecrets), and the
+  Job that creates etcd's users root and apisix and turns authentication on.
+
+  A plain Job, not a Helm hook: the gateway pods wait in wait-for-etcd until
+  user apisix can log in, so a post-install hook would wait for them and they
+  for it. Its name carries a hash of its pod template, because a Job's pod
+  template cannot change while the previous run still exists; Helm creates it
+  again on an upgrade after its TTL removed it, and a rerun changes nothing.
+*/ -}}
+{{- $etcd := .Values.frankgateway.etcd }}
+{{- $etcdSecrets := include "podiumd.frankgateway.etcdSecrets" . | fromYaml }}
+{{- $peerHttp := include "podiumd.frankgateway.etcdPeerHttp" . }}
+{{- $tls := $etcdSecrets.tls }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: frankgateway-etcd-tls
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "podiumd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: frankgateway-etcd
+type: Opaque
+data:
+  ca.crt: {{ $tls.ca_crt | b64enc | quote }}
+  ca.key: {{ $tls.ca_key | b64enc | quote }}
+  tls.crt: {{ $tls.tls_crt | b64enc | quote }}
+  tls.key: {{ $tls.tls_key | b64enc | quote }}
+  client.crt: {{ $tls.client_crt | b64enc | quote }}
+  client.key: {{ $tls.client_key | b64enc | quote }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: frankgateway-etcd-auth
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "podiumd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: frankgateway-etcd
+type: Opaque
+data:
+  root-password: {{ $etcdSecrets.auth.root_password | b64enc | quote }}
+  apisix-password: {{ $etcdSecrets.auth.apisix_password | b64enc | quote }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: frankgateway-etcd-auth
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "podiumd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: frankgateway-etcd-auth
+data:
+  etcd-auth.sh: |
+    {{- .Files.Get "files/frankgateway/etcd-auth.sh" | nindent 4 }}
+{{- if $peerHttp }}
+---
+# Only while the members move to TLS peer URLs: the Job marks the StatefulSet
+# when every member has one.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: frankgateway-etcd-auth
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "podiumd.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: frankgateway-etcd-auth
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "podiumd.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["apps"]
+    resources: ["statefulsets"]
+    resourceNames: ["frankgateway-etcd"]
+    verbs: ["patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: frankgateway-etcd-auth
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "podiumd.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: frankgateway-etcd-auth
+subjects:
+  - kind: ServiceAccount
+    name: frankgateway-etcd-auth
+    namespace: {{ .Release.Namespace }}
+{{- end }}
+---
+{{- $podTemplate := include "podiumd.frankgateway.etcdAuthJob.podTemplate" (dict "root" . "secrets" $etcdSecrets "peerHttp" $peerHttp) }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: frankgateway-etcd-auth-{{ $podTemplate | sha256sum | trunc 10 }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "podiumd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: frankgateway-etcd-auth
+spec:
+  backoffLimit: {{ .Values.frankgateway.seed.job.backoffLimit }}
+  ttlSecondsAfterFinished: {{ .Values.frankgateway.seed.job.ttlSecondsAfterFinished }}
+  template:
+    {{- $podTemplate | nindent 4 }}
+{{- end }}

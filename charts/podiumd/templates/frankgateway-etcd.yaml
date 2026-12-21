@@ -20,10 +20,21 @@
   Config is passed as ETCD_* env vars rather than flags so each pod can derive
   its own identity from metadata.name via $(POD_NAME) expansion — a StatefulSet
   gives stable ordinals, so the peer list is knowable at render time.
+
+  Clients and peers use TLS with certificates from frankgateway-etcd-tls, and
+  clients log in (frankgateway-etcd-auth Job). Peers talk TLS on 2381. A
+  cluster from before 4.11.0 has its members' peer URLs stored as
+  http://...:2380, and a stored peer URL only changes through the member API,
+  so its members keep the 2380 listener until the auth Job has moved every
+  member to https://...:2381 and marked this StatefulSet with
+  podiumd.nl/etcd-peer-urls: https; the next upgrade then drops it.
 */ -}}
 {{- $etcd := .Values.frankgateway.etcd }}
 {{- $ns := .Release.Namespace }}
 {{- $replicas := int $etcd.replicas }}
+{{- $etcdSecrets := include "podiumd.frankgateway.etcdSecrets" . | fromYaml }}
+{{- $peerHttp := include "podiumd.frankgateway.etcdPeerHttp" . }}
+{{- $member := printf "$(POD_NAME).frankgateway-etcd-headless.%s.svc.cluster.local" $ns }}
 apiVersion: v1
 kind: Service
 metadata:
@@ -59,9 +70,14 @@ spec:
     - name: client
       port: 2379
       targetPort: 2379
+    - name: peer-tls
+      port: 2381
+      targetPort: 2381
+    {{- if $peerHttp }}
     - name: peer
       port: 2380
       targetPort: 2380
+    {{- end }}
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -86,6 +102,8 @@ spec:
       labels:
         {{- include "podiumd.labelsNamed" (dict "context" . "name" "frankgateway-etcd") | nindent 8 }}
         app.kubernetes.io/component: frankgateway-etcd
+      annotations:
+        checksum/tls: {{ $etcdSecrets.tls | toYaml | sha256sum }}
     spec:
       {{- /* fsGroup makes the existing PVC writable for the non-root user:
              with fsGroupChangePolicy OnRootMismatch the kubelet re-owns a
@@ -111,15 +129,40 @@ spec:
             # such as apisix-dashboard's etcd client dial the advertised URL,
             # and 0.0.0.0:2379 is not dialable from another pod -> 502.
             - name: ETCD_ADVERTISE_CLIENT_URLS
-              value: "http://$(POD_NAME).frankgateway-etcd-headless.{{ $ns }}.svc.cluster.local:2379"
+              value: "https://{{ $member }}:2379"
             - name: ETCD_INITIAL_ADVERTISE_PEER_URLS
-              value: "http://$(POD_NAME).frankgateway-etcd-headless.{{ $ns }}.svc.cluster.local:2380"
+              value: "https://{{ $member }}:2381"
             - name: ETCD_LISTEN_CLIENT_URLS
-              value: "http://0.0.0.0:2379"
+              value: "https://0.0.0.0:2379"
             - name: ETCD_LISTEN_PEER_URLS
-              value: "http://0.0.0.0:2380"
+              value: "{{ if $peerHttp }}http://0.0.0.0:2380,{{ end }}https://0.0.0.0:2381"
             - name: ETCD_INITIAL_CLUSTER
-              value: "{{- range $i := until $replicas }}{{ if $i }},{{ end }}frankgateway-etcd-{{ $i }}=http://frankgateway-etcd-{{ $i }}.frankgateway-etcd-headless.{{ $ns }}.svc.cluster.local:2380{{- end }}"
+              value: "{{- range $i := until $replicas }}{{ if $i }},{{ end }}frankgateway-etcd-{{ $i }}=https://frankgateway-etcd-{{ $i }}.frankgateway-etcd-headless.{{ $ns }}.svc.cluster.local:2381{{- end }}"
+            - name: ETCD_CERT_FILE
+              value: /etc/etcd/tls/tls.crt
+            - name: ETCD_KEY_FILE
+              value: /etc/etcd/tls/tls.key
+            - name: ETCD_TRUSTED_CA_FILE
+              value: /etc/etcd/tls/ca.crt
+            - name: ETCD_CLIENT_CERT_AUTH
+              value: "true"
+            - name: ETCD_PEER_CERT_FILE
+              value: /etc/etcd/tls/tls.crt
+            - name: ETCD_PEER_KEY_FILE
+              value: /etc/etcd/tls/tls.key
+            - name: ETCD_PEER_TRUSTED_CA_FILE
+              value: /etc/etcd/tls/ca.crt
+            - name: ETCD_PEER_CLIENT_CERT_AUTH
+              value: "true"
+            # For the readiness probe's etcdctl.
+            - name: ETCDCTL_ENDPOINTS
+              value: "https://127.0.0.1:2379"
+            - name: ETCDCTL_CACERT
+              value: /etc/etcd/tls/ca.crt
+            - name: ETCDCTL_CERT
+              value: /etc/etcd/tls/client.crt
+            - name: ETCDCTL_KEY
+              value: /etc/etcd/tls/client.key
             # Only consulted on first boot of an empty data dir; a member with
             # data on its PVC rejoins from what it already knows.
             - name: ETCD_INITIAL_CLUSTER_STATE
@@ -129,8 +172,12 @@ spec:
           ports:
             - name: client
               containerPort: 2379
+            - name: peer-tls
+              containerPort: 2381
+            {{- if $peerHttp }}
             - name: peer
               containerPort: 2380
+            {{- end }}
           readinessProbe:
             exec:
               command: ["etcdctl", "endpoint", "health"]
@@ -146,6 +193,14 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /etcd-data
+            - name: tls
+              mountPath: /etc/etcd/tls
+              readOnly: true
+      volumes:
+        - name: tls
+          secret:
+            secretName: frankgateway-etcd-tls
+            defaultMode: 0440
       {{- with $etcd.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

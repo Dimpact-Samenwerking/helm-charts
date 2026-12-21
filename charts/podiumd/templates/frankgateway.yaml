@@ -81,6 +81,8 @@ spec:
         # Lua is loaded once per worker at startup, so a changed function only
         # takes effect on a roll.
         checksum/lua: {{ ($root.Files.Glob "files/frankgateway/*.lua").AsConfig | sha256sum }}
+        # APISIX reads etcd's CA and client certificate at startup.
+        checksum/etcd-tls: {{ (include "podiumd.frankgateway.etcdSecrets" $root | fromYaml).tls | toYaml | sha256sum }}
     spec:
       {{- include "podiumd.frankgateway.podSecurity" (dict "instance" $fg "user" "gateway") | nindent 6 }}
       topologySpreadConstraints:
@@ -90,12 +92,14 @@ spec:
         # while the root filesystem is not: copy the image's conf/ (mime.types,
         # debug.yaml, cert/) into an emptyDir that the gateway mounts as conf/.
         # config.yaml and lua/ are mounted on top of it as before.
+        # apisix.ssl.ssl_trusted_certificate takes one file, so the system CAs
+        # and etcd's CA go into one bundle here.
         - name: copy-conf
           image: {{ include "podiumd.image" $fg.image }}
           imagePullPolicy: IfNotPresent
           # cp -R, not -a: the emptyDir root belongs to root, so a non-root
           # user may not set its timestamps and `cp -a` fails on it.
-          command: ["sh", "-c", "cp -R /usr/local/apisix/conf/. /conf-rw/"]
+          command: ["sh", "-c", "cp -R /usr/local/apisix/conf/. /conf-rw/ && cat /etc/ssl/certs/ca-certificates.crt /etcd-tls/ca.crt > /conf-rw/trusted-ca.crt"]
           {{- include "podiumd.frankgateway.containerSecurity" (dict "instance" $fg "user" "gateway") | nindent 10 }}
           resources:
             requests:
@@ -107,6 +111,9 @@ spec:
           volumeMounts:
             - name: conf
               mountPath: /conf-rw
+            - name: etcd-tls
+              mountPath: /etcd-tls
+              readOnly: true
         # Wait for the etcd cluster to be usable before starting APISIX.
         #
         # APISIX reads etcd's /version once, at startup, and exits if it does
@@ -148,6 +155,7 @@ spec:
               # half-formed state this exists to wait out: the cluster version
               # is only agreed once a majority has joined.
               ENDPOINTS="{{ include "podiumd.frankgateway.etcdEndpoints" (dict "root" $root) | fromYamlArray | join " " }}"
+              TLS="--cacert /etcd-tls/ca.crt --cert /etcd-tls/client.crt --key /etcd-tls/client.key"
               TOTAL=0
               for e in ${ENDPOINTS}; do TOTAL=$((TOTAL+1)); done
               QUORUM=$((TOTAL/2+1))
@@ -156,22 +164,38 @@ spec:
                 ready=0
                 version=""
                 for e in ${ENDPOINTS}; do
-                  v=$(curl -s --max-time 3 "${e}/version" 2>/dev/null \
+                  v=$(curl -s --max-time 3 ${TLS} "${e}/version" 2>/dev/null \
                     | sed -n 's/.*"etcdcluster"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
                   case "${v}" in
                     3.[4-9]*|3.[1-9][0-9]*|[4-9].*) ready=$((ready+1)); version="${v}" ;;
                   esac
                 done
-                if [ "${ready}" -ge "${QUORUM}" ]; then
-                  echo "etcd quorum ready (${ready}/${TOTAL} members at version ${version})"
+                # Also wait for the frankgateway-etcd-auth Job: APISIX exits
+                # when its login fails.
+                login=""
+                for e in ${ENDPOINTS}; do
+                  if curl -s --max-time 3 ${TLS} -X POST "${e}/v3/auth/authenticate" \
+                      -d "{\"name\":\"apisix\",\"password\":\"${ETCD_PASSWORD}\"}" | grep -q '"token"'; then
+                    login=ok
+                    break
+                  fi
+                done
+                if [ "${ready}" -ge "${QUORUM}" ] && [ -n "${login}" ]; then
+                  echo "etcd quorum ready (${ready}/${TOTAL} members at version ${version}), user apisix can log in"
                   exit 0
                 fi
                 i=$((i+1))
-                echo "waiting for etcd quorum: ${ready}/${TOTAL} members ready, need ${QUORUM} (attempt ${i}/60)"
+                echo "waiting for etcd quorum and login: ${ready}/${TOTAL} members ready, need ${QUORUM} (attempt ${i}/60)"
                 sleep 5
               done
-              echo "etcd did not reach quorum within 5 minutes" >&2
+              echo "etcd did not reach quorum, or user apisix could not log in, within 5 minutes" >&2
               exit 1
+          env:
+            - name: ETCD_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: frankgateway-etcd-auth
+                  key: apisix-password
           resources:
             requests:
               cpu: 10m
@@ -179,6 +203,10 @@ spec:
             limits:
               cpu: 100m
               memory: 64Mi
+          volumeMounts:
+            - name: etcd-tls
+              mountPath: /etcd-tls
+              readOnly: true
       containers:
         - name: frankgateway
           image: {{ include "podiumd.image" $fg.image }}
@@ -228,7 +256,21 @@ spec:
               mountPath: /usr/local/apisix/logs
             - name: tmp
               mountPath: /tmp
+            - name: etcd-tls
+              mountPath: /etc/frankgateway/etcd-tls
+              readOnly: true
       volumes:
+        - name: etcd-tls
+          secret:
+            secretName: frankgateway-etcd-tls
+            defaultMode: 0440
+            items:
+              - key: ca.crt
+                path: ca.crt
+              - key: client.crt
+                path: client.crt
+              - key: client.key
+                path: client.key
         - name: conf
           emptyDir:
             sizeLimit: 16Mi

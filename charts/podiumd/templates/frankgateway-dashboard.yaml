@@ -25,6 +25,7 @@
 {{- $name := include "podiumd.frankgateway.instanceName" (dict "key" $key "instance" $fg) }}
 {{- $prefix := include "podiumd.frankgateway.etcdPrefix" (dict "key" $key "instance" $fg) }}
 {{- $creds := include "podiumd.frankgateway.dashboardCreds" (dict "root" $root "instance" $fg "name" $name) | fromYaml }}
+{{- $etcdSecrets := include "podiumd.frankgateway.etcdSecrets" $root | fromYaml }}
 {{- $adminPassword := $creds.adminPassword }}
 {{- $jwtSecret := $creds.jwtSecret }}
 ---
@@ -55,10 +56,12 @@ stringData:
         # This instance's slice of the shared etcd. Always set explicitly —
         # the dashboard's own default is `/apisix`, which no instance uses.
         prefix: {{ $prefix | quote }}
+        username: apisix
+        password: {{ $etcdSecrets.auth.apisix_password | quote }}
         mtls:
-          key_file: ""
-          cert_file: ""
-          ca_file: ""
+          key_file: /etc/frankgateway/etcd-tls/client.key
+          cert_file: /etc/frankgateway/etcd-tls/client.crt
+          ca_file: /etc/frankgateway/etcd-tls/ca.crt
       log:
         error_log:
           level: warn
@@ -166,6 +169,9 @@ spec:
       labels:
         {{- include "podiumd.labelsNamed" (dict "context" $root "name" (printf "%s-dashboard" $name)) | nindent 8 }}
         app.kubernetes.io/component: frankgateway-dashboard
+      annotations:
+        # The dashboard reads etcd's certificates and password at startup.
+        checksum/etcd: {{ $etcdSecrets | toYaml | sha256sum }}
     spec:
       {{- include "podiumd.frankgateway.podSecurity" (dict "instance" $fg "user" "dashboard") | nindent 6 }}
       topologySpreadConstraints:
@@ -198,7 +204,21 @@ spec:
               mountPath: /usr/local/apisix-dashboard/logs
             - name: tmp
               mountPath: /tmp
+            - name: etcd-tls
+              mountPath: /etc/frankgateway/etcd-tls
+              readOnly: true
       volumes:
+        - name: etcd-tls
+          secret:
+            secretName: frankgateway-etcd-tls
+            defaultMode: 0440
+            items:
+              - key: ca.crt
+                path: ca.crt
+              - key: client.crt
+                path: client.crt
+              - key: client.key
+                path: client.key
         - name: conf
           secret:
             secretName: {{ $name }}-dashboard-conf

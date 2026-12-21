@@ -293,8 +293,8 @@ spec:
 {{- end }}
 {{- if get $on "etcd" }}
 ---
-# Frank!Gateway etcd: the route configuration of every gateway class
-# (security review NW-02: no TLS, no authentication).
+# Frank!Gateway etcd: the route configuration of every gateway class. Its
+# clients also need etcd's client certificate and a password.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -319,17 +319,23 @@ spec:
                   - frankgateway
                   - frankgateway-dashboard
                   - frankgateway-etcd
+                  - frankgateway-etcd-auth
       ports:
         - protocol: TCP
           port: 2379
-    # Peer traffic between the etcd members.
+    # Peer traffic between the etcd members: TLS on 2381, and 2380 only while
+    # a cluster from before 4.11.0 moves (podiumd.frankgateway.etcdPeerHttp).
     - from:
         - podSelector:
             matchLabels:
               app.kubernetes.io/component: frankgateway-etcd
       ports:
         - protocol: TCP
+          port: 2381
+        {{- if include "podiumd.frankgateway.etcdPeerHttp" $root }}
+        - protocol: TCP
           port: 2380
+        {{- end }}
     {{- include "podiumd.networkPolicy.extra" (dict "peers" $extra.etcd "ports" (list 2379)) }}
 {{- end }}
 {{- if get $on "elasticsearch" }}
