@@ -189,7 +189,7 @@ en vervalt voor elke volgende TSA op dezelfde omgeving.
      is de enige plek: de AAG houdt geen intrekkingslijst bij en SSC hoeft er
      niets voor te doen.
    - **Verlopen certificaat**: de AAG controleert de geldigheidsdatum niet.
-     Frank!Gateway gaat dat zelf doen (IN-3445, vanaf PodiumD 4.10.2); tot die
+     Frank!Gateway gaat dat zelf doen (IN-3445, vanaf PodiumD 4.11.0); tot die
      wijziging is uitgerold
      blijft een verlopen maar geregistreerd certificaat werken totdat het uit
      de afnemerslijst is gehaald. Bewaak de vervaldatum dus per afnemer.
