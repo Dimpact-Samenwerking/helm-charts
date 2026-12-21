@@ -157,7 +157,7 @@ data:
         IF reference_count > 0 AND NOT EXISTS (
             SELECT 1 FROM zaakafhandelcomponent.tmp_resultaattype_backup WHERE resultaattype_omschrijving IS NOT NULL
         ) THEN
-            RAISE EXCEPTION 'Open Zaak knows none of the resultaattypen of the % reference(s) in ZAC. Check that the job connects to the Open Zaak database of this environment. ZAC's tables have not been changed.',
+            RAISE EXCEPTION 'Open Zaak knows none of the resultaattypen of the % reference(s) in ZAC. Check that the job connects to the Open Zaak database of this environment. The ZAC tables have not been changed.',
                 reference_count;
         END IF;
     END $$;
