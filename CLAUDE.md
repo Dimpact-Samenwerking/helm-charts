@@ -38,8 +38,8 @@ it.
 - Keep it current without being asked: update it in the same turn as any PR
   push, new PR, merge, closed PR (see "A closed PR" below) or release branch
   move.
-- Push it as soon as its checks pass, without asking: this is the one
-  exception to "ask before every push" in
+- Commit its merges and push it as soon as its checks pass, without asking:
+  this is the one exception to "ask before every commit and every push" in
   [release-tooling-rules.md](.claude/memory/release-tooling-rules.md). Then
   send the podiumd-tests Claude session a message (SendMessage) with the
   commit and what it contains. Never report it updated while it is only
