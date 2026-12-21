@@ -137,10 +137,10 @@ def _check_allowlist(docs: list, route, allowlist: str) -> None:
 
 
 def _guarded_rule(root_rule: dict, path_value: str, allowlist: str) -> dict:
-    """The / rule for path_value, with the reference first among its filters."""
+    """The / rule for path_value, with the reference first among its filters; a rule name must stay unique."""
     match = next((m for m in root_rule.get("matches") or [] if _path(m) == ("PathPrefix", ROOT_PATH)), {})
     match = {**copy.deepcopy(match), "path": {"type": "PathPrefix", "value": path_value}}
-    rest = {k: copy.deepcopy(v) for k, v in root_rule.items() if k not in ("matches", "filters")}
+    rest = {k: copy.deepcopy(v) for k, v in root_rule.items() if k not in ("matches", "filters", "name")}
     return {"matches": [match], "filters": [_ref(allowlist), *copy.deepcopy(root_rule.get("filters") or [])], **rest}
 
 
@@ -178,10 +178,8 @@ def migrate_text(text: str, allowlist: str = DEFAULT_ALLOWLIST) -> tuple[str, li
         if other:
             raise MigrationError(f"HTTPRoute {name} has a {sorted(other)[0]} match; guard its admin paths by hand")
         root = [i for i, rule in enumerate(rules) if ("PathPrefix", ROOT_PATH) in _paths(rule)]
-        if root and all(_has_ref(rules[i], allowlist) for i in root):
-            continue
         missing = _missing_paths(name, rules, app, allowlist)
-        if not missing:
+        if not missing or (root and all(_has_ref(rules[i], allowlist) for i in root)):
             continue
         if len(root) != 1:
             raise MigrationError(f"HTTPRoute {name} has no single PathPrefix / rule; add the {missing[0]} rule "

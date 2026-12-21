@@ -124,6 +124,14 @@ def test_copies_a_rule_without_matches_or_filters(gateway: ModuleType):
     assert migrated == before.replace(ALLOWLIST, new + ALLOWLIST)
 
 
+def test_leaves_out_the_root_rules_name(gateway: ModuleType):
+    named = f"{rule('/', 'objecten-nginx')}      name: main\n"
+    before = route("hr-objecten", named) + ALLOWLIST
+    migrated, notes = gateway.migrate_text(before)
+    assert notes == ["hr-objecten: /admin rule added"]
+    assert migrated.count("name: main") == 1
+
+
 def test_copies_a_quoted_root_path(gateway: ModuleType):
     before = route("hr-objecten", rule("'/'", "objecten-nginx")) + ALLOWLIST
     assert gateway.migrate_text(before)[1] == ["hr-objecten: /admin rule added"]
@@ -139,8 +147,10 @@ def test_copies_a_quoted_root_path(gateway: ModuleType):
     ],
     ids=["prefix", "trailing-slash", "exact-below", "several-matches"],
 )
-def test_refuses_an_admin_rule_without_the_allowlist(gateway: ModuleType, matches: str):
-    text = route("hr-objecten", rule("/", "objecten-nginx") + rule("", "objecten-nginx", matches=matches)) + ALLOWLIST
+@pytest.mark.parametrize("root_ref", ["", REF], ids=["open-root", "guarded-root"])
+def test_refuses_an_admin_rule_without_the_allowlist(gateway: ModuleType, matches: str, root_ref: str):
+    rules = rule("/", "objecten-nginx", root_ref) + rule("", "objecten-nginx", matches=matches)
+    text = route("hr-objecten", rules) + ALLOWLIST
     with pytest.raises(gateway.MigrationError, match="without keycloak-admin-allowlist"):
         gateway.migrate_text(text)
 
