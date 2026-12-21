@@ -2,7 +2,7 @@
 Frank!Gateway — pod template of the etcd auth Job. The checksum annotation
 gives the Job a new name when a password, a certificate or the script changes.
 
-Usage: {{ include "podiumd.frankgateway.etcdAuthJob.podTemplate" (dict "root" $ "secrets" $etcdSecrets "peerHttp" $peerHttp) }}
+Usage: {{ include "podiumd.frankgateway.etcdAuthJob.podTemplate" (dict "root" $ "secrets" $etcdSecrets) }}
 */}}
 {{- define "podiumd.frankgateway.etcdAuthJob.podTemplate" -}}
 {{- $root := .root -}}
@@ -12,7 +12,7 @@ metadata:
     {{- include "podiumd.labels" $root | nindent 4 }}
     app.kubernetes.io/component: frankgateway-etcd-auth
   annotations:
-    checksum/etcd: {{ list .secrets ($root.Files.Get "files/frankgateway/etcd-auth.sh") .peerHttp | toYaml | sha256sum }}
+    checksum/etcd: {{ list .secrets ($root.Files.Get "files/frankgateway/etcd-auth.sh") | toYaml | sha256sum }}
 spec:
   restartPolicy: Never
   {{- with $fg.etcd.nodeSelector }}
@@ -20,9 +20,7 @@ spec:
     {{- toYaml . | nindent 4 }}
   {{- end }}
   {{- include "podiumd.frankgateway.podSecurity" (dict "instance" $fg "user" "jobs") | nindent 2 }}
-  {{- if .peerHttp }}
   serviceAccountName: frankgateway-etcd-auth
-  {{- end }}
   containers:
     - name: etcd-auth
       image: {{ include "podiumd.image" $fg.seed.job.image }}
@@ -34,8 +32,6 @@ spec:
           value: "https://frankgateway-etcd.{{ $root.Release.Namespace }}.svc:2379"
         - name: NAMESPACE
           value: {{ $root.Release.Namespace | quote }}
-        - name: MOVE_PEER_URLS
-          value: {{ .peerHttp | default "false" | quote }}
         - name: ROOT_PASSWORD
           valueFrom:
             secretKeyRef:
@@ -60,11 +56,9 @@ spec:
         - name: tls
           mountPath: /tls
           readOnly: true
-        {{- if .peerHttp }}
         - name: sa-token
           mountPath: /var/run/secrets/kubernetes.io/serviceaccount
           readOnly: true
-        {{- end }}
   volumes:
     - name: scripts
       configMap:
@@ -80,9 +74,8 @@ spec:
             path: client.crt
           - key: client.key
             path: client.key
-    {{- if .peerHttp }}
     {{- /* podSecurity turns the automatic token off for every Frank!Gateway
-           pod; only this one needs it, to mark the StatefulSet. */}}
+           pod; only this one needs it, to follow and restart the etcd roll. */}}
     - name: sa-token
       projected:
         sources:
@@ -94,7 +87,6 @@ spec:
               items:
                 - key: ca.crt
                   path: ca.crt
-    {{- end }}
 {{- end -}}
 {{- if .Values.frankgateway.enabled }}
 {{- /*
@@ -109,7 +101,6 @@ spec:
 */ -}}
 {{- $etcd := .Values.frankgateway.etcd }}
 {{- $etcdSecrets := include "podiumd.frankgateway.etcdSecrets" . | fromYaml }}
-{{- $peerHttp := include "podiumd.frankgateway.etcdPeerHttp" . }}
 {{- $tls := $etcdSecrets.tls }}
 apiVersion: v1
 kind: Secret
@@ -152,10 +143,12 @@ metadata:
 data:
   etcd-auth.sh: |
     {{- .Files.Get "files/frankgateway/etcd-auth.sh" | nindent 4 }}
-{{- if $peerHttp }}
+  # The config init container of the etcd members.
+  etcd-config.sh: |
+    {{- .Files.Get "files/frankgateway/etcd-config.sh" | nindent 4 }}
 ---
-# Only while the members move to TLS peer URLs: the Job marks the StatefulSet
-# when every member has one.
+# The Job waits for the etcd roll and, after moving the stored peer URLs,
+# restarts the members so they drop the plain peer listener.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -176,7 +169,7 @@ rules:
   - apiGroups: ["apps"]
     resources: ["statefulsets"]
     resourceNames: ["frankgateway-etcd"]
-    verbs: ["patch"]
+    verbs: ["get", "patch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -193,9 +186,8 @@ subjects:
   - kind: ServiceAccount
     name: frankgateway-etcd-auth
     namespace: {{ .Release.Namespace }}
-{{- end }}
 ---
-{{- $podTemplate := include "podiumd.frankgateway.etcdAuthJob.podTemplate" (dict "root" . "secrets" $etcdSecrets "peerHttp" $peerHttp) }}
+{{- $podTemplate := include "podiumd.frankgateway.etcdAuthJob.podTemplate" (dict "root" . "secrets" $etcdSecrets) }}
 apiVersion: batch/v1
 kind: Job
 metadata:

@@ -323,8 +323,8 @@ spec:
       ports:
         - protocol: TCP
           port: 2379
-    # Peer traffic between the etcd members: TLS on 2381, and 2380 only while
-    # a cluster from before 4.11.0 moves (podiumd.frankgateway.etcdPeerHttp).
+    # Peer traffic between the etcd members: TLS on 2381, and 2380 while a
+    # cluster from before 4.11.0 moves (files/frankgateway/etcd-config.sh).
     - from:
         - podSelector:
             matchLabels:
@@ -332,10 +332,8 @@ spec:
       ports:
         - protocol: TCP
           port: 2381
-        {{- if include "podiumd.frankgateway.etcdPeerHttp" $root }}
         - protocol: TCP
           port: 2380
-        {{- end }}
     {{- include "podiumd.networkPolicy.extra" (dict "peers" $extra.etcd "ports" (list 2379)) }}
 {{- end }}
 {{- if get $on "elasticsearch" }}

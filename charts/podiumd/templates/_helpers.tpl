@@ -351,22 +351,6 @@ Usage: {{ include "podiumd.frankgateway.etcdEndpoints" (dict "root" $root "inden
 {{- end -}}
 
 {{/*
-Frank!Gateway — "true" while the etcd members still need the plain peer
-listener on 2380: the live StatefulSet has it and the auth Job has not yet
-marked it podiumd.nl/etcd-peer-urls: https (every member's stored peer URL on
-https://...:2381). A new install and a moved cluster render TLS peers only.
-
-Usage: {{ $peerHttp := include "podiumd.frankgateway.etcdPeerHttp" $ }}
-*/}}
-{{- define "podiumd.frankgateway.etcdPeerHttp" -}}
-{{- with lookup "apps/v1" "StatefulSet" .Release.Namespace "frankgateway-etcd" -}}
-{{-   $listen := "" -}}
-{{-   range $c := .spec.template.spec.containers -}}{{- range $e := $c.env | default list -}}{{- if eq $e.name "ETCD_LISTEN_PEER_URLS" -}}{{- $listen = $e.value -}}{{- end -}}{{- end -}}{{- end -}}
-{{-   if and (contains "http://0.0.0.0:2380" $listen) (ne (dig "metadata" "annotations" "podiumd.nl/etcd-peer-urls" "" .) "https") -}}true{{- end -}}
-{{- end -}}
-{{- end -}}
-
-{{/*
 Frank!Gateway — etcd's TLS material and passwords, from the Secrets
 frankgateway-etcd-tls and frankgateway-etcd-auth.
 
@@ -525,7 +509,11 @@ deployment:
     host:
       {{- include "podiumd.frankgateway.etcdEndpoints" (dict "root" .root) | nindent 6 }}
     prefix: {{ .prefix | quote }}
-    timeout: 30
+    # Seconds per etcd call (the watch has its own watch_timeout). APISIX
+    # marks a member that fails a call unhealthy and moves to the next host,
+    # so a short timeout rides out a restarting member; APISIX's default 30
+    # held a call that long on a member that was going away.
+    timeout: 5
     user: apisix
     password: {{ (include "podiumd.frankgateway.etcdSecrets" .root | fromYaml).auth.apisix_password | quote }}
     tls:
@@ -711,10 +699,8 @@ key=$(awk '{printf "%s\\n", $0}' "${KEY}")
 umask 077
 printf '{"cert":"%s","key":"%s","snis":%s}' "${cert}" "${key}" '{{ $snis | toJson }}' > /tmp/ssl.json
 
-code=$(curl -s -o /dev/null -w "%{http_code}" -X PUT \
-  "http://{{ $name }}:9180/apisix/admin/ssls/{{ $name }}" \
-  -H "X-API-KEY: ${ADMIN_KEY}" -H "Content-Type: application/json" \
-  --data @/tmp/ssl.json)
+{{ include "podiumd.frankgateway.adminPut" . }}
+admin_put "http://{{ $name }}:9180/apisix/admin/ssls/{{ $name }}" /tmp/ssl.json /dev/null
 rm -f /tmp/ssl.json
 echo "ssl-sync: ssls/{{ $name }} -> ${code}"
 case "${code}" in 2*) exit 0 ;; *) exit 1 ;; esac
@@ -773,6 +759,26 @@ fires. Exits 1 after 30 x 5 s.
 
 Usage (inside a script body): {{ include "podiumd.frankgateway.adminWait" (dict "name" $name) }}
 */}}
+{{/*
+Frank!Gateway — shell function admin_put <url> <file> <response file>: PUT to
+the Admin API and set code. While the Admin API answers 000 or 5xx, which it
+does while an etcd member restarts, it retries for up to 10 minutes and logs
+each wait.
+*/}}
+{{- define "podiumd.frankgateway.adminPut" -}}
+admin_put() {
+  start=$(date +%s)
+  while :; do
+    code=$(curl -s --max-time 20 -o "$3" -w '%{http_code}' -X PUT "$1" \
+      -H "X-API-KEY: ${ADMIN_KEY}" -H 'Content-Type: application/json' --data @"$2")
+    case "${code}" in 000|5*) ;; *) return 0 ;; esac
+    [ $(($(date +%s) - start)) -lt 600 ] || return 0
+    echo "waiting: PUT ${1##*/admin/} -> ${code}; retrying"
+    sleep 5
+  done
+}
+{{- end -}}
+
 {{- define "podiumd.frankgateway.adminWait" -}}
 i=0
 until curl -s --max-time 5 -o /dev/null "http://{{ .name }}:9180/apisix/admin/routes" -H "X-API-KEY: ${ADMIN_KEY}"; do
@@ -807,9 +813,9 @@ set -u
 ADMIN="http://{{ $name }}:9180/apisix/admin"
 rc=0
 warn=0
+{{ include "podiumd.frankgateway.adminPut" . }}
 put() { # put <kind/id> <file>
-  code=$(curl -s --max-time 20 -o /tmp/resp -w '%{http_code}' -X PUT "${ADMIN}/$1" \
-    -H "X-API-KEY: ${ADMIN_KEY}" -H 'Content-Type: application/json' --data @"$2")
+  admin_put "${ADMIN}/$1" "$2" /tmp/resp
   case "${code}" in
     2*) echo "seed: $1 -> ${code}" ;;
     *)  echo "seed: $1 -> ${code}: $(head -c 400 /tmp/resp)"; rc=1 ;;
