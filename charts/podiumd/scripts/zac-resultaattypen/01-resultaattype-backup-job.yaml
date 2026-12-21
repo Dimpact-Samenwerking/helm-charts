@@ -11,8 +11,8 @@
 # A reference to a resultaattype that Open Zaak does not know cannot be resolved by any ZAC version, and V104 deletes it
 # during the upgrade anyway. The job lists such references as a warning, removes them from ZAC (a zaakbeeindig
 # parameter is deleted, a niet-ontvankelijk resultaattype is emptied) and backs up the remaining references. When Open
-# Zaak knows none of the resultaattypen, the job is probably connected to the wrong database: it then fails and changes
-# nothing.
+# Zaak knows none of the resultaattypen, the job is probably connected to the wrong database: it then fails without
+# changing ZAC's tables; the incomplete backup table it leaves is replaced on a rerun and refused by step 2.
 #
 # From ZAC 5.10.0 on, ZAC finds a resultaattype by its omschrijving among the resultaattypen of the zaaktype of the
 # configuration. The job warns about references whose omschrijving does not occur exactly once there: ZAC cannot find
@@ -157,7 +157,7 @@ data:
         IF reference_count > 0 AND NOT EXISTS (
             SELECT 1 FROM zaakafhandelcomponent.tmp_resultaattype_backup WHERE resultaattype_omschrijving IS NOT NULL
         ) THEN
-            RAISE EXCEPTION 'Open Zaak knows none of the resultaattypen of the % reference(s) in ZAC. Check that the job connects to the Open Zaak database of this environment. Nothing has been changed.',
+            RAISE EXCEPTION 'Open Zaak knows none of the resultaattypen of the % reference(s) in ZAC. Check that the job connects to the Open Zaak database of this environment. ZAC's tables have not been changed.',
                 reference_count;
         END IF;
     END $$;
@@ -238,7 +238,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: backup
-          image: library/postgres:16.16-alpine@sha256:a0aa83bb6b608d6d3471e79745b6be0fd25f09d1ae6a2ad87bb4b0074816ffbf
+          image: library/postgres:16.16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
           command: ["/bin/sh", "/scripts/backup.sh"]
           env:
             - name: HOME
