@@ -123,9 +123,9 @@ zaakbrug:
     # --- Keycloak console SSO (REQUIRED) -----------------------------------
     # Dotted property keys: Frank binds these directly. UPPER_SNAKE env-vars
     # do NOT bind to these camelCase properties via Spring relaxed binding.
-    # The chart has no template for them, so they MUST be supplied here —
-    # WITHOUT them the console starts with no auth provider and serves its
-    # system information openly (no redirect to Keycloak). See Troubleshooting.
+    # The chart has no template for them, so they MUST be supplied here.
+    # Since 4.11.0 the chart sets frank.security.http.authentication: true,
+    # and the render fails without a console authentication type.
     environmentVariables:
       application.security.console.authentication.type: "OAUTH2"
       application.security.console.authentication.provider: "custom"
@@ -345,26 +345,31 @@ In the Keycloak admin console for the `podiumd` realm:
 
 ## Troubleshooting
 
-### Console opens with system information, no Keycloak login
+### Console without a Keycloak login
 
-The exact symptom of an incomplete config. The console reaches `200` and serves
-Frank system info instead of redirecting to Keycloak. Two independent causes —
-check both:
+Two independent causes — check both:
 
-1. **Missing `frank.environmentVariables` console keys** (step 3b). Without
-   `application.security.console.authentication.*`, Frank has no OAuth provider
-   configured and `/iaf/gui/oauth2/authorization/custom` returns `404`. This is
-   independent of `application.security.http.authentication` (which may stay
-   `false`).
+1. **Missing `frank.environmentVariables` console keys** (step 3b). Since
+   4.11.0 the render fails without
+   `application.security.console.authentication.type`. With the type but
+   without the other `application.security.console.authentication.*` keys,
+   `/iaf/gui/oauth2/authorization/custom` returns `404`.
 2. **`zaakbrug-oauth-role-mapping` not mounted** (step 5c). The post-deploy
    patch did not run.
 
-Reproduce/confirm:
+With both in place, `/iaf/gui` and `…/oauth2/authorization/custom` answer
+`302` to Keycloak.
 
-| State | `/iaf/gui` | `…/oauth2/authorization/custom` |
-|---|---|---|
-| console keys present + mounted | `302` → oauth2 → Keycloak | `302` → Keycloak |
-| console keys absent | `200` open console | `404` |
+### Login requirement and the SOAP endpoints
+
+The chart sets `zaakbrug.frank.security.http.authentication: true`: the
+console, its API, Ladybug and Frank!Framework's other management servlets
+require a login. The SOAP endpoints under `/services/` that ZaakBrug's callers
+use stay without a login, through
+`servlet.SoapProviderServlet.authenticator` and
+`servlet.WebServiceListenerServlet.authenticator`: `NONE` in the chart's
+`zaakbrug.frank.environmentVariables`. The ZGW API endpoints under `/api/`
+have no servlet roles and are not affected.
 
 ### `wrong type for value; expected bool; got string`
 
