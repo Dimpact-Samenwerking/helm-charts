@@ -10,11 +10,12 @@ beat.
 {{- $vtb := .Values.openvtb }}
 {{- if and $vtb.enabled $vtb.celery.enabled }}
 {{- $fullname := $vtb.fullnameOverride | default "openvtb" }}
-{{- $checksum := toYaml (list $vtb.settings $vtb.extraEnvVars $vtb.image) | sha256sum }}
 {{- /* The worker and beat get the web pods' openvtb.extraVolumes and
      extraVolumeMounts. The openvtb chart renders them with tpl, so render
      them the same way, with openvtb's values as .Values. */}}
 {{- $vtbCtx := dict "Values" $vtb "Release" .Release "Chart" .Chart "Capabilities" .Capabilities "Template" .Template }}
+{{- $webEnv := include "podiumd.appExtraEnv" $vtbCtx | fromYamlArray }}
+{{- $checksum := toYaml (list $vtb.settings $webEnv $vtb.image) | sha256sum }}
 {{- range $role := list "worker" "beat" }}
 {{- $cfg := index $vtb.celery $role }}
 ---
@@ -72,11 +73,11 @@ spec:
                 name: {{ $vtb.existingSecret | default $fullname }}
             - configMapRef:
                 name: {{ $fullname }}
-          {{- /* The web pods' extraEnvVars too: NOTIFICATIONS_SOURCE must
+          {{- /* The web pods' env (podiumd.appExtraEnv) too: NOTIFICATIONS_SOURCE must
           reach the worker, which sends the CloudEvents. */}}
-          {{- with concat ($vtb.extraEnvVars | default list) ($cfg.extraEnvVars | default list) }}
+          {{- with concat $webEnv (tpl (toYaml ($cfg.extraEnvVars | default list)) $vtbCtx | fromYamlArray) }}
           env:
-            {{- tpl (toYaml .) $vtbCtx | nindent 12 }}
+            {{- toYaml . | nindent 12 }}
           {{- end }}
           {{- if eq $role "worker" }}
           startupProbe:
