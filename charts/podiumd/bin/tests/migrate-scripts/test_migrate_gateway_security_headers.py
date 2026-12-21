@@ -79,9 +79,10 @@ def test_keeps_an_own_filter_and_warns_when_it_differs(gateway: ModuleType):
     assert gateway.migrate_text(migrated + own) == (migrated + own, [warning])
 
 
-def test_refuses_routes_in_more_than_one_namespace(gateway: ModuleType):
-    text = f"{route('zac', 'zac', 'a')}---\n{route('kiss', 'kiss', 'b')}"
-    with pytest.raises(gateway.MigrationError, match="more than one namespace"):
+@pytest.mark.parametrize(("first", "names"), [("a", "a, b"), ("", "(no namespace), b")], ids=["named", "unnamed"])
+def test_refuses_routes_in_more_than_one_namespace(gateway: ModuleType, first: str, names: str):
+    text = f"{route('zac', 'zac', first)}---\n{route('kiss', 'kiss', 'b')}"
+    with pytest.raises(gateway.MigrationError, match=re.escape(f"more than one namespace ({names})")):
         gateway.migrate_text(text, snippets_confirmed=True)
 
 
