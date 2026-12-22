@@ -16,7 +16,7 @@
 - name: keycloak/keycloak
   url: quay.io/keycloak/keycloak
   version: "26.8.4"
-  digest: "sha256:787cf57bff6f1b363a17e15bb87e08b9807159c67c22dc643cf794b740157504"
+  digest: "sha256:2fb894a2f22d48cecaf538fa7c552e6cbd8958dbd4f39f5c2718fbdf37778b17"
 # keycloak - keycloak-config-cli 6.5.1-26.5.5 -> 6.6.0-26.8.1
 - name: adorsys/keycloak-config-cli
   url: docker.io/adorsys/keycloak-config-cli
@@ -27,4 +27,4 @@
 - name: keycloak/keycloak-operator
   url: quay.io/keycloak/keycloak-operator
   version: "26.8.4"
-  digest: "sha256:17d3de5aec1e6620717fd9db55c73bc61b8650a8c8586f53de2bfecb9ff95df6"
+  digest: "sha256:d3b4c5060e2d654075e078fcfcba27c27e9dfd04e6462a39f5d3b00ae64fdf1f"
