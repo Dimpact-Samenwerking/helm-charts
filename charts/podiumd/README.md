@@ -30,7 +30,7 @@ PodiumD Helm chart
 | https://openbao.github.io/openbao-helm | openbao | 0.30.8 |
 | https://wearefrank.github.io/charts | zaakbrug | 2.3.38 |
 | oci://ghcr.io/interne-taak-afhandeling | ita(internetaakafhandeling) | 3.3.4 |
-| oci://ghcr.io/klantinteractie-servicesysteem | kiss(kiss-chart) | 3.2.2 |
+| oci://ghcr.io/klantinteractie-servicesysteem | kiss(kiss-chart) | 3.3.0 |
 | oci://ghcr.io/platform-autorisatie-beheer-component | pabc(pabc) | 2.1.0 |
 
 ## Values
@@ -474,16 +474,16 @@ PodiumD Helm chart
 | keycloak.update.strategy | string | `"Auto"` | Keycloak operator update strategy: Auto, Explicit or RecreateOnImageChange. |
 | kiss-eck.eck-elasticsearch.enabled | bool | `true` |  |
 | kiss-eck.eck-elasticsearch.fullnameOverride | string | `"kiss"` |  |
-| kiss-eck.eck-elasticsearch.image | object | `{"repository":"docker.elastic.co/elasticsearch/elasticsearch","tag":"8.19.26@sha256:d71769f4e1145dca3794a04ddcd67e12f1299048b3232025e55feda799904a5d"}` | elasticsearch image; spec.version is the tag's version part. ACR: override repository only. |
+| kiss-eck.eck-elasticsearch.image | object | `{"repository":"docker.elastic.co/elasticsearch/elasticsearch","tag":"8.19.27@sha256:4e728c003912b4c3d70fcd344e272c1f17bc9805b55463fb7fc4be6da05602df"}` | elasticsearch image; spec.version is the tag's version part. ACR: override repository only. |
 | kiss-eck.eck-elasticsearch.nodeSets | list | `[{"config":{"node.roles":["data","ingest","master"],"node.store.allow_mmap":false},"count":3,"name":"default","podTemplate":{"spec":{"containers":[{"name":"elasticsearch","resources":{"limits":{"cpu":"2000m","memory":"2Gi"},"requests":{"cpu":"250m","memory":"2Gi"}}}],"nodeSelector":{}}}}]` | default sizing, kept equal to the previous release (kiss-elastic used elasticsearchCount: 3). Environments can override nodeSets (e.g. nodeSelector, count, storage), the same way openinwoner.eck-elasticsearch.nodeSets is set. Note: volumeClaimTemplates is immutable — during a migration keep it equal to the existing PVCs; changing the size needs a manual recreate (see docs/apps/elastic/migrating-to-eck-stack.md). |
-| kiss-eck.eck-enterprise-search | object | `{"config":{"app_search.engine.total_fields.limit":1000,"connector.crawler.crawl.threads.limit":1,"connector.crawler.http.user_agent":"PodiumD-Contact-Elastic-Crawler","connector.crawler.workers.pool_size.limit":1,"kibana.host":"https://kiss-kb-http:5601"},"count":1,"elasticsearchRef":{"name":"kiss"},"enabled":false,"fullnameOverride":"kiss","image":{"repository":"docker.elastic.co/enterprise-search/enterprise-search","tag":"8.19.26@sha256:2d7868a2bc97bd5da59da5ff8330871d254149a8d5b17b4c849fce8d8e46f0a5"},"podTemplate":{"spec":{"nodeSelector":{}}}}` | Uit sinds KISS 3.0.0. KISS bevraagt de Elasticsearch-indices rechtstreeks en crawlt met de Elastic Open Crawler, dus Enterprise Search wordt nergens meer voor gebruikt. De connector.crawler-instellingen hieronder waren voor de oude crawler; die zitten nu per site onder kiss.settings.syncJobs.website. Relevance- en precision-tuning gebeurde in Kibana en werd in Enterprise Search opgeslagen; dat had al geen effect meer, KISS 3.0.0 gebruikt vast precision 6. Aanzetten kan nog, maar levert alleen een ongebruikte pod op. |
-| kiss-eck.eck-enterprise-search.image | object | `{"repository":"docker.elastic.co/enterprise-search/enterprise-search","tag":"8.19.26@sha256:2d7868a2bc97bd5da59da5ff8330871d254149a8d5b17b4c849fce8d8e46f0a5"}` | enterprise-search image; spec.version is the tag's version part. ACR: override repository only. |
+| kiss-eck.eck-enterprise-search | object | `{"config":{"app_search.engine.total_fields.limit":1000,"connector.crawler.crawl.threads.limit":1,"connector.crawler.http.user_agent":"PodiumD-Contact-Elastic-Crawler","connector.crawler.workers.pool_size.limit":1,"kibana.host":"https://kiss-kb-http:5601"},"count":1,"elasticsearchRef":{"name":"kiss"},"enabled":false,"fullnameOverride":"kiss","image":{"repository":"docker.elastic.co/enterprise-search/enterprise-search","tag":"8.19.27@sha256:c429ed397ff2e00b5ca08e0f8af3f8a44ced1e82023921da3e5b0729f91edb8f"},"podTemplate":{"spec":{"nodeSelector":{}}}}` | Uit sinds KISS 3.0.0. KISS bevraagt de Elasticsearch-indices rechtstreeks en crawlt met de Elastic Open Crawler, dus Enterprise Search wordt nergens meer voor gebruikt. De connector.crawler-instellingen hieronder waren voor de oude crawler; die zitten nu per site onder kiss.settings.syncJobs.website. Relevance- en precision-tuning gebeurde in Kibana en werd in Enterprise Search opgeslagen; dat had al geen effect meer, KISS 3.0.0 gebruikt vast precision 6. Aanzetten kan nog, maar levert alleen een ongebruikte pod op. |
+| kiss-eck.eck-enterprise-search.image | object | `{"repository":"docker.elastic.co/enterprise-search/enterprise-search","tag":"8.19.27@sha256:c429ed397ff2e00b5ca08e0f8af3f8a44ced1e82023921da3e5b0729f91edb8f"}` | enterprise-search image; spec.version is the tag's version part. ACR: override repository only. |
 | kiss-eck.eck-kibana.config."server.publicBaseUrl" | string | `"https://kiss-kb-http:5601"` |  |
 | kiss-eck.eck-kibana.count | int | `1` |  |
 | kiss-eck.eck-kibana.elasticsearchRef.name | string | `"kiss"` |  |
 | kiss-eck.eck-kibana.enabled | bool | `true` |  |
 | kiss-eck.eck-kibana.fullnameOverride | string | `"kiss"` |  |
-| kiss-eck.eck-kibana.image | object | `{"repository":"docker.elastic.co/kibana/kibana","tag":"8.19.26@sha256:3ff057f04ac13fae8eab48d6785b0635b076a064f672b64053252e2b2f42c13e"}` | kibana image; spec.version is the tag's version part. ACR: override repository only. |
+| kiss-eck.eck-kibana.image | object | `{"repository":"docker.elastic.co/kibana/kibana","tag":"8.19.27@sha256:a3cf94682f552120a9b88a75bb13008bb91893618c9950160e7b5ec0e9dcc519"}` | kibana image; spec.version is the tag's version part. ACR: override repository only. |
 | kiss-eck.eck-kibana.podTemplate.spec.containers[0].name | string | `"kibana"` |  |
 | kiss-eck.eck-kibana.podTemplate.spec.containers[0].resources.limits.cpu | string | `"1000m"` |  |
 | kiss-eck.eck-kibana.podTemplate.spec.containers[0].resources.limits.memory | string | `"2Gi"` |  |
@@ -530,7 +530,7 @@ PodiumD Helm chart
 | kiss.extraVolumes | list | `[]` | Optionally specify extra list of additional volumes, for example to trust extra ca certificates. |
 | kiss.fullnameOverride | string | `"contact"` |  |
 | kiss.image.pullPolicy | string | `"IfNotPresent"` |  |
-| kiss.image.tag | string | `"3.2.2@sha256:7f4e010018791b887bdb4fe62915683362420bc1ad6d3463357554f0b546c67d"` |  |
+| kiss.image.tag | string | `"3.3.0@sha256:909bdd5bfe6623d96cb31227a3ab014d8fc786b1527022f6ab47016e60b71e30"` |  |
 | kiss.imagePullSecrets | list | `[]` |  |
 | kiss.nameOverride | string | `"contact"` |  |
 | kiss.nodeSelector | object | `{}` |  |
@@ -583,7 +583,7 @@ PodiumD Helm chart
 | kiss.settings.registers | list | `[]` |  |
 | kiss.settings.syncJobs.crawlerImage | object | `{"pullPolicy":"IfNotPresent","repository":"docker.elastic.co/integrations/crawler","tag":"1.1.0@sha256:7e87a0571129681cfd3053e9bd7998926633e69fbd8da7c29a384f0d7e9ef26e"}` | Elastic Open Crawler, vervangt de Enterprise Search web crawler. Draait als CronJob per site uit syncJobs.website en schrijft rechtstreeks naar Elasticsearch. |
 | kiss.settings.syncJobs.image.pullPolicy | string | `"IfNotPresent"` |  |
-| kiss.settings.syncJobs.image.tag | string | `"3.2.2@sha256:3fce644f1e30d2d70d850e4ec34b80a07a2b9c0dd817001d1be84ead385cbf8d"` |  |
+| kiss.settings.syncJobs.image.tag | string | `"3.3.0@sha256:95aa3b74ecc8e92c63ffa92d62e1e583fe9b92d620972a7a7e74e7f5efc4256e"` |  |
 | kiss.settings.syncJobs.indexTemplateImage | object | `{"pullPolicy":"IfNotPresent","repository":"curlimages/curl","tag":"8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c"}` | pre-install/pre-upgrade hook die het search-website* index-template in Elasticsearch registreert. Heeft alleen curl nodig. |
 | kiss.settings.syncJobs.kennisbank.baseUrl | string | `""` |  |
 | kiss.settings.syncJobs.kennisbank.historyLimit | int | `1` |  |
