@@ -5807,7 +5807,7 @@ openbao:
       repository: ghcr.io/openbao/openbao-snapshot-agent
       tag: "0.4.5@sha256:ef2c80770e30bba3fcf4d7911cb829607efcea7e7c1a917210c9fa1ba55a8249"
 
-  # --- podiumd-side wiring (consumed by the openbao-* templates) ----------------
+  # === podiumd-side wiring (consumed by the openbao-* templates) ===
   configuration:
     # Render the post-deploy bao-config Job (enable oidc auth, kv-v2 mount,
     # uploader policy, external group binding). Mirrors the keycloak-config-cli pattern.
@@ -5882,7 +5882,7 @@ openbao:
           cpu: 250m
           memory: 128Mi
 
-  # --- database (shared Azure PostgreSQL) ---------------------------------------
+  # === database (shared Azure PostgreSQL) ===
   # OpenBao does NOT auto-create its tables. openbao-db-schema-job.yaml provisions
   # openbao_kv_store + openbao_ha_locks (idempotent) before the server is usable.
   # openbao-db-secret.yaml renders Secret/<secretName> with `connection-url`
@@ -5911,7 +5911,7 @@ openbao:
           cpu: 250m
           memory: 128Mi
 
-  # --- seal (static auto-unseal) --------------------------------------------------
+  # === seal (static auto-unseal) ===
   # OpenBao's built-in `static` seal: the pods unseal themselves on every start
   # with a key from Secret/<secretName>, so a pod restart outside a deploy (node
   # drain, node-pool upgrade, scale-down) no longer leaves the vault sealed.
@@ -5935,7 +5935,7 @@ openbao:
       # -- Secret the chart renders; must match `secretName` in both openbao-seal entries of openbao.server.volumes.
       secretName: openbao-seal
 
-  # --- openbao subchart values (upstream server.* keys) -------------------------
+  # === openbao subchart values (upstream server.* keys) ===
   # Metrics-only listener on 9101 (see server.ha.config). It is opened, and the
   # subchart's ServiceMonitor plus templates/openbao-podmonitor.yaml are rendered,
   # when serverTelemetry.serviceMonitor.enabled or
