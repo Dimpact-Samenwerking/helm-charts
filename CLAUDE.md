@@ -37,6 +37,10 @@ This runs BOM check + duplicate key detection + helm lint + `verify-podiumd` wit
 
 Run `/markdown-lint` after creating or editing any `*.md` file, before committing. The rule itself is in [`.github/copilot-instructions.md` § Markdown](.github/copilot-instructions.md#markdown).
 
+## Where CVE numbers may appear
+
+The rule is in [`.github/copilot-instructions.md` § Where CVE numbers may appear](.github/copilot-instructions.md#where-cve-numbers-may-appear).
+
 ## Available slash commands
 
 | Command | Purpose |
