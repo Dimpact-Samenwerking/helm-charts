@@ -327,12 +327,13 @@ keycloak-operator:
   # Chart: https://charts.adfinis.com / adfinis/keycloak-operator (chart 1.13.1, appVersion 26.7.4)
   # Note: it appears that the podname automatically appends -operator.
   # Official operator image: quay.io/keycloak/keycloak-operator:26.8.4
-  # Note: images are deliberately AHEAD of the chart line here — adfinis
-  # hasn't published a chart targeting 26.8.x yet (still 1.13.1 / appVersion
-  # 26.7.4 as of 2026-10-14). Operator + server image pinned to 26.8.4 below
-  # for the security fixes in 26.7.5 to 26.8.4; the operator CRDs come
-  # from upstream 26.8.4 (scripts/install-keycloak-operator-crds.sh), not from
-  # the chart. Bump the chart dependency again once adfinis catches up.
+  # Note: images are deliberately AHEAD of the chart line here — the chart is
+  # 1.13.1 (appVersion 26.7.4). adfinis has published chart 2.0.x (appVersion
+  # 26.8.2), but 2.0 is a breaking restructure (operator templates moved to a
+  # subchart, values and CRDs changed), so it is left out of the 4.10.x line
+  # (IN-3973). Operator + server image pinned to 26.8.4 below for the security
+  # fixes in 26.7.5 to 26.8.4; the operator CRDs come from upstream 26.8.4
+  # (scripts/install-keycloak-operator-crds.sh), not from the chart.
   # -- Render the write Role and RoleBinding the Keycloak operator needs to manage the
   # ServiceMonitor for Keycloak metrics (templates/keycloak-operator-servicemonitor-rbac.yaml).
   # On by default. Set false on a cluster without Prometheus (no monitoring.coreos.com
