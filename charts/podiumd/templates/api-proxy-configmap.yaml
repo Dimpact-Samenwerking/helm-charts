@@ -40,7 +40,7 @@ data:
       server {
         listen 8080;
         server_tokens off;
-        resolver {{ .Values.apiproxy.resolverIp }} ipv6=off;
+        resolver {{ .Values.apiproxy.resolverIp }};
 
         # BAG API (Dutch Building and Address Registry)
         location {{ .Values.apiproxy.locations.bag.path }} {
