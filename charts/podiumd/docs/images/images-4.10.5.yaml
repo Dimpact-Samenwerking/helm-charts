@@ -14,8 +14,9 @@
 #   9. kiss-eck.eck-enterprise-search.image 8.19.26 -> 8.19.27.
 #   10. kiss-eck.eck-kibana.image 8.19.26 -> 8.19.27.
 #   11. kiss 3.2.2 -> 3.3.0 (chart 3.2.2 -> 3.3.0).
-#   12. frankgateway - oauth2-proxy v7.15.5 -> v7.15.6.
-#   13. openbao 2.7.3 -> 2.7.4 (chart 0.30.8 -> 0.30.9).
+#   12. clamav - clamav_exporter v2.1.14 -> v2.1.16.
+#   13. frankgateway - oauth2-proxy v7.15.5 -> v7.15.6.
+#   14. openbao 2.7.3 -> 2.7.4 (chart 0.30.8 -> 0.30.9).
 #
 # See docs/_UPGRADE_PATHS/4.10.4-to-4.10.5-upgrade.md for the operator upgrade notes.
 #
@@ -86,6 +87,12 @@
   url: ghcr.io/klantinteractie-servicesysteem/kiss-elastic-sync
   version: "3.3.0"
   digest: "sha256:95aa3b74ecc8e92c63ffa92d62e1e583fe9b92d620972a7a7e74e7f5efc4256e"
+
+#   sidecar: clamav - clamav_exporter v2.1.14 -> v2.1.16
+- name: sergeymakinen/clamav_exporter
+  url: docker.io/sergeymakinen/clamav_exporter
+  version: "v2.1.16"
+  digest: "sha256:a1d3e35319207cc0cb8df554e9bdcd0ee56ad1a1f4a5479302b262c3f1326e15"
 
 # frankgateway - oauth2-proxy v7.15.5 -> v7.15.6
 - name: oauth2-proxy/oauth2-proxy
