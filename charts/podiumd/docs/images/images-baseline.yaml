@@ -224,8 +224,8 @@
 
 - name: sergeymakinen/clamav_exporter
   url: docker.io/sergeymakinen/clamav_exporter
-  version: "v2.1.14"
-  digest: "sha256:6e7c6e71076e18121ac718dada6da9155d2ac1b52e2e5b2a59fbdcf3a04ae889"
+  version: "v2.1.16"
+  digest: "sha256:a1d3e35319207cc0cb8df554e9bdcd0ee56ad1a1f4a5479302b262c3f1326e15"
 
 - name: interne-taak-afhandeling/internetaakafhandeling.web
   url: ghcr.io/interne-taak-afhandeling/internetaakafhandeling.web
