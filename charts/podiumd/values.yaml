@@ -459,8 +459,8 @@ redis-operator:
     GenerateConfigInInitContainer: true
   redisOperator:
     imageName: quay.io/opstree/redis-operator
-    imageTag: &redisOperatorImageTag "v0.27.0@sha256:25799bf10231167ee1cb76a21cc7b1890ed521cbdb6d1724a912ee07b02fd958"
-    # -- Chart default for initContainerImageTag is a plain (non-digest-pinned) "v0.27.0";
+    imageTag: &redisOperatorImageTag "v0.28.1@sha256:2edc1b2564876aa6be16ae4fe09fe450c4b6b7ff3eca09a52ee36882a735f429"
+    # -- Chart default for initContainerImageTag is a plain (non-digest-pinned) "v0.28.1";
     # override explicitly so the init container is digest-pinned like every other image here.
     # It runs the operator image, so it aliases imageTag (a lockstep pair).
     initContainerImageTag: *redisOperatorImageTag
