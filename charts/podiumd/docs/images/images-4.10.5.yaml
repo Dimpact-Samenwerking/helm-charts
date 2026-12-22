@@ -3,10 +3,22 @@
 # Images new or changed in podiumd 4.10.5 vs 4.10.4.
 #
 # Changes:
+#   1. keycloak.image 26.8.3 -> 26.8.4.
+#   2. keycloak-operator 26.8.3 -> 26.8.4.
 #
 # See docs/_UPGRADE_PATHS/4.10.4-to-4.10.5-upgrade.md for the operator upgrade notes.
 #
 # Digests are the OCI image index (multi-arch manifest) digest as returned in
 # the Docker-Content-Digest response header from the source registry.
 
-[]
+# keycloak.image 26.8.3 -> 26.8.4
+- name: keycloak/keycloak
+  url: quay.io/keycloak/keycloak
+  version: "26.8.4"
+  digest: "sha256:787cf57bff6f1b363a17e15bb87e08b9807159c67c22dc643cf794b740157504"
+
+# keycloak-operator 26.8.3 -> 26.8.4
+- name: keycloak/keycloak-operator
+  url: quay.io/keycloak/keycloak-operator
+  version: "26.8.4"
+  digest: "sha256:17d3de5aec1e6620717fd9db55c73bc61b8650a8c8586f53de2bfecb9ff95df6"
