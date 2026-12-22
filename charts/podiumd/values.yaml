@@ -5136,7 +5136,7 @@ frankgateway:
       oauth2Proxy:
         image:
           repository: quay.io/oauth2-proxy/oauth2-proxy
-          tag: "v7.15.5@sha256:8498b0d0ef0a7b29686414000a08aee467f02d0299c9ed1e006a8f33fc017916"
+          tag: "v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048"
         # Measured: under 1m CPU / 44Mi memory peak. It only works during an
         # interactive login; sessions live in redis, not here.
         nodeSelector: {}
@@ -5379,7 +5379,7 @@ openbao:
       # its anchor), so the server and this Job always run the same OpenBao.
       image:
         repository: quay.io/openbao/openbao
-        tag: &openbaoImageTag "2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9"
+        tag: &openbaoImageTag "2.7.4@sha256:6e7c059d654591ae0bc342e9d86d7f8e8c63ecc3353d1b7ea9087da302969908"
       nodeSelector: {}
       resources:
         requests:

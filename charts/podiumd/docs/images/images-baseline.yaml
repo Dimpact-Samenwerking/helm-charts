@@ -274,8 +274,8 @@
 
 - name: oauth2-proxy/oauth2-proxy
   url: quay.io/oauth2-proxy/oauth2-proxy
-  version: "v7.15.5"
-  digest: "sha256:8498b0d0ef0a7b29686414000a08aee467f02d0299c9ed1e006a8f33fc017916"
+  version: "v7.15.6"
+  digest: "sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048"
 
 - name: wearefrank/zaakbrug
   url: docker.io/wearefrank/zaakbrug
@@ -294,8 +294,8 @@
 
 - name: openbao/openbao
   url: quay.io/openbao/openbao
-  version: "2.7.3"
-  digest: "sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9"
+  version: "2.7.4"
+  digest: "sha256:6e7c059d654591ae0bc342e9d86d7f8e8c63ecc3353d1b7ea9087da302969908"
 
 - name: hashicorp/vault-k8s
   url: docker.io/hashicorp/vault-k8s
