@@ -13,6 +13,8 @@
 #   8. kiss-eck.eck-enterprise-search.image 8.19.26 -> 8.19.27.
 #   9. kiss-eck.eck-kibana.image 8.19.26 -> 8.19.27.
 #   10. kiss 3.2.2 -> 3.3.0 (chart 3.2.2 -> 3.3.0).
+#   11. frankgateway - oauth2-proxy v7.15.5 -> v7.15.6.
+#   12. openbao 2.7.3 -> 2.7.4 (chart 0.30.8 -> 0.30.9).
 #
 # See docs/_UPGRADE_PATHS/4.10.4-to-4.10.5-upgrade.md for the operator upgrade notes.
 #
@@ -78,3 +80,15 @@
   url: ghcr.io/klantinteractie-servicesysteem/kiss-elastic-sync
   version: "3.3.0"
   digest: "sha256:95aa3b74ecc8e92c63ffa92d62e1e583fe9b92d620972a7a7e74e7f5efc4256e"
+
+# frankgateway - oauth2-proxy v7.15.5 -> v7.15.6
+- name: oauth2-proxy/oauth2-proxy
+  url: quay.io/oauth2-proxy/oauth2-proxy
+  version: "v7.15.6"
+  digest: "sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048"
+
+# openbao 2.7.3 -> 2.7.4
+- name: openbao/openbao
+  url: quay.io/openbao/openbao
+  version: "2.7.4"
+  digest: "sha256:6e7c059d654591ae0bc342e9d86d7f8e8c63ecc3353d1b7ea9087da302969908"
