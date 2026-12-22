@@ -143,6 +143,27 @@ def baseline_version():
     return m and m[1]
 
 
+def release_period(version, baseline=None, since=None, until=None):
+    """(baseline, start, end) of a release: from the baseline tag (exclusive) to the version's tag
+    (inclusive), or now while it is not tagged. since/until (YYYY-MM-DD) override both ends."""
+    # With an explicit since the baseline is only a label: don't guess it.
+    baseline = baseline or (None if since else baseline_version())
+    # A date from the command line covers that whole day (UTC); a tag means its exact commit time.
+    if since:
+        start = utc(f"{since}T00:00:00Z") - dt.timedelta(microseconds=1)
+    else:
+        tagged = baseline and tag_date(f"podiumd-{baseline}")
+        if not tagged:
+            sys.exit("no start date: pass --since or --baseline (tag podiumd-<baseline> not found)")
+        start = utc(tagged)
+    if until:
+        end = utc(f"{until}T23:59:59Z")
+    else:
+        tagged = tag_date(f"podiumd-{version}")
+        end = utc(tagged) if tagged else dt.datetime.now(dt.timezone.utc)
+    return baseline, start, end
+
+
 def clone(slug, clones_dir, tmp, github=True):
     name = slug.split("/")[1]
     path = os.path.join(clones_dir, name)
@@ -349,21 +370,7 @@ def main():
     ap.add_argument("--namespace", default="podiumd")
     a = ap.parse_args()
 
-    # With an explicit --since the baseline is only a label: don't guess it.
-    baseline = a.baseline or (None if a.since else baseline_version())
-    # A date from the command line covers that whole day (UTC); a tag means its exact commit time.
-    if a.since:
-        since = utc(f"{a.since}T00:00:00Z") - dt.timedelta(microseconds=1)
-    else:
-        start = baseline and tag_date(f"podiumd-{baseline}")
-        if not start:
-            sys.exit("no start date: pass --since or --baseline (tag podiumd-<baseline> not found)")
-        since = utc(start)
-    if a.until:
-        until = utc(f"{a.until}T23:59:59Z")
-    else:
-        end = tag_date(f"podiumd-{a.version}")
-        until = utc(end) if end else dt.datetime.now(dt.timezone.utc)
+    baseline, since, until = release_period(a.version, a.baseline, a.since, a.until)
 
     out = {"target": a.version, "baseline": baseline, "since": since.isoformat(), "until": until.isoformat(),
            "repos": {}}
