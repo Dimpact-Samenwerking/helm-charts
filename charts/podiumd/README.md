@@ -614,7 +614,7 @@ PodiumD Helm chart
 | mi.enabled | bool | `false` |  |
 | mi.image.registry | string | `"mcr.microsoft.com"` |  |
 | mi.image.repository | string | `"azure-cli"` |  |
-| mi.image.tag | string | `"2.93.0@sha256:cf40cc2f8895161698cfb16aec989c60250e66c105b57752b30a20d87d515963"` |  |
+| mi.image.tag | string | `"2.94.1@sha256:32a819682322c5479caff119b47bf5d74ee2c745f779220b719046560c37903a"` |  |
 | networkPolicies.enabled | bool | `false` |  |
 | networkPolicies.ingressControllerNamespace | string | `""` |  |
 | networkPolicies.monitoringNamespace | string | `"monitoring"` |  |

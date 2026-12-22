@@ -16,7 +16,8 @@
 #   11. kiss 3.2.2 -> 3.3.0 (chart 3.2.2 -> 3.3.0).
 #   12. clamav - clamav_exporter v2.1.14 -> v2.1.16.
 #   13. frankgateway - oauth2-proxy v7.15.5 -> v7.15.6.
-#   14. openbao 2.7.3 -> 2.7.4 (chart 0.30.8 -> 0.30.9).
+#   14. mi 2.93.0 -> 2.94.1.
+#   15. openbao 2.7.3 -> 2.7.4 (chart 0.30.8 -> 0.30.9).
 #
 # See docs/_UPGRADE_PATHS/4.10.4-to-4.10.5-upgrade.md for the operator upgrade notes.
 #
@@ -99,6 +100,12 @@
   url: quay.io/oauth2-proxy/oauth2-proxy
   version: "v7.15.6"
   digest: "sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048"
+
+# mi 2.93.0 -> 2.94.1
+- name: azure-cli
+  url: mcr.microsoft.com/azure-cli
+  version: "2.94.1"
+  digest: "sha256:32a819682322c5479caff119b47bf5d74ee2c745f779220b719046560c37903a"
 
 # openbao 2.7.3 -> 2.7.4
 - name: openbao/openbao
