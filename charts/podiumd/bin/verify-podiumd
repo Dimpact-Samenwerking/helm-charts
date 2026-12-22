@@ -42,6 +42,8 @@ Steps, in run order:
   kube-score           container resource requests/limits (report only)
   release-secret-size  Helm release Secret stays under 90% of 1 MiB
   root-containers      containers that run as root (report only)
+  sql-parse            SQL that own templates and scripts/ hand to psql
+                       parses (pglast)
   chart-upgrades       newer stable dependency chart versions published
                        (report only)
   image-upgrades       newer same-variant tags published (report only)
@@ -50,9 +52,6 @@ Steps, in run order:
                        skipped when neither can run)
   cve-diff             CVEs closed/introduced by upgrade candidates (report
                        only; skipped like cve-scan)
-  sql-parse            SQL that own templates and scripts/ hand to psql
-                       parses in global.images.postgres (skipped without a
-                       running docker)
 
 Vendored sub-chart findings of yamllint, kubeconform, shellcheck and
 kube-score never fail; partner vendors (lib.render_scope) get per-item
@@ -299,11 +298,11 @@ SKIPPABLE_STEPS = [
     ("kube-score", "kube-score"),
     ("release-secret-size", "Release secret size"),
     ("root-containers", "Root containers"),
+    ("sql-parse", "SQL parse"),
     ("chart-upgrades", "Chart upgrades"),
     ("image-upgrades", "Image upgrades"),
     ("cve-scan", "CVE scan"),
     ("cve-diff", "CVE diff"),
-    ("sql-parse", "SQL parse"),
 ]
 
 # step name -> steps that must run first (also pulled in by --include=).
@@ -359,7 +358,6 @@ REQUIRED_TOOLS_HELP = """
 Requires: the tools listed in README-release-process.md#setup. A step whose
 tool is missing fails; skip it with --skip. Without a running docker the CVE
 steps use an installed trivy; with neither they are reported as skipped.
-Without a running docker the SQL parse step is reported as skipped.
 """
 
 
@@ -585,7 +583,7 @@ def run_render_steps(runner: StepRunner, chart_dir: Path, extra_args: list[str])
 
 
 def run_scan_steps(runner: StepRunner, chart_dir: Path, extra_args: list[str]) -> None:
-    """The shell, resource and upgrade scans."""
+    """The local scans: shell, resources, root containers and SQL."""
     runner.run("shellcheck", "shellcheck (embedded shell scripts)", check_shellcheck, chart_dir, extra_args)
     runner.run("kube-score", "kube-score (resource requests/limits)", check_kube_score, chart_dir, extra_args)
     runner.run(
@@ -596,12 +594,13 @@ def run_scan_steps(runner: StepRunner, chart_dir: Path, extra_args: list[str]) -
         extra_args,
     )
     runner.run("Root containers", "Checking which containers run as root", check_root_containers, chart_dir, extra_args)
+    runner.run("SQL parse", "Parsing the SQL handed to psql (pglast)", check_sql_parse, chart_dir, extra_args)
+
+
+def run_upgrade_steps(runner: StepRunner, chart_dir: Path, extra_args: list[str], args: argparse.Namespace) -> None:
+    """The upgrade and CVE scans, over the network and in containers: the slowest steps."""
     runner.run("Chart upgrades", "Checking for newer dependency chart versions", check_chart_upgrades, chart_dir)
     runner.run("Image upgrades", "Checking for newer published tags", check_image_upgrades, chart_dir, extra_args)
-
-
-def run_docker_steps(runner: StepRunner, chart_dir: Path, extra_args: list[str], args: argparse.Namespace) -> None:
-    """The CVE scans and the SQL parse, which run containers: the slowest steps."""
     runner.run(
         "CVE scan",
         "Scanning pinned images for known CVEs (trivy)",
@@ -618,9 +617,6 @@ def run_docker_steps(runner: StepRunner, chart_dir: Path, extra_args: list[str],
         extra_args,
         detail=args.detail_cve_diff,
     )
-    runner.run(
-        "SQL parse", "Parsing the SQL handed to psql (postgres container)", check_sql_parse, chart_dir, extra_args
-    )
 
 
 def run_all_steps(runner: StepRunner, chart_dir: Path, args: argparse.Namespace):
@@ -635,7 +631,7 @@ def run_all_steps(runner: StepRunner, chart_dir: Path, args: argparse.Namespace)
     extra_args = lint_args_for(chart_dir)
     run_render_steps(runner, chart_dir, extra_args)
     run_scan_steps(runner, chart_dir, extra_args)
-    run_docker_steps(runner, chart_dir, extra_args, args)
+    run_upgrade_steps(runner, chart_dir, extra_args, args)
 
 
 def ensure_vendored_if_skipped(chart_dir: Path, skipped_steps: set[str]):
