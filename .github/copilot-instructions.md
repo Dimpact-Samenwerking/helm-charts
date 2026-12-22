@@ -21,11 +21,17 @@ and keep the CVE numbers they have.
 - Allowed: the image-scanner's issues, scan results and knowledge base, the
   files of the private PodiumD-Known-Issues repository (inside the file), and
   the SSC ticket.
-- A change for a security mitigation gives the functional reason only and
-  names neither the CVE nor the vulnerable component version.
-- Security findings appear here only as counts per severity; name no known
-  issue. In Jira, refer to a known issue by its component number
-  (`open-zaak-27`, `keycloak-1`, `cve-review-12`), never by a CVE number.
+- A change for a security mitigation gives the functional reason only: it
+  does not name the CVE, and does not give the vulnerable component version
+  as the reason. The generated version tables (old and new versions in the
+  upgrade guides and the `docs/images/images-*.yaml` manifests) stay as they
+  are.
+- Docs, release notes and Slack show security findings only as counts per
+  severity, and name no security known issue. PR titles, commit messages and
+  Jira may carry a known issue's component number (`open-zaak-21`,
+  `keycloak-1`, `cve-review-12`), never a CVE number. The `release-notes`
+  skill follows this: its "Security findings" table gives counts per
+  severity, without component names.
 - In Jira, refer to an advisory by its Jira key (for example IN-3991) or its
   known-issue number, and describe it by product and date ("the Open Zaak
   advisory of 2026-12-18").

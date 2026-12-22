@@ -22,6 +22,7 @@ Behavior:
    - `WebSearch <product> <new-version> CVE security advisory`
    - Cite source URLs in the output (Slack-clickable).
    - If no CVE info found, still report the bump as available but mark CVE column as "—".
+   - The output goes to Slack: give the highest severity and the kind of flaw (`YES (critical RCE)`), never a CVE number (see `.github/copilot-instructions.md` § Where CVE numbers may appear).
 
 4. **Slack output**:
    ```
@@ -31,12 +32,12 @@ Behavior:
    image              pin       latest-patch  CVE?
    ─────────────────  ────────  ────────────  ─────────────────────
    keycloak           26.6.1    26.6.2        YES (account-takeover, see below)
-   nginx-unprivileged 1.30.0    1.30.2        YES (CVE-2026-42945 RCE)
+   nginx-unprivileged 1.30.0    1.30.2        YES (critical RCE)
    solr               9.10.1    9.10.1        — current
    apisix             3.16.0    3.16.0        — current
    ```
    - One line per image, width ≤ 70 chars. Truncate image col to 18.
-   - Below the table, an ordered list of "SECURITY" bumps with one-sentence CVE summary + source URL each.
+   - Below the table, an ordered list of "SECURITY" bumps with one-sentence summary (severity and kind of flaw, no CVE number) + source URL each.
    - End with a "next step" suggestion: `/verify-image-digests --fix` for any image where the latest patch is the same tag with a refreshed digest, OR a manual `tag@sha256:` bump for any image where the latest patch is a new tag.
 
 5. **Do not edit anything** — this skill is read-only. The bump itself is a manual judgment call (does the gemeente want this in the current release? is there a Renovate PR pending? does the ACR mirror cover the new tag?). Hand off to the operator with the data.
