@@ -141,7 +141,7 @@ A `helm upgrade` is not affected.
 - **Microsoft Entra ID (optional)** — identity brokering via
   `keycloak.config.identityProviders` / `adminIdentityProviders` (commented
   examples in values.yaml); per-gemeente values supply clientId/clientSecret.
-  Since Keycloak 26.8 (CVE-2026-12388), a mapper that grants an admin role
+  Since Keycloak 26.8, a mapper that grants an admin role
   (such as an `oidc-hardcoded-role-idp-mapper` with role `admin` in
   `adminIdentityProviderMappers`) or adds users to a group with admin roles
   needs `allowAdminRoleMapping: "true"` in its identity provider's `config`.

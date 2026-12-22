@@ -10,6 +10,28 @@ Single source of truth for AI assistant guidance.
 
 Before any changes in ANY local repo (this or external like ZAC), check last `git fetch`/`git pull`. If >1 day old, run `git fetch` (or `git pull` on working branch) first, report new commits on current branch or upstream. Avoid stale code.
 
+### Where CVE numbers may appear
+
+Partners read Jira and this repository. A CVE number, and anything that
+contains one, stays out of Jira, commit messages, PR titles and bodies,
+docs, templates, values, release notes and Slack. The rule holds for new
+text; the upgrade guides and release notes of released versions are frozen
+and keep the CVE numbers they have.
+
+- Allowed: the image-scanner's issues, scan results and knowledge base, the
+  files of the private PodiumD-Known-Issues repository (inside the file), and
+  the SSC ticket.
+- A change for a security mitigation gives the functional reason only and
+  names neither the CVE nor the vulnerable component version.
+- Security findings appear here only as counts per severity; name no known
+  issue. In Jira, refer to a known issue by its component number
+  (`open-zaak-27`, `keycloak-1`, `cve-review-12`), never by a CVE number.
+- In Jira, refer to an advisory by its Jira key (for example IN-3991) or its
+  known-issue number, and describe it by product and date ("the Open Zaak
+  advisory of 2026-12-18").
+- Jira keeps old versions of a description in the issue history: a CVE number
+  that was ever saved there stays readable. Check the text before saving.
+
 ---
 
 ## Repository Layout
