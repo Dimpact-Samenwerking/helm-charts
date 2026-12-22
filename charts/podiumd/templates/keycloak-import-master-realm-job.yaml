@@ -1,25 +1,5 @@
+{{- define "podiumd.keycloak.importMasterRealmJob.podTemplate" }}
 {{- $operatorJobs := (index .Values "keycloak-operator").jobs }}
-{{- $clientSecret := $operatorJobs.ensureOperatorSa.clientSecret }}
-{{- if and (index .Values "keycloak-operator").enabled $operatorJobs.importMasterRealm.enabled $operatorJobs.ensureOperatorSa.enabled $clientSecret }}
----
-# Job: import the master realm config via keycloak-config-cli.
-# Uses the keycloak-operator client secret (stored by ensure-keycloak-operator-sa job)
-# to authenticate via client_credentials.
-#
-# External dependencies:
-#   ConfigMap: keycloak-master-realm-config  key: master.yaml
-#   Secret:    keycloak-operator-client-secret key: client-secret (written by ensure-keycloak-operator-sa)
-apiVersion: batch/v1
-kind: Job
-metadata:
-  name: import-master-realm-job
-  labels:
-    {{- include "podiumd.labels" . | nindent 4 }}
-    app.kubernetes.io/component: keycloak
-spec:
-  ttlSecondsAfterFinished: 600
-  backoffLimit: 10
-  template:
     metadata:
       labels:
         {{- include "podiumd.selectorLabels" . | nindent 8 }}
@@ -132,4 +112,29 @@ spec:
           readOnly: true
         - name: tmp
           mountPath: /tmp
+{{- end }}
+{{- $operatorJobs := (index .Values "keycloak-operator").jobs }}
+{{- $clientSecret := $operatorJobs.ensureOperatorSa.clientSecret }}
+{{- if and (index .Values "keycloak-operator").enabled $operatorJobs.importMasterRealm.enabled $operatorJobs.ensureOperatorSa.enabled $clientSecret }}
+---
+# Job: import the master realm config via keycloak-config-cli.
+# Uses the keycloak-operator client secret (stored by ensure-keycloak-operator-sa job)
+# to authenticate via client_credentials.
+#
+# External dependencies:
+#   ConfigMap: keycloak-master-realm-config  key: master.yaml
+#   Secret:    keycloak-operator-client-secret key: client-secret (written by ensure-keycloak-operator-sa)
+{{- $podTemplate := include "podiumd.keycloak.importMasterRealmJob.podTemplate" . }}
+{{- $jobSuffix := $podTemplate | sha256sum | trunc 10 }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: import-master-realm-job-{{ $jobSuffix }}
+  labels:
+    {{- include "podiumd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: keycloak
+spec:
+  ttlSecondsAfterFinished: 600
+  backoffLimit: 10
+  template:{{ $podTemplate }}
 {{- end }}

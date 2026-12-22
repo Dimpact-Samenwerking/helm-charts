@@ -33,8 +33,8 @@ small operator pod.
     Keycloak runs its build step at every start.
   - `keycloak-operator` — operator Deployment (1 replica).
   - Bootstrap Jobs (Helm-rendered, `ttlSecondsAfterFinished` garbage-collected):
-    `ensure-podiumd-admin-user` (python + psql — seeds the admin user in the
-    DB), `ensure-keycloak-operator-sa` (curl — provisions the
+    `ensure-podiumd-admin-user-*` (python + psql — seeds the admin user in the
+    DB), `ensure-keycloak-operator-sa-*` (curl — provisions the
     `keycloak-operator` service-account client),
     `import-master-realm-job-*` and `import-podiumd-realm-job-*`
     (`adorsys/keycloak-config-cli:6.5.1-26` — apply realm configuration).
@@ -113,7 +113,7 @@ move.
 
 ### Operator CRDs on a fresh install
 
-The operator image (26.8.1) is ahead of the adfinis chart (1.13.1, Keycloak
+The operator image (26.8.2) is ahead of the adfinis chart (1.13.1, Keycloak
 26.7.4), so the CRDs come from `scripts/install-keycloak-operator-crds.sh`, not
 from the chart's `crds/`. Helm applies a chart's `crds/` on `helm install` only,
 never on `helm upgrade`. With Helm 4, a fresh `helm install` replaces CRDs that
@@ -203,8 +203,8 @@ deploying Keycloak again. Standing up Keycloak in a fresh environment:
    `keycloak-operator.jobs.ensureOperatorSa.clientSecret` (without it the
    realm-import jobs do not render).
 3. Deploy; the operator reconciles the Keycloak CR into `keycloak-0`/`-1` and
-   the bootstrap jobs run in order: `ensure-podiumd-admin-user` (seeds the
-   admin user directly in the DB), `ensure-keycloak-operator-sa`, then
+   the bootstrap jobs run in order: `ensure-podiumd-admin-user-*` (seeds the
+   admin user directly in the DB), `ensure-keycloak-operator-sa-*`, then
    `import-master-realm-job-*` and `import-podiumd-realm-job-*`
    (keycloak-config-cli, authenticating as the `keycloak-operator` client).
    Realm imports re-run automatically when the realm config or client-secret

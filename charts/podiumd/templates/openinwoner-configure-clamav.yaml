@@ -1,12 +1,12 @@
 {{/*
 Open Inwoner's ClamAV fields (enable_virus_scan/clamav_host/clamav_port/
-clamav_timeout) live on the SiteConfiguration singleton, but upstream's
+clamav_timeout) live on the SiteConfiguration singleton. Upstream's
 SiteConfigurationStep (open_inwoner/configurations/bootstrap/siteconfig.py)
-never manages them — they're absent from both its required_settings and
-optional_settings lists, so setting them under configuration.data.site_config
-is silently ignored regardless of site_config_enable. This Job seeds them
-directly through `manage.py shell`, using the app's own image so Django
-settings/DB env vars line up exactly with the running app.
+manages them too, but it writes every SiteConfiguration field it manages on
+every run, the default where site_config sets none, so podiumd keeps
+site_config_enable off. This Job seeds only these four, through
+`manage.py shell`, using the app's own image so Django settings/DB env vars
+line up exactly with the running app.
 
 SiteConfiguration.clean() only checks clamav_host is non-empty when
 enable_virus_scan=True — it does not ping clamd (unlike Open Forms'

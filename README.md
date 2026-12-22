@@ -69,3 +69,7 @@ For testing purposes, you can manually create snapshot releases of the **podiumd
 To create a snapshot release, go to the [Actions tab](../../actions/workflows/release-snapshot.yaml) and manually trigger the **Release Snapshot Charts** workflow.
 
 See [Snapshot Release Documentation](./.github/workflows/release-snapshot.README.md) for more details.
+
+## Further reading
+
+Components in the Podium D helm charts and subcharts should be compliant with the [Podium D Hosting Standards](https://github.com/Dimpact-Samenwerking/podiumd-hosting-standards).
