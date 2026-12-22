@@ -22,7 +22,9 @@ Behavior:
    - `WebSearch <product> <new-version> CVE security advisory`
    - Cite source URLs in the output (Slack-clickable).
    - If no CVE info found, still report the bump as available but mark CVE column as "—".
-   - The output goes to Slack: give the highest severity and the kind of flaw (`YES (critical RCE)`), never a CVE number (see `.github/copilot-instructions.md` § Where CVE numbers may appear).
+   - The output goes to Slack: give the highest severity and the kind of
+     flaw (`YES (critical RCE)`), never a CVE number (see
+     `.github/copilot-instructions.md` § Where CVE numbers may appear).
 
 4. **Slack output**:
    ```
