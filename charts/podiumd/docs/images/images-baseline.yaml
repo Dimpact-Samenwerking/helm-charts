@@ -64,8 +64,8 @@
 
 - name: opstree/redis-operator
   url: quay.io/opstree/redis-operator
-  version: "v0.27.0"
-  digest: "sha256:25799bf10231167ee1cb76a21cc7b1890ed521cbdb6d1724a912ee07b02fd958"
+  version: "v0.28.1"
+  digest: "sha256:2edc1b2564876aa6be16ae4fe09fe450c4b6b7ff3eca09a52ee36882a735f429"
 
 - name: opstree/redis
   url: quay.io/opstree/redis

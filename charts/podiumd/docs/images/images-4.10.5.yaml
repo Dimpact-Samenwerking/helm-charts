@@ -10,14 +10,15 @@
 #   5. keycloak - keycloak-config-cli 6.5.1-26.5.5 -> 6.6.0-26.8.1.
 #   6. keycloak-operator 26.8.3 -> 26.8.4.
 #   7. keycloak-operator - python 3.15.3-slim (digest changed).
-#   8. kiss-eck.eck-elasticsearch.image 8.19.26 -> 8.19.27.
-#   9. kiss-eck.eck-enterprise-search.image 8.19.26 -> 8.19.27.
-#   10. kiss-eck.eck-kibana.image 8.19.26 -> 8.19.27.
-#   11. kiss 3.2.2 -> 3.3.0 (chart 3.2.2 -> 3.3.0).
-#   12. clamav - clamav_exporter v2.1.14 -> v2.1.16.
-#   13. frankgateway - oauth2-proxy v7.15.5 -> v7.15.6.
-#   14. mi 2.93.0 -> 2.94.1.
-#   15. openbao 2.7.3 -> 2.7.4 (chart 0.30.8 -> 0.30.9).
+#   8. redis-operator v0.27.0 -> v0.28.1 (chart 0.27.0 -> 0.28.1).
+#   9. kiss-eck.eck-elasticsearch.image 8.19.26 -> 8.19.27.
+#   10. kiss-eck.eck-enterprise-search.image 8.19.26 -> 8.19.27.
+#   11. kiss-eck.eck-kibana.image 8.19.26 -> 8.19.27.
+#   12. kiss 3.2.2 -> 3.3.0 (chart 3.2.2 -> 3.3.0).
+#   13. clamav - clamav_exporter v2.1.14 -> v2.1.16.
+#   14. frankgateway - oauth2-proxy v7.15.5 -> v7.15.6.
+#   15. mi 2.93.0 -> 2.94.1.
+#   16. openbao 2.7.3 -> 2.7.4 (chart 0.30.8 -> 0.30.9).
 #
 # See docs/_UPGRADE_PATHS/4.10.4-to-4.10.5-upgrade.md for the operator upgrade notes.
 #
@@ -61,6 +62,12 @@
   url: docker.io/library/python
   version: "3.15.3-slim"
   digest: "sha256:614f36057c9e5cc2d5e0f537d9e6986170e27bc010d05aefe969ab3e11da9f5f"
+
+# redis-operator v0.27.0 -> v0.28.1
+- name: opstree/redis-operator
+  url: quay.io/opstree/redis-operator
+  version: "v0.28.1"
+  digest: "sha256:2edc1b2564876aa6be16ae4fe09fe450c4b6b7ff3eca09a52ee36882a735f429"
 
 # kiss-eck.eck-elasticsearch.image 8.19.26 -> 8.19.27
 - name: elasticsearch/elasticsearch

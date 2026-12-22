@@ -20,7 +20,7 @@ PodiumD Helm chart
 | @maykinmedia | openvtb | 0.2.0 |
 | @maykinmedia | openzaak | 1.14.2 |
 | @maykinmedia | referentielijsten(referentielijsten) | 0.2.0 |
-| @opstree | redis-operator | 0.27.0 |
+| @opstree | redis-operator | 0.28.1 |
 | @wiremind | clamav | 3.7.3 |
 | @worth-nl | omc(notifynl-omc-nodep) | 0.17.4 |
 | @zac | zac(zaakafhandelcomponent) | 1.0.355 |
@@ -1391,8 +1391,8 @@ PodiumD Helm chart
 | redis-operator.redis-ha.storage.volumeClaimTemplate.spec.resources.requests.storage | string | `"2Gi"` | Default storage per Redis replica. To increase, override in your environment values file. Note: managed-csi-premiumv2 supports online volume expansion — patch the PVC directly after resizing:   kubectl patch pvc <pvc-name> -n <namespace> -p '{"spec":{"resources":{"requests":{"storage":"8Gi"}}}}' |
 | redis-operator.redis-ha.topologySpreadConstraints | list | `[{"maxSkew":1,"topologyKey":"kubernetes.io/hostname","whenUnsatisfiable":"ScheduleAnyway"}]` | Spread the Redis pods over the nodes, so one node failure or drain takes out at most one of them. ScheduleAnyway: on a cluster with fewer nodes than replicas the pods still start. The template adds the selector (app: redis-ha) to an item without its own labelSelector. Set to [] to schedule freely. |
 | redis-operator.redisOperator.imageName | string | `"quay.io/opstree/redis-operator"` |  |
-| redis-operator.redisOperator.imageTag | string | `"v0.27.0@sha256:25799bf10231167ee1cb76a21cc7b1890ed521cbdb6d1724a912ee07b02fd958"` |  |
-| redis-operator.redisOperator.initContainerImageTag | string | `"v0.27.0@sha256:25799bf10231167ee1cb76a21cc7b1890ed521cbdb6d1724a912ee07b02fd958"` | Chart default for initContainerImageTag is a plain (non-digest-pinned) "v0.27.0"; override explicitly so the init container is digest-pinned like every other image here. It runs the operator image, so it aliases imageTag (a lockstep pair). |
+| redis-operator.redisOperator.imageTag | string | `"v0.28.1@sha256:2edc1b2564876aa6be16ae4fe09fe450c4b6b7ff3eca09a52ee36882a735f429"` |  |
+| redis-operator.redisOperator.initContainerImageTag | string | `"v0.28.1@sha256:2edc1b2564876aa6be16ae4fe09fe450c4b6b7ff3eca09a52ee36882a735f429"` | Chart default for initContainerImageTag is a plain (non-digest-pinned) "v0.28.1"; override explicitly so the init container is digest-pinned like every other image here. It runs the operator image, so it aliases imageTag (a lockstep pair). |
 | redis-operator.resources.limits.cpu | string | `"500m"` |  |
 | redis-operator.resources.limits.memory | string | `"256Mi"` |  |
 | redis-operator.resources.requests.cpu | string | `"100m"` |  |
