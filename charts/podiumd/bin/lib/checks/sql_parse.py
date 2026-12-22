@@ -1,32 +1,26 @@
-"""Parse every SQL snippet the chart hands to psql, in the chart's own postgres image.
+"""Parse every SQL snippet the chart hands to psql, with PostgreSQL's own parser (pglast).
 
 psql reports a syntax or quoting error only when the Job runs on an
-environment; a throwaway database here reports it before the deploy.
+environment; parsing here reports it before the deploy.
 """
 
-import os
 import re
-import time
 
 from collections.abc import Callable
-from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
 
 import yaml
 
-from lib.chart.values_tree_primitives import mapping_at
-from lib.chart.values_tree_primitives import text_at
-from lib.checks.cve import digest_ref
-from lib.checks.cve import is_docker_running
+from pglast import ast
+from pglast import parser
+
 from lib.checks.shellcheck import PSQL
 from lib.checks.shellcheck import EmbeddedScript
 from lib.checks.shellcheck import ShellScript
 from lib.checks.shellcheck import find_shell_scripts
 from lib.checks.shellcheck import script_location
-from lib.procutil import run
-from lib.registry import split_image_ref
 from lib.render_scope import RenderedDoc
 from lib.render_scope import ResourceLocations
 from lib.render_scope import parse_rendered_doc
@@ -36,23 +30,16 @@ from lib.render_scope import split_own_docs
 from lib.settings import gate_shellcheck_shells
 from lib.yaml_types import YamlValue
 from lib.yaml_types import is_yaml_value
-from lib.yaml_types import load_yaml_mapping
-
-DOCKER_UNAVAILABLE = "no running docker — skipped (see --help)"
 
 _HEREDOC_RE = re.compile(r"<<(-?)\s*(?:'(\w+)'|\"(\w+)\"|(\w+))")
 _FUNCTION_RE = re.compile(r"^\s*([A-Za-z_]\w*)\s*\(\)\s*\{(.*)$")
 _PSQL_WORD_RE = re.compile(rf"\b{PSQL}\b")
-# Each statement runs on its own: after a failed statement inside a
-# transaction, PostgreSQL ignores the rest, so a DO block is never compiled.
-_TRANSACTION_RE = re.compile(r"^\s*(BEGIN|COMMIT|ROLLBACK|START\s+TRANSACTION)\s*;\s*$", re.IGNORECASE)
+# psql runs meta-commands (\echo, \set, ...) itself; the server never sees them.
+_META_COMMAND_RE = re.compile(r"^\s*\\")
 # :name, :'name' and :"name"; not a ::cast, nor a colon inside a word or URL.
-_PSQL_VARIABLE_RE = re.compile(r"(?<![:\w]):['\"]?([A-Za-z_]\w*)")
-# psql names the line where the statement ends; its "LINE n:" context shows the spot.
-_ERROR_RE = re.compile(
-    r"^psql:<stdin>:(\d+): ERROR:\s+((?:syntax error|unterminated).*)$(?:\n(LINE \d+: .*)$)?", re.MULTILINE
-)
-_READY_ATTEMPTS = 60
+_PSQL_VARIABLE_RE = re.compile(r"(?<![:\w]):(?:'(\w+)'|\"(\w+)\"|([A-Za-z_]\w*))")
+# DO's body is a string to the SQL parser; PL/pgSQL parses it as a function body.
+_PLPGSQL_WRAPPER = "CREATE FUNCTION sql_parse() RETURNS void LANGUAGE plpgsql AS {body};"
 _SCRIPT_SUFFIXES = {".sh": "sh", ".sql": PSQL}
 
 type Locate = Callable[[int], str]
@@ -206,22 +193,93 @@ def script_file_offset(file_lines: list[str], script: str) -> int | None:
     return starts[0] if len(starts) == 1 else None
 
 
-def prepared_sql(text: str) -> str:
-    """`text` with each transaction statement blanked, so line numbers stay the same."""
-    return "\n".join("" if _TRANSACTION_RE.match(line) else line for line in text.split("\n"))
+def server_sql(text: str) -> str:
+    """`text` as psql sends it to the server: meta-command lines blanked, variables given a dummy value.
+
+    Line numbers stay the same.
+    """
+    lines = ("" if _META_COMMAND_RE.match(line) else line for line in text.split("\n"))
+    return _PSQL_VARIABLE_RE.sub(_dummy_value, "\n".join(lines))
 
 
-def psql_variables(text: str) -> list[str]:
-    """The psql variables `text` interpolates, sorted; each gets a dummy value."""
-    return sorted(set(_PSQL_VARIABLE_RE.findall(text)))
+def _dummy_value(match: re.Match[str]) -> str:
+    """A psql variable's dummy value, quoted as :'name' or :"name" asks."""
+    if match.group(1):
+        return "'x'"
+    return '"x"' if match.group(2) else "x"
 
 
-def parse_errors(stderr: str) -> list[tuple[int, str]]:
-    """(line where the statement ends, message with psql's context) of every syntax or quoting error in stderr."""
-    return [
-        (int(line), f"{message} ({context.strip()})" if context else message)
-        for line, message, context in _ERROR_RE.findall(stderr)
-    ]
+def _dollar_quoted(body: str) -> str:
+    """`body` in a dollar quote whose tag does not occur in it."""
+    tag = "$sql_parse$"
+    while tag in body:
+        tag = f"${tag.strip('$')}_$"
+    return f"{tag}{body}{tag}"
+
+
+def do_body(statement: ast.Node | None) -> str | None:
+    """The PL/pgSQL body of a DO statement, or None for another statement or language."""
+    if not isinstance(statement, ast.DoStmt):
+        return None
+    options = {item.defname: item.arg for item in statement.args or () if isinstance(item, ast.DefElem)}
+    language = options.get("language")
+    if isinstance(language, ast.String) and language.sval != "plpgsql":
+        return None
+    body = options.get("as")
+    return body.sval if isinstance(body, ast.String) else None
+
+
+def _line_at(text: str, offset: int) -> int:
+    """The 1-based line of `text` that holds character `offset`."""
+    return text.count("\n", 0, offset) + 1
+
+
+def _error_parts(error: parser.ParseError) -> tuple[str, int | None]:
+    """A parse error's message and its 0-based offset in the parsed text, when it has one."""
+    parts: tuple[object, ...] = error.args
+    message = str(parts[0])
+    location = parts[1] if len(parts) > 1 else None
+    return message, location if isinstance(location, int) else None
+
+
+def _plpgsql_error(body: str) -> str | None:
+    """The message of PL/pgSQL's syntax error in a DO block's `body`, or None."""
+    try:
+        parser.parse_plpgsql_json(_PLPGSQL_WRAPPER.format(body=_dollar_quoted(body)))
+    except parser.ParseError as error:
+        return _error_parts(error)[0]
+    return None
+
+
+def _do_block_error(text: str, raw: ast.RawStmt) -> tuple[int, str] | None:
+    """(line where it ends, message) when `raw` is a DO block whose PL/pgSQL does not parse, else None."""
+    body = do_body(raw.stmt)
+    message = None if body is None else _plpgsql_error(body)
+    if message is None:
+        return None
+    start = raw.stmt_location or 0
+    end = start + raw.stmt_len if raw.stmt_len else len(text.rstrip())
+    return _line_at(text, end), f"{message} (in the DO block that ends here)"
+
+
+def sql_errors(text: str) -> list[tuple[int, str]]:
+    """(line, message) of the syntax error in `text`, else of each DO block whose PL/pgSQL does not parse.
+
+    The parser stops at the first SQL syntax error. A PL/pgSQL error has no
+    position in `text`, so it names the line where its DO block ends.
+    """
+    try:
+        statements = parser.parse_sql(text)
+    except parser.ParseError as error:
+        message, location = _error_parts(error)
+        return [(_line_at(text, len(text) if location is None else location), message)]
+    return [found for raw in statements if (found := _do_block_error(text, raw)) is not None]
+
+
+def snippet_findings(snippet: SqlSnippet) -> list[str]:
+    """'<location>: <message>' for each syntax error in `snippet`."""
+    errors = sql_errors(server_sql(snippet.text))
+    return [f"{snippet.location(line)}: {message}" for line, message in errors]
 
 
 def _script_snippets(script: str, shell: str, locate: Locate) -> tuple[list[SqlSnippet], int]:
@@ -302,69 +360,8 @@ def file_snippets(chart_dir: Path, shell_names: set[str]) -> tuple[list[SqlSnipp
     return snippets, unquoted
 
 
-def postgres_image(chart_dir: Path) -> str | None:
-    """global.images.postgres as a pullable digest reference, or None without a digest."""
-    image = mapping_at(load_yaml_mapping(chart_dir / "values.yaml"), "global.images.postgres")
-    repository, _, digest = split_image_ref(f"{text_at(image, 'repository')}:{text_at(image, 'tag')}")
-    return digest_ref(repository, digest)
-
-
-def is_server_ready(container: str) -> bool:
-    """Whether the server answers over TCP: the image's init server listens on its socket only."""
-    for _ in range(_READY_ATTEMPTS):
-        ready = run(
-            ["docker", "exec", container, "pg_isready", "-h", "127.0.0.1", "-q"], capture_output=True, text=True
-        )
-        if ready.returncode == 0:
-            return True
-        time.sleep(1)
-    return False
-
-
-def _snippet_findings(container: str, snippet: SqlSnippet) -> list[str]:
-    """'statement ending at <location>: <message>' for each syntax error psql reports in `snippet`."""
-    text = prepared_sql(snippet.text)
-    variables = [arg for name in psql_variables(text) for arg in ("--set", f"{name}=x")]
-    result = run(
-        ["docker", "exec", "-i", container, PSQL, "-X", "-q", "-U", "postgres", *variables, "-f", "-"],
-        input=text,
-        capture_output=True,
-        text=True,
-    )
-    return [f"statement ending at {snippet.location(line)}: {message}" for line, message in parse_errors(result.stderr)]
-
-
-def _remove_container(container: str) -> None:
-    run(["docker", "rm", "--force", container], capture_output=True, text=True)
-
-
-def run_snippets(image: str, snippets: list[SqlSnippet]) -> tuple[list[str] | None, str | None]:
-    """Every syntax error in `snippets`, from one container; (None, error) when it cannot run."""
-    container = f"podiumd-sql-parse-{os.getpid()}"
-    # No network: no veth, so no host interface change, and the SQL needs none.
-    start = ["docker", "run", "--detach", "--rm", "--name", container, "--network", "none"]
-    started = run([*start, "--env", "POSTGRES_PASSWORD=sql-parse", image], capture_output=True, text=True)
-    if started.returncode != 0:
-        return None, f"cannot start {image}: {started.stderr.strip()}"
-    with ExitStack() as cleanup:
-        cleanup.callback(_remove_container, container)
-        if not is_server_ready(container):
-            return None, f"{image} did not become ready"
-        return [finding for snippet in snippets for finding in _snippet_findings(container, snippet)], None
-    return None, "unreachable"
-
-
 def check_sql_parse(chart_dir: Path, extra_args: list[str]) -> tuple[bool, str]:
-    """Parse the SQL of the own templates and scripts/ in global.images.postgres.
-
-    Only syntax and quoting errors fail: the database is empty, so missing
-    tables and files are expected. Vendored charts' SQL is not checked.
-    """
-    if not is_docker_running():
-        return True, DOCKER_UNAVAILABLE
-    image = postgres_image(chart_dir)
-    if image is None:
-        return False, "global.images.postgres has no digest"
+    """Parse the SQL of the own templates and scripts/; vendored charts' SQL is not checked."""
     rendered, error = render_chart_docs(chart_dir, extra_args)
     if rendered is None:
         return False, error or "helm template failed to render"
@@ -373,9 +370,7 @@ def check_sql_parse(chart_dir: Path, extra_args: list[str]) -> tuple[bool, str]:
     in_templates, unquoted_templates = rendered_snippets(own_docs, shell_names, rendered.locations)
     in_files, unquoted_files = file_snippets(chart_dir, shell_names)
     snippets = [*in_templates, *in_files]
-    findings, error = run_snippets(image, snippets)
-    if findings is None:
-        return False, error or "psql did not run"
+    findings = [finding for snippet in snippets for finding in snippet_findings(snippet)]
     unquoted = unquoted_templates + unquoted_files
     skipped = f", {unquoted} heredoc(s) with an unquoted delimiter not checked" if unquoted else ""
     if findings:

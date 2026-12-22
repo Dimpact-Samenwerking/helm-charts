@@ -1,22 +1,15 @@
-"""lib.checks.sql_parse: finding the SQL handed to psql, mapping psql's lines back, and the step's outcome."""
+"""lib.checks.sql_parse: finding the SQL handed to psql, parsing it, and mapping errors back to their source."""
 
 from pathlib import Path
-from subprocess import CompletedProcess
 
-import pytest
-
-from lib.checks import sql_parse
-from lib.checks.shellcheck import PSQL
 from lib.checks.sql_parse import Heredoc
-from lib.checks.sql_parse import check_sql_parse
 from lib.checks.sql_parse import file_snippets
-from lib.checks.sql_parse import parse_errors
-from lib.checks.sql_parse import prepared_sql
 from lib.checks.sql_parse import psql_heredocs
-from lib.checks.sql_parse import psql_variables
 from lib.checks.sql_parse import rendered_snippets
-from lib.checks.sql_parse import run_snippets
 from lib.checks.sql_parse import script_file_offset
+from lib.checks.sql_parse import server_sql
+from lib.checks.sql_parse import snippet_findings
+from lib.checks.sql_parse import sql_errors
 from lib.render_scope import build_resource_locations
 from lib.render_scope import split_rendered_by_source
 
@@ -98,27 +91,29 @@ def test_one_line_function_counts_as_a_psql_caller():
     assert psql_heredocs(script) == ([Heredoc(3, "SELECT 3;\n")], 0)
 
 
-def test_transaction_lines_are_blanked_and_plpgsql_block_ends_kept():
-    text = "BEGIN;\nDO $$\nBEGIN\n  NULL;\nEND;\n$$;\ncommit ;\n"
-    assert prepared_sql(text) == "\nDO $$\nBEGIN\n  NULL;\nEND;\n$$;\n\n"
+def test_server_sql_blanks_meta_commands_and_fills_variables():
+    text = r"""\echo 'Backup:'
+SELECT :'name', :count, :"col", x::text, 'http://host:8080/a';
+"""
+    assert server_sql(text) == "\nSELECT 'x', x, \"x\", x::text, 'http://host:8080/a';\n"
 
 
-def test_psql_variables_skip_casts_and_urls():
-    text = "SELECT :'name', :count, x::text, 'http://host:8080/a';"
-    assert psql_variables(text) == ["count", "name"]
+def test_sql_error_names_its_own_line():
+    assert sql_errors("SELECT 1;\nSELECT 'ZAC's tables';\n") == [(2, 'syntax error at or near "tables"')]
 
 
-def test_parse_errors_keeps_only_syntax_and_quoting_errors():
-    stderr = (
-        'psql:<stdin>:3: ERROR:  relation "t" does not exist\n'
-        'psql:<stdin>:5: ERROR:  syntax error at or near "s"\n'
-        "LINE 4:     RAISE EXCEPTION 'ZAC's tables';\n"
-        'psql:<stdin>:9: ERROR:  unterminated quoted string at or near "\'x"\n'
-    )
-    assert parse_errors(stderr) == [
-        (5, "syntax error at or near \"s\" (LINE 4:     RAISE EXCEPTION 'ZAC's tables';)"),
-        (9, 'unterminated quoted string at or near "\'x"'),
-    ]
+def test_unterminated_string_is_an_error():
+    assert sql_errors("SELECT 1;\nSELECT 'abc\n") == [(2, 'unterminated quoted string at or near "\'abc\n"')]
+
+
+def test_plpgsql_error_names_the_end_of_its_do_block():
+    text = "SELECT 1;\nDO $$\nBEGIN\n  IF true THEN NULL;\nEND $$;\nSELECT 2;\n"
+    assert sql_errors(text) == [(5, "syntax error at end of input (in the DO block that ends here)")]
+
+
+def test_valid_sql_and_other_languages_have_no_errors():
+    text = "BEGIN;\nDO $$\nBEGIN\n  RAISE NOTICE 'a $sql_parse$ b';\nEND $$;\nDO LANGUAGE plperl $$ any; $$;\nCOMMIT;\n"
+    assert sql_errors(text) == []
 
 
 def test_script_file_offset_needs_a_single_exact_match():
@@ -159,29 +154,12 @@ def test_psql_dash_c_in_a_rendered_command_is_one_snippet():
     assert "script line 1" in snippets[0].location(1)
 
 
-def _fake_docker(stderr: str) -> object:
-    """A procutil.run stand-in: docker run/exec/rm succeed, psql answers `stderr`."""
-
-    def fake_run(cmd: list[str], **kwargs: object) -> CompletedProcess[str]:
-        return CompletedProcess(cmd, 0, "", stderr if PSQL in cmd else "")
-
-    return fake_run
-
-
-def test_run_snippets_reports_each_error_at_its_source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_findings_name_the_source_line(tmp_path: Path):
     chart_dir = tmp_path / "charts" / "podiumd"
     (chart_dir / "scripts").mkdir(parents=True)
     (chart_dir / "scripts" / "backup.yaml").write_text(APOSTROPHE_JOB, encoding="utf-8")
     snippets, _ = file_snippets(chart_dir, SHELLS)
-    monkeypatch.setattr(sql_parse, "run", _fake_docker('psql:<stdin>:4: ERROR:  syntax error at or near "s"\n'))
-    findings, error = run_snippets("postgres@sha256:0", snippets)
-    assert error is None
-    assert findings == ['statement ending at charts/podiumd/scripts/backup.yaml:14: syntax error at or near "s"']
-
-
-def test_check_is_skipped_without_docker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    def is_docker_up() -> bool:
-        return False
-
-    monkeypatch.setattr(sql_parse, "is_docker_running", is_docker_up)
-    assert check_sql_parse(tmp_path, []) == (True, sql_parse.DOCKER_UNAVAILABLE)
+    # The RAISE line is file line 14, the DO block ends on 15.
+    assert snippet_findings(snippets[0]) == [
+        'charts/podiumd/scripts/backup.yaml:15: syntax error at or near "s" (in the DO block that ends here)'
+    ]

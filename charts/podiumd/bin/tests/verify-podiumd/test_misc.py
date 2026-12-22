@@ -169,10 +169,10 @@ CHECKS_THAT_RUN = (
     ("check_release_secret_size", "release-secret-size"),
     ("check_chart_upgrades", "chart-upgrades"),
     ("check_root_containers", "root-containers"),
+    ("check_sql_parse", "sql-parse"),
     ("check_image_upgrades", "image-upgrades"),
     ("check_cves", "cves"),
     ("check_cve_diff", "cve-diff"),
-    ("check_sql_parse", "sql-parse"),
 )
 
 
@@ -250,11 +250,11 @@ def test_main_skips_requested_steps_and_runs_the_rest(
         "kube-score",
         "release-secret-size",
         "root-containers",
+        "sql-parse",
         "chart-upgrades",
         "image-upgrades",
         "cves",
         "cve-diff",
-        "sql-parse",
     ]
     out = capsys.readouterr().out
     assert "Helm lint" in out
@@ -302,10 +302,10 @@ def test_main_skipped_step_does_not_count_as_failure(vp: ModuleType, monkeypatch
         "check_release_secret_size",
         "check_chart_upgrades",
         "check_root_containers",
+        "check_sql_parse",
         "check_image_upgrades",
         "check_cves",
         "check_cve_diff",
-        "check_sql_parse",
     ):
         monkeypatch.setattr(vp, name, ok)
 
@@ -358,11 +358,11 @@ def test_main_continues_past_a_failed_step(
         "kube-score",
         "release-secret-size",
         "root-containers",
+        "sql-parse",
         "chart-upgrades",
         "image-upgrades",
         "cves",
         "cve-diff",
-        "sql-parse",
     ]
     out = capsys.readouterr().out
     assert "UTF-8 format" in out
@@ -418,10 +418,10 @@ def test_main_skips_dependents_of_a_failed_prerequisite(
         "check_kube_score",
         "check_release_secret_size",
         "check_root_containers",
+        "check_sql_parse",
         "check_image_upgrades",
         "check_cves",
         "check_cve_diff",
-        "check_sql_parse",
     ):
         monkeypatch.setattr(vp, name, fail_if_called)
 
