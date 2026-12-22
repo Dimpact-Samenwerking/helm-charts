@@ -50,8 +50,10 @@ running.
 - `mise.toml`: change the version, run `mise install`.
 - A Python tool: Renovate's weekly lock file maintenance PR updates
   `requirements.txt`. By hand, from `charts/podiumd/bin`:
-  `uv pip compile requirements.in -o requirements.txt --universal --python-version 3.13 --upgrade`.
-  A new direct dependency goes in `requirements.in`, then compile.
+  `uv pip compile requirements.in --output-file=requirements.txt --universal --python-version=3.13 --upgrade`.
+  A new direct dependency goes in `requirements.in`, then compile. Keep the
+  long options with `=`: Renovate reruns the command from the file header and
+  rejects `-o` and options without `=`.
 
 ### Vendored sub-charts
 

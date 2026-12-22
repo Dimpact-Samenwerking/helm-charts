@@ -3,11 +3,24 @@
   "extends": [
     "config:recommended"
   ],
+  "pip-compile": {
+    "description": "The podiumd tooling's requirements.txt is compiled from requirements.in: Renovate recompiles it for a requirements.in change, and the weekly lock file maintenance PR updates every pin at once.",
+    "managerFilePatterns": ["/^charts/podiumd/bin/requirements\\.txt$/"],
+    "lockFileMaintenance": {
+      "enabled": true
+    }
+  },
   "packageRules": [
     {
-      "description": "PodiumD component versions are not updated by Renovate: they are bumped per release on the release branch with charts/podiumd/bin/update-component-version and update-image-version, which also pin the digest and update the upgrade docs and images manifest that verify-podiumd checks. Other charts (monitoring-logging, mi-data, brp-personen-mock, beproeving), GitHub Actions and the podiumd tooling's pip requirements stay enabled.",
+      "description": "PodiumD component versions are not updated by Renovate: they are bumped per release on the release branch with charts/podiumd/bin/update-component-version and update-image-version, which also pin the digest and update the upgrade docs and images manifest that verify-podiumd checks. Other charts (monitoring-logging, mi-data, brp-personen-mock, beproeving) and GitHub Actions stay enabled.",
       "matchManagers": ["helm-values", "helmv3"],
       "matchFileNames": ["charts/podiumd/**"],
+      "enabled": false
+    },
+    {
+      "description": "The pip-compile manager owns charts/podiumd/bin/requirements.txt; pip_requirements would open a PR per pin without recompiling. Other requirements files (the readthedocs one) keep pip_requirements.",
+      "matchManagers": ["pip_requirements"],
+      "matchFileNames": ["charts/podiumd/bin/requirements.txt"],
       "enabled": false
     },
     {
