@@ -44,18 +44,18 @@
 
 - name: keycloak/keycloak
   url: quay.io/keycloak/keycloak
-  version: "26.8.3"
-  digest: "sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222"
+  version: "26.8.4"
+  digest: "sha256:2fb894a2f22d48cecaf538fa7c552e6cbd8958dbd4f39f5c2718fbdf37778b17"
 
 - name: adorsys/keycloak-config-cli
   url: docker.io/adorsys/keycloak-config-cli
-  version: "6.5.1-26.5.5"
-  digest: "sha256:0955d98c8a341898b7aa177477edf8a1e90569ae50bbe7598141c1270b773274"
+  version: "6.6.0-26.8.1"
+  digest: "sha256:1fafe0823820981c5d33d0e7682a27a817f4a178ab6933387a5c2fca366f92f2"
 
 - name: keycloak/keycloak-operator
   url: quay.io/keycloak/keycloak-operator
-  version: "26.8.3"
-  digest: "sha256:911d7a9f5616f9a5556fe61eb43e99f7de67159eafae849830827b73882f7906"
+  version: "26.8.4"
+  digest: "sha256:d3b4c5060e2d654075e078fcfcba27c27e9dfd04e6462a39f5d3b00ae64fdf1f"
 
 - name: library/python
   url: docker.io/library/python

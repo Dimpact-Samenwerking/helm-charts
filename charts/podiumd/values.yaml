@@ -151,7 +151,7 @@ keycloak:
   http:
     httpEnabled: true
   # image parameters for keycloak-operator
-  # Official Keycloak image: quay.io/keycloak/keycloak:26.8.3 — the primary
+  # Official Keycloak image: quay.io/keycloak/keycloak:26.8.4 — the primary
   # image of the native keycloak component (etc/settings.yaml
   # native_components). Defines the anchors keycloak-operator.operator.
   # config.keycloakImage aliases below, so the operator's default server
@@ -163,8 +163,8 @@ keycloak:
   image:
     registry: ""
     repository: &keycloakImageRepo quay.io/keycloak/keycloak
-    tag: &keycloakImageVersion "26.8.3"
-    sha: &keycloakImageDigest "d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222"
+    tag: &keycloakImageVersion "26.8.4"
+    sha: &keycloakImageDigest "2fb894a2f22d48cecaf538fa7c552e6cbd8958dbd4f39f5c2718fbdf37778b17"
   # -- instances is the new operator-style replica count (falls back to replicaCount)
   instances: "2"
   # How the Keycloak operator applies a change of the Keycloak CR (IN-3176).
@@ -227,21 +227,21 @@ keycloak:
       key: ""
   keycloakConfigCli:
     # image parameters for keycloak-config-cli
-    # Official keycloak-config-cli image: adorsys/keycloak-config-cli:6.5.1-26.5.5
+    # Official keycloak-config-cli image: adorsys/keycloak-config-cli:6.6.0-26.8.1
     # Explicit "-<keycloak-version>" build tag, never the floating "-26": that
     # alias points at the 26.1.0 build, not the newest. verify-podiumd checks
     # the embedded Keycloak version against *keycloakImageVersion.
     image:
       registry: ""
       repository: adorsys/keycloak-config-cli
-      tag: "6.5.1-26.5.5@sha256:0955d98c8a341898b7aa177477edf8a1e90569ae50bbe7598141c1270b773274"
+      tag: "6.6.0-26.8.1@sha256:1fafe0823820981c5d33d0e7682a27a817f4a178ab6933387a5c2fca366f92f2"
   podTemplate:
     metadata:
       labels:
         app: keycloak
         # Set by hand, deliberately not aliased to *keycloakImageVersion:
         # this label may move independently of the server image.
-        version: 26.8.3
+        version: 26.8.4
       # override: values-enable-observability.yaml adds prometheus.io scrape annotations
     spec:
       securityContext:
@@ -326,13 +326,14 @@ keycloak-operator:
   # Adfinis Helm chart wrapping the official Keycloak Operator manifests.
   # Chart: https://charts.adfinis.com / adfinis/keycloak-operator (chart 1.13.1, appVersion 26.7.4)
   # Note: it appears that the podname automatically appends -operator.
-  # Official operator image: quay.io/keycloak/keycloak-operator:26.8.3
-  # Note: images are deliberately AHEAD of the chart line here — adfinis
-  # hasn't published a chart targeting 26.8.x yet (still 1.13.1 / appVersion
-  # 26.7.4 as of 2026-10-14). Operator + server image pinned to 26.8.3 below
-  # for the security fixes in 26.7.5 to 26.8.3; the operator CRDs come
-  # from upstream 26.8.3 (scripts/install-keycloak-operator-crds.sh), not from
-  # the chart. Bump the chart dependency again once adfinis catches up.
+  # Official operator image: quay.io/keycloak/keycloak-operator:26.8.4
+  # Note: images are deliberately AHEAD of the chart line here — the chart is
+  # 1.13.1 (appVersion 26.7.4). adfinis has published chart 2.0.x (appVersion
+  # 26.8.2), but 2.0 is a breaking restructure (operator templates moved to a
+  # subchart, values and CRDs changed), so it is left out of the 4.10.x line
+  # (IN-3973). Operator + server image pinned to 26.8.4 below for the security
+  # fixes in 26.7.5 to 26.8.4; the operator CRDs come from upstream 26.8.4
+  # (scripts/install-keycloak-operator-crds.sh), not from the chart.
   # -- Render the write Role and RoleBinding the Keycloak operator needs to manage the
   # ServiceMonitor for Keycloak metrics (templates/keycloak-operator-servicemonitor-rbac.yaml).
   # On by default. Set false on a cluster without Prometheus (no monitoring.coreos.com
@@ -355,16 +356,16 @@ keycloak-operator:
       # `keycloak.image` (which uses the podiumd.image helper, repository:tag),
       # the adfinis subchart appends its own digest from a SEPARATE `operator.image.sha`
       # field: `repository:tag@sha256:{{ .sha }}`. Putting @sha256 in the tag
-      # produces an invalid DOUBLE digest (…:26.8.3@sha256:xxx@sha256:xxx).
+      # produces an invalid DOUBLE digest (…:26.8.4@sha256:xxx@sha256:xxx).
       # The chart's bundled default operator.image.sha for 1.13.1 is stale
-      # (doesn't match any manifest under the 26.8.3 tag — it doesn't even
+      # (doesn't match any manifest under the 26.8.4 tag — it doesn't even
       # know this tag exists yet), so it's overridden explicitly below with
       # the real registry digest. To DISABLE digest pinning (e.g. on aks-blue
       # / ACR-mirror envs where the mirrored digest differs), set
       # `operator.image.sha: ""`. See
       # docs/_UPGRADE_PATHS/4.7.3-to-4.7.4-upgrade.md.
-      tag: "26.8.3"
-      sha: "911d7a9f5616f9a5556fe61eb43e99f7de67159eafae849830827b73882f7906"
+      tag: "26.8.4"
+      sha: "d3b4c5060e2d654075e078fcfcba27c27e9dfd04e6462a39f5d3b00ae64fdf1f"
     resources:
       requests:
         cpu: 100m
