@@ -227,14 +227,14 @@ keycloak:
       key: ""
   keycloakConfigCli:
     # image parameters for keycloak-config-cli
-    # Official keycloak-config-cli image: adorsys/keycloak-config-cli:6.5.1-26.5.5
+    # Official keycloak-config-cli image: adorsys/keycloak-config-cli:6.6.0-26.8.1
     # Explicit "-<keycloak-version>" build tag, never the floating "-26": that
     # alias points at the 26.1.0 build, not the newest. verify-podiumd checks
     # the embedded Keycloak version against *keycloakImageVersion.
     image:
       registry: ""
       repository: adorsys/keycloak-config-cli
-      tag: "6.5.1-26.5.5@sha256:0955d98c8a341898b7aa177477edf8a1e90569ae50bbe7598141c1270b773274"
+      tag: "6.6.0-26.8.1@sha256:1fafe0823820981c5d33d0e7682a27a817f4a178ab6933387a5c2fca366f92f2"
   podTemplate:
     metadata:
       labels:
