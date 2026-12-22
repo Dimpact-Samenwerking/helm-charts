@@ -54,9 +54,13 @@ jobs:
             docs:
               - 'charts/podiumd/**'
               - '.github/workflows/podiumd-checks.yaml'
+              # Tool versions of every job.
+              - 'mise.toml'
             chart:
               - 'charts/podiumd/**'
               - '.github/workflows/podiumd-checks.yaml'
+              # Tool versions of every job.
+              - 'mise.toml'
               - '!charts/podiumd/docs/**'
               - '!charts/podiumd/**/*.md'
               - '!charts/podiumd/etc/release-baseline.yaml'
@@ -68,10 +72,14 @@ jobs:
               - 'charts/podiumd/templates/create-required-objecttypen.yaml'
               - 'charts/podiumd/files/objecttypen/**'
               - '.github/workflows/podiumd-checks.yaml'
+              # Tool versions of every job.
+              - 'mise.toml'
 
+  # A failed `changes` runs every check: a skipped required check counts as
+  # passed, so skipping on a failed filter would let any PR merge.
   docs:
     needs: changes
-    if: github.event_name != 'pull_request' || needs.changes.outputs.docs == 'true'
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.docs == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -110,7 +118,7 @@ jobs:
 
   chart:
     needs: changes
-    if: github.event_name != 'pull_request' || needs.changes.outputs.chart == 'true'
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.chart == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -142,12 +150,16 @@ jobs:
       - name: Render Frank!Gateway single-class shape
         if: success() || failure()
         run: |
-          helm template podiumd charts/podiumd --namespace podiumd \
+          if helm template podiumd charts/podiumd --namespace podiumd \
             -f charts/podiumd/ci/lint-values.yaml \
             -f charts/podiumd/ci/frankgateway-single-class-values.yaml \
-            --skip-schema-validation > /dev/null 2> "$RUNNER_TEMP/render.err" \
-            && echo '  Single-class render       : PASS' >> "$RUNNER_TEMP/check.log" \
-            || { cat "$RUNNER_TEMP/render.err"; echo '  Single-class render       : FAIL (see the job log)' >> "$RUNNER_TEMP/check.log"; exit 1; }
+            --skip-schema-validation > /dev/null 2> "$RUNNER_TEMP/render.err"; then
+            echo '  Single-class render       : PASS' >> "$RUNNER_TEMP/check.log"
+          else
+            cat "$RUNNER_TEMP/render.err"
+            echo '  Single-class render       : FAIL (see the job log)' >> "$RUNNER_TEMP/check.log"
+            exit 1
+          fi
 
       - name: Summary
         if: always()
@@ -166,8 +178,9 @@ jobs:
   python:
     name: run-python-checks
     needs: changes
-    if: github.event_name != 'pull_request' || needs.changes.outputs.python == 'true'
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.python == 'true') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -207,11 +220,12 @@ jobs:
           retention-days: 5
 
   # One PR comment with the outcome of every check, updated on each run. Not
-  # for PRs from forks: their token cannot write comments.
+  # for PRs from forks: their token cannot write comments. Not for a cancelled
+  # run: a newer run of the same PR posts.
   report:
     needs: [changes, docs, chart, python]
     if: >-
-      always() && github.event_name == 'pull_request'
+      !cancelled() && github.event_name == 'pull_request'
       && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
@@ -230,6 +244,7 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           SHA: ${{ github.event.pull_request.head.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          CHANGES: ${{ needs.changes.result }}
           DOCS: ${{ needs.docs.result }}
           CHART: ${{ needs.chart.result }}
           PYTHON: ${{ needs.python.result }}
@@ -252,6 +267,7 @@ jobs:
             echo
             echo '| Check | Result |'
             echo '| --- | --- |'
+            echo "| \`changes\` | $(result "$CHANGES") |"
             echo "| \`docs\` | $(result "$DOCS") |"
             echo "| \`chart\` | $(result "$CHART") |"
             echo "| \`run-python-checks\` | $(result "$PYTHON") |"
@@ -281,9 +297,12 @@ jobs:
             done
           } > body.md
           id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
-            --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n 1)
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -n 1)
           if [ -n "$id" ]; then
             gh api --method PATCH "repos/$REPO/issues/comments/$id" -F body=@body.md > /dev/null
+          elif [ "$DOCS$CHART$PYTHON" = skippedskippedskipped ]; then
+            # A PR outside podiumd gets no comment, unless an earlier run made one.
+            echo 'No check ran; no comment.'
           else
             gh api "repos/$REPO/issues/$PR/comments" -F body=@body.md > /dev/null
           fi
