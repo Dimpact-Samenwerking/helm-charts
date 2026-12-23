@@ -33,12 +33,14 @@ retry() {
 }
 
 # One call; a connection error or an answer etcd gives while a member rolls
-# (no leader, timeout) counts as not yet done.
+# (no leader, timeout) counts as not yet done. etcd 3.6 answers an error as
+# {"code":..,"message":".."} without a "header", and success always with one.
 call_once() {
   R=$(etcd_curl -sS --max-time 10 -X POST ${TOKEN:+-H "Authorization: ${TOKEN}"} \
     -H 'Content-Type: application/json' "${ETCD}$1" -d "$2" 2>&1) || { echo "${R}" >&2; return 1; }
   case "${R}" in
-    *'"error"'*'leader'* | *'"error"'*'timed out'* | *'"error"'*'unavailable'* | *'"error"'*'too many requests'*) echo "${R}" >&2; return 1 ;;
+    *'"header"'*) return 0 ;;
+    *'leader'* | *'timed out'* | *'unavailable'* | *'too many requests'*) echo "${R}" >&2; return 1 ;;
     '{'*) return 0 ;;
     *) echo "${R}" >&2; return 1 ;;
   esac
@@ -52,7 +54,8 @@ call() {
 # An error other than the one named in $2 fails the Job.
 check() {
   case "$1" in
-    *'"error"'*) case "$1" in *"$2"*) ;; *) echo "etcd: $1" >&2; exit 1 ;; esac ;;
+    *'"header"'*) ;;
+    *) case "$1" in *"$2"*) ;; *) echo "etcd: $1" >&2; exit 1 ;; esac ;;
   esac
 }
 
@@ -75,11 +78,25 @@ rolled() {
     [ "$(field currentRevision "${s}")" = "$(field updateRevision "${s}")" ]
 }
 
+# Sets TOKEN to a fresh root token. etcd keeps its simple tokens in memory
+# only, so a member restart invalidates the one from before.
+login_root() {
+  TOKEN=""
+  TOKEN=$(call /v3/auth/authenticate "{\"name\":\"root\",\"password\":\"${ROOT_PASSWORD}\"}" | token_of)
+  [ -n "${TOKEN}" ] || { echo "etcd: root login failed" >&2; exit 1; }
+}
+
 # The gateways' wait-for-etcd starts APISIX only once this key exists, so a
-# gateway does not connect while the members still restart.
+# gateway does not connect while the members still restart. Read back, so a
+# put that etcd refused fails the Job instead of leaving the gateways waiting.
 DONE_KEY=$(printf '%s' /podiumd/etcd-ready | base64)
 mark_done() {
   check "$(call /v3/kv/put "{\"key\":\"${DONE_KEY}\",\"value\":\"$(printf '%s' "$1" | base64)\"}")" "_never_"
+  got=$(call /v3/kv/range "{\"key\":\"${DONE_KEY}\"}")
+  case "${got}" in
+    *'"kvs"'*) ;;
+    *) echo "etcd: /podiumd/etcd-ready is missing after the put: ${got}" >&2; exit 1 ;;
+  esac
 }
 
 healthy() {
@@ -106,8 +123,7 @@ check "$(call /v3/auth/user/changepw "{\"name\":\"apisix\",\"password\":\"${APIS
 check "$(call /v3/auth/user/grant "{\"user\":\"apisix\",\"role\":\"apisix\"}")" "_never_"
 if [ -z "${TOKEN}" ]; then
   check "$(call /v3/auth/enable '{}')" "_never_"
-  TOKEN=$(call /v3/auth/authenticate "{\"name\":\"root\",\"password\":\"${ROOT_PASSWORD}\"}" | token_of)
-  [ -n "${TOKEN}" ] || { echo "etcd: root login failed after enabling authentication" >&2; exit 1; }
+  login_root
 fi
 ROOT_TOKEN=${TOKEN}
 TOKEN=""
@@ -142,5 +158,6 @@ kube -X PATCH -H 'Content-Type: application/strategic-merge-patch+json' "${STS}"
 echo "restarting the etcd members without the plain peer listener"
 retry "the etcd members to restart" rolled
 retry "etcd to be healthy" healthy
+login_root
 mark_done "tls"
 echo "every member has a TLS peer URL and only TLS peer listeners"
