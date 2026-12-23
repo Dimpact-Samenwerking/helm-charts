@@ -275,13 +275,11 @@ openbao:
   configuration:
     oidcUrl: https://openbao.ci.podiumd.test
 
-# Frank!Gateway enabled so lint/CI render covers the full stack (gateways +
-# etcd + dashboards + SSO chain + seed hook Jobs) across all three traffic
-# classes. The chart ships no routes, so the ones below are what a real
-# environment would write; the former chart defaults (BAG, KVK x3, BRP) live
-# on here so the render exercises realistic bodies. Each dashboard needs its OWN hostname: they are distinct Ingresses
-# and oauth2-proxy redirect URIs, and the chart fails the render when two
-# instances claim the same one.
+# Frank!Gateway enabled so lint/CI render covers the full stack (gateways,
+# configuration + certificates) across all three traffic classes. The chart
+# ships no routes, so the ones below are what a real environment would write;
+# the former chart defaults (BAG, KVK x3, BRP) live on here so the render
+# exercises realistic bodies.
 frankgateway:
   enabled: true
   metrics:
@@ -291,20 +289,6 @@ frankgateway:
   networkPolicies:
     enabled: true
     ingressNamespace: ingress-basic
-  # Dashboards default to OFF; CI turns them on so the whole SSO chain
-  # (dashboard + shim + oauth2-proxy + Keycloak client + Ingress) is rendered
-  # somewhere. ci/frankgateway-single-class-values.yaml covers the default
-  # dashboard-less shape. The member below exercises the fg-admins group
-  # rendering (realm group + user entry) — it is not a real account.
-  dashboard:
-    enabled: true
-    auth:
-      adminGroupMembers:
-        - "fg-operator-ci-example"
-  seed:
-    prune: true
-  clientCertSync:
-    schedule: "*/5 * * * *"
   # JSON access logs on, so the structured format (with the consumer field the
   # inway's consumer-auth sets) is part of what CI renders.
   accessLog:
@@ -313,9 +297,6 @@ frankgateway:
     inway:
       tls:
         enabled: true
-      dashboard:
-        auth:
-          hostname: "frankgateway-inway-admin.example.nl"
       routes:
         # Inbound identity: the front door verifies the client certificate and
         # forwards its fingerprint; the gateway maps it to a consumer from
@@ -335,12 +316,9 @@ frankgateway:
             pass_host: pass
             nodes: { "openzaak-nginx.podiumd.svc.cluster.local:80": 1 }
     outway:
-      dashboard:
-        auth:
-          hostname: "frankgateway-outway-admin.example.nl"
-      # An outbound client certificate pulled from OpenBao into SSL object
-      # client-brp, referenced by the mTLS route below. Exercises the sync
-      # ConfigMap + CronJob and the client_cert_id validation.
+      # An outbound client certificate that the gateway reads from OpenBao as
+      # SSL object client-brp, referenced by the mTLS route below. Exercises the
+      # client_cert_id validation.
       clientCertificates:
         brp:
           openbaoPath: frankgateway/client-certs/brp
@@ -402,9 +380,6 @@ frankgateway:
           uri: "/api/v2/zoeken*"
           name: apiproxy-kvk-search
     internal:
-      dashboard:
-        auth:
-          hostname: "frankgateway-internal-admin.example.nl"
       routes:
         apiproxy-brp:
           uri: "/haalcentraal/api/brp/*"

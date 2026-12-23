@@ -20,9 +20,10 @@
 > are simply the shape of the chart. Passages below describing phase 1, the
 > byte-identical default render, or the alias are historical.
 >
-> A third change is coming: the next release retires etcd, so the prefix
-> separation this assessment rests on goes with it — see
-> [Changing in the next release](frankgateway-BASICS.md#changing-in-the-next-release).
+> A third change came in **4.11.0**: etcd, the Admin API and the dashboard are
+> gone, and with them the prefix separation this assessment rests on. Each class
+> now reads its own file, see
+> [Changed in 4.11.0](frankgateway-BASICS.md#changed-in-4110).
 >
 > The open questions at the bottom are answered in a closing section.
 

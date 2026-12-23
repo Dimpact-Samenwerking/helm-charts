@@ -18,7 +18,6 @@ policies enforced).
 | Object | Source | Selects | Enforced where |
 |---|---|---|---|
 | `frankgateway-{inway,outway,internal}` | `templates/frankgateway-networkpolicy.yaml`, opt-in `frankgateway.networkPolicies.enabled` | the gateway class pods | clusters with a policy engine |
-| Frank!Gateway dashboard/shim policies | `frankgateway.dashboard.networkPolicy`, only with the dashboard on | dashboard and shim pods | same |
 | `keycloak-network-policy` | created by the Keycloak operator for the Keycloak CR. Under `networkPolicies.namespaceIsolation.enabled` the chart sets the CR's `spec.networkPolicy`: 8080/8443 from this namespace, the ingress controller and `namespaceIsolation.extraNamespaces`, 9000 from this namespace, the monitoring namespace and the extra namespaces (plus `keycloak.networkPolicy.extraFrom`) | Keycloak pods: 8080 and 9000 open to all without namespace isolation, 7800/57800 between Keycloak pods | same |
 | `opennotificaties-rabbitmq` | Bitnami RabbitMQ subchart, where RabbitMQ is enabled | RabbitMQ pods | same |
 | `podiumd-*` (this analysis) | `templates/networkpolicies.yaml`, opt-in `networkPolicies.enabled` | see below | same |
@@ -60,8 +59,7 @@ in this chart:
 | brp-personen-mock | 5010 | 5010 |
 | redis-ha | 6379, exporter 9121 | 6379 |
 | OpenBao | 8200 (API), 8201 (cluster) | 8200/8201 |
-| Frank!Gateway | 9080 (proxy), 9180 (Admin API), 9091 (metrics) | same |
-| Frank!Gateway etcd | 2379 (client), 2380 (peer) | same |
+| Frank!Gateway | 9080 (proxy), 9443 (TLS, where enabled), 9091 (metrics) | same |
 | Elasticsearch (ECK) | 9200 (HTTP), 9300 (transport) | 9200 |
 | ZAC Solr | 8983 | 80 |
 | ZooKeeper | 2181 (client), 2888/3888 (quorum), 7000 (metrics) | 2181 |
@@ -97,7 +95,6 @@ NW-04: no authentication, no TLS.
 | openarchiefbeheer, -worker, -beat, -config | 6379 |
 | referentielijsten, -config | 6379 |
 | openvtb, -config | 6379 |
-| Frank!Gateway dashboard oauth2-proxy (sessions, only with the dashboard on) | 6379 |
 | redis-ha pods (replication) and, with Sentinel, the sentinel pods (same `app` label) | 6379 |
 | redis-operator (`name=redis-operator`) | 6379 |
 | redis-ha-labeller (with Sentinel) | 6379 |
@@ -113,7 +110,7 @@ master and points stale replicas at it.
 
 | From | Port |
 |---|---|
-| Frank!Gateway pods and jobs (`app.kubernetes.io/component` frankgateway, frankgateway-seed, frankgateway-client-cert-sync, frankgateway-ssl-sync) | 8200 |
+| Frank!Gateway pods (`app.kubernetes.io/component` frankgateway) | 8200 |
 | openbao-config job, openbao-token-renewal CronJob | 8200 |
 | Keycloak realm import job (component `keycloak`) | 8200 |
 | ingress controller (UI/API on the public host) | 8200 |
@@ -123,19 +120,6 @@ master and points stale replicas at it.
 
 The activation script (`scripts/openbao-activate.sh`) uses
 `kubectl port-forward`, which does not pass through NetworkPolicy.
-
-### Frank!Gateway etcd
-
-Security review NW-02: no TLS, no authentication.
-
-| From | Port |
-|---|---|
-| gateway pods (component `frankgateway`, also their wait-for-etcd init container) | 2379 |
-| dashboards (component `frankgateway-dashboard`) | 2379 |
-| etcd members | 2379, 2380 |
-
-The seed, ssl-sync and client-cert-sync jobs only use the Admin API (9180)
-and OpenBao, not etcd.
 
 ### Elasticsearch (ECK): KISS and Open Inwoner
 
@@ -188,7 +172,7 @@ All targets on their nginx or Django pod port (8080/8000), unless stated.
 | create-required-objecttypen job | objecten | seed data |
 | Keycloak jobs (4), pabc-keycloak-groups job | keycloak (8080) | realm import, admin user, groups |
 | keycloak-operator | keycloak (8080, 9000) | reconcile |
-| api-proxy, Frank!Gateway outway seed | brp-personen-mock (5010) | test BRP |
+| api-proxy, Frank!Gateway | brp-personen-mock (5010) | test BRP |
 | monitoring namespace | metrics ports of every component | scraping |
 
 Most apps reach Keycloak through the **public** `oidcUrl`. That traffic leaves
@@ -223,7 +207,6 @@ above.
 |---|---|---|
 | `podiumd-redis-ha` | `app=redis-ha` | `redis-operator.enabled` and `redis-operator.redis-ha.enabled` |
 | `podiumd-openbao` | `app.kubernetes.io/name=openbao` | `openbao.enabled` |
-| `podiumd-frankgateway-etcd` | `app.kubernetes.io/component=frankgateway-etcd` | `frankgateway.enabled` |
 | `podiumd-elasticsearch` | `common.k8s.elastic.co/type=elasticsearch` | `kiss-eck`, `kiss` or `openinwoner` enabled |
 | `podiumd-zac-solr`, `podiumd-zac-zookeeper`, `podiumd-zac-office-converter` | Solr, ZooKeeper, Gotenberg | `zac.enabled` |
 | `podiumd-clamav` | `app.kubernetes.io/name=clamav` | `clamav.enabled` |
@@ -244,11 +227,8 @@ component is enabled.
 reachable when any policy that selects it allows the traffic. If the
 namespace-wide policy also selected Redis, it would allow every pod in the
 namespace to reach Redis again. The namespace policy therefore uses `NotIn`
-selectors for exactly the backends that phase 1 rendered, for the
-Frank!Gateway class pods when their own policies are enabled, and for the
-Frank!Gateway dashboard and shim when `frankgateway.dashboard.networkPolicy`
-renders. The dashboard's oauth2-proxy has no policy of its own and stays
-under namespace isolation, which admits the ingress controller (port 4180).
+selectors for exactly the backends that phase 1 rendered, and for the
+Frank!Gateway class pods when their own policies are enabled.
 
 **Phase 3, egress**: not implemented. It breaks most easily (DNS, PostgreSQL,
 OIDC through the public URL, external APIs). Start from the egress table
@@ -262,7 +242,7 @@ above and from observed flows.
    `ingressControllerNamespace=traefik` (phase 1 only).
 3. Run `tests/` in podiumd-infra, plus negative checks: from a pod in another
    namespace and from an unlisted pod in `podiumd`, connections to Redis
-   6379, etcd 2379 and OpenBao 8200 must time out.
+   6379 and OpenBao 8200 must time out.
 4. Check the Cilium drop counters for unexpected denies, add missing clients
    to the template or `extraFrom`, update this matrix.
 5. Repeat with `namespaceIsolation.enabled=true`.

@@ -96,7 +96,6 @@
 {{- $on := dict
   "redis" (and $protect.enabled $redisOperator.enabled $redisHa.enabled)
   "openbao" (and $protect.enabled $openbao.enabled)
-  "etcd" (and $protect.enabled $fg.enabled)
   "elasticsearch" (and $protect.enabled (or $kissEck.enabled $kiss.enabled $oi.enabled))
   "solr" (and $protect.enabled $zac.enabled)
   "clamav" (and $protect.enabled (include "podiumd.clamav.enabled" $root))
@@ -177,10 +176,6 @@ spec:
                 values:
                   - openformulieren
                   - openinwoner
-        # Frank!Gateway dashboard login sessions (database 3).
-        - podSelector:
-            matchLabels:
-              app.kubernetes.io/component: frankgateway-oauth2-proxy
         # Replication between the Redis pods; with Sentinel also the sentinels,
         # which carry the same app label.
         - podSelector:
@@ -262,9 +257,6 @@ spec:
                 operator: In
                 values:
                   - frankgateway
-                  - frankgateway-seed
-                  - frankgateway-client-cert-sync
-                  - frankgateway-ssl-sync
                   - openbao-config
                   - openbao-token-renewal
                   # The Keycloak realm import job reads its client secrets.
@@ -290,47 +282,6 @@ spec:
     {{- /* Prometheus scrapes the metrics-only listener (openbao.serverTelemetry). */ -}}
     {{- include "podiumd.networkPolicy.monitoring" (dict "np" $np "ports" (list 9101)) }}
     {{- include "podiumd.networkPolicy.extra" (dict "peers" $extra.openbao "ports" (list 8200)) }}
-{{- end }}
-{{- if get $on "etcd" }}
----
-# Frank!Gateway etcd: the route configuration of every gateway class
-# (security review NW-02: no TLS, no authentication).
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: podiumd-frankgateway-etcd
-  namespace: {{ $root.Release.Namespace }}
-  labels:
-    {{- include "podiumd.labels" $root | nindent 4 }}
-spec:
-  podSelector:
-    matchLabels:
-      app.kubernetes.io/component: frankgateway-etcd
-  policyTypes:
-    - Ingress
-  ingress:
-    - from:
-        # The gateway pods and the dashboards (apisix-dashboard reads etcd).
-        - podSelector:
-            matchExpressions:
-              - key: app.kubernetes.io/component
-                operator: In
-                values:
-                  - frankgateway
-                  - frankgateway-dashboard
-                  - frankgateway-etcd
-      ports:
-        - protocol: TCP
-          port: 2379
-    # Peer traffic between the etcd members.
-    - from:
-        - podSelector:
-            matchLabels:
-              app.kubernetes.io/component: frankgateway-etcd
-      ports:
-        - protocol: TCP
-          port: 2380
-    {{- include "podiumd.networkPolicy.extra" (dict "peers" $extra.etcd "ports" (list 2379)) }}
 {{- end }}
 {{- if get $on "elasticsearch" }}
 ---
@@ -581,11 +532,9 @@ spec:
       {{- if get $on "solr" }}{{ $names = append $names "office-converter" }}{{ end }}
       {{- /* Frank!Gateway pods with their own, stricter policy are excluded by
              name, exactly the pods that policy selects: a classified instance
-             (frankgateway-networkpolicy.yaml), and a dashboard with its shim
-             (NW-03, frankgateway-dashboard-networkpolicy.yaml). Including them
-             here would let the whole namespace reach them again. An instance
-             without a class, and a dashboard without its policy, get no policy
-             of their own and so stay under namespace isolation. */ -}}
+             (frankgateway-networkpolicy.yaml). Including them here would let
+             the whole namespace reach them again. An instance without a class
+             gets no policy of its own and so stays under namespace isolation. */ -}}
       {{- if $fg.enabled }}
       {{- range $key, $override := $fg.instances }}
       {{- $inst := include "podiumd.frankgateway.instanceValues" (dict "root" $root "key" $key "override" $override) | fromYaml }}
@@ -594,21 +543,11 @@ spec:
       {{- if and $fgNp.enabled (include "podiumd.frankgateway.class" (dict "key" $key "instance" $inst)) }}
       {{- $names = append $names $instName }}
       {{- end }}
-      {{- if and (dig "dashboard" "enabled" false $inst) (dig "dashboard" "networkPolicy" "enabled" false $inst) }}
-      {{- $names = concat $names (list (printf "%s-dashboard" $instName) (printf "%s-shim" $instName)) }}
-      {{- end }}
       {{- end }}
       {{- end }}
       {{- end }}
       {{- with $names }}
       - key: app.kubernetes.io/name
-        operator: NotIn
-        values: {{ toJson . }}
-      {{- end }}
-      {{- $components := list }}
-      {{- if get $on "etcd" }}{{ $components = append $components "frankgateway-etcd" }}{{ end }}
-      {{- with $components }}
-      - key: app.kubernetes.io/component
         operator: NotIn
         values: {{ toJson . }}
       {{- end }}

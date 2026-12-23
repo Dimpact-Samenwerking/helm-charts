@@ -1,15 +1,14 @@
 -- openbao-client.lua
 --
--- TEMPORARY — a bridge from Frank!Gateway 1.1.0 (APISIX 3.16), where
--- $secret:// references do not cover this use. Frank!Gateway 1.3.1 runs APISIX
--- 3.21, which does; this file is deleted once native references are tested on
--- a cluster, not maintained. Do not build on its interface.
+-- Why the chart ships this instead of APISIX's own $secret://vault: that reads
+-- kv v1 answers only, and the OpenBao the chart configures uses kv v2.
 --
--- The one place the gateway talks to OpenBao from Lua. Both request-time
--- functions the chart ships are thin wrappers over this:
+-- The one place the gateway talks to OpenBao. What the chart ships on top of
+-- it are thin wrappers:
 --
 --   openbao-secret-header.lua   API key from OpenBao -> upstream header
 --   openbao-consumer-auth.lua   inbound consumer identity from OpenBao
+--   secret/openbao.lua          client certificates, as $secret://openbao
 --
 -- Environment (declared to nginx workers via nginx_config.main_configuration_
 -- snippet and set on the gateway container; see podiumd.frankgateway.config):
