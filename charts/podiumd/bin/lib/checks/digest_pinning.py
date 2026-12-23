@@ -1,7 +1,8 @@
 """Image digest-pinning checks for values.yaml.
 
-check_digest_pinning (filesystem only): every "image: {tag: ...}" in values.yaml must
-be "<version>@sha256:<64-hex>", so a tag can't drift and the text-based digest tooling
+check_digest_pinning (filesystem only): every "image: {tag: ...}" in values.yaml, and
+every registered image reference string (image_references), must be
+"<version>@sha256:<64-hex>", so a tag can't drift and the text-based digest tooling
 can see the pin. Exceptions (digest_pinning.exceptions in etc/settings.yaml):
 keycloak-operator operator.image and operator.config.keycloakImage (separate "sha:"
 field; a digest in "tag" would double it), eck-operator image (separate "digest:"
@@ -24,10 +25,9 @@ from lib.chart.pull_and_subchart_resolution import subchart_values
 from lib.chart.repo_and_path_resolution import RepoGroups
 from lib.chart.repo_and_path_resolution import global_repository_set
 from lib.chart.repo_and_path_resolution import paths_by_repository
-from lib.chart.repo_and_path_resolution import repository_group_key
+from lib.chart.repo_and_path_resolution import paths_to_groups
 from lib.chart.repo_and_path_resolution import subchart_template_text
 from lib.chart.values_tree_primitives import ValuesPath
-from lib.chart.values_tree_primitives import field_text
 from lib.chart.values_tree_primitives import find_dependency
 from lib.chart.values_tree_primitives import get_path
 from lib.chart.values_tree_primitives import resolve_values_path_source
@@ -40,6 +40,7 @@ from lib.render_scope import render_chart
 from lib.render_scope import rendered_chart_paths
 from lib.settings import digest_pinning_exceptions
 from lib.upgradedoc.app_version_and_image_paths import chart_image_paths
+from lib.upgradedoc.app_version_and_image_paths import find_image_and_version_paths
 from lib.upgradedoc.app_version_and_image_paths import find_image_tag_paths
 from lib.yaml_types import YamlMapping
 from lib.yaml_types import load_yaml_mapping
@@ -63,7 +64,7 @@ class SubchartImageFinding(NamedTuple):
 
 
 def repository_groups(chart_dir: Path, values: YamlMapping, deps: list[ChartDependency]) -> RepoGroups:
-    """{stripped_repo: [path, ...]} for every image/version path in values.yaml.
+    """{RepoGroupKey: [path, ...]} for every image/version path in values.yaml.
 
     Static: says nothing about whether the path renders. Never report consumer counts
     from this alone; see live_repository_groups.
@@ -106,14 +107,13 @@ def live_repository_groups(
 def global_image_usage(values: YamlMapping, repo_groups: RepoGroups) -> dict[ValuesPath, list[ValuesPath]]:
     """{def_path: [consumer_path, ...]} for every global.images.* entry.
 
-    Consumers are other paths with the same repository, excluding the definition itself.
+    Consumers are the other paths of the definition's repository group.
     """
+    group_of_path = paths_to_groups(repo_groups)
     usage: dict[ValuesPath, list[ValuesPath]] = {}
     for def_path, _tag in global_image_paths(values):
-        repo = field_text(values, def_path, "repository")
-        stripped = repository_group_key(repo) if isinstance(repo, str) and repo else None
-        consumers = [path for path in repo_groups.get(stripped, []) if path != def_path] if stripped else []
-        usage[def_path] = consumers
+        group = group_of_path.get(def_path)
+        usage[def_path] = [] if group is None else [path for path in repo_groups[group] if path != def_path]
     return usage
 
 
@@ -126,7 +126,7 @@ def non_global_shared_repo_groups(
     """
     claimed = global_repository_set(values, list(global_usage))
     shared = {repo: paths for repo, paths in repo_groups.items() if len(paths) > 1}
-    return {repo: paths for repo, paths in shared.items() if repo not in claimed}
+    return {group: paths for group, paths in shared.items() if group.repository not in claimed}
 
 
 def _print_path_list(chart_dir: Path, deps: list[ChartDependency], paths: list[ValuesPath]):
@@ -214,9 +214,9 @@ def _print_plain_shared(chart_dir: Path, deps: list[ChartDependency], plain_shar
         f"paths (not a declared global.images.* anchor — report only, bumping one still "
         f"affects every path listed under it):"
     )
-    for repo in sorted(plain_shared):
-        paths = plain_shared[repo]
-        print(f"  {repo} ({len(paths)} consumers):")
+    for group in sorted(plain_shared):
+        paths = plain_shared[group]
+        print(f"  {group} ({len(paths)} consumers):")
         _print_path_list(chart_dir, deps, paths)
 
 
@@ -229,7 +229,7 @@ def check_digest_pinning(chart_dir: Path):
         return True, "0 pin(s), 0 unpinned"
 
     values = load_yaml_mapping(values_path)
-    images = list(find_image_tag_paths(values))
+    images = find_image_and_version_paths(values, chart_dir_dependencies(chart_dir), chart_dir)
     exceptions = digest_pinning_exceptions(chart_dir)
 
     pinnable = [(path, tag) for path, tag in images if path not in exceptions]

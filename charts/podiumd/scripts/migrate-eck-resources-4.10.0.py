@@ -54,7 +54,9 @@ import argparse
 import copy
 import sys
 
+from migrate_common import Inserts
 from migrate_common import MigrationError
+from migrate_common import last_line
 from migrate_common import load_rt
 from migrate_common import load_safe
 from migrate_common import plain_scalar
@@ -84,23 +86,6 @@ def _get(node, path):
     return node
 
 
-def _last_line(node, start_line: int) -> int:
-    """The last line (0-based) a block node occupies, from ruamel's line info."""
-    last = start_line
-    if isinstance(node, CommentedMap):
-        for key, value in node.items():
-            key_line, _ = node.lc.key(key)
-            value_line, _ = node.lc.value(key)
-            last = max(last, key_line, value_line, _last_line(value, value_line))
-    elif isinstance(node, CommentedSeq):
-        for index, item in enumerate(node):
-            item_line, _ = node.lc.item(index)
-            last = max(last, item_line, _last_line(item, item_line))
-    elif isinstance(node, str) and "\n" in node.rstrip("\n"):
-        last = max(last, start_line + node.rstrip("\n").count("\n") + 1)
-    return last
-
-
 def _child_col(mapping: CommentedMap, parent_col: int) -> int:
     """The column of a mapping's keys; parent column + 2 for an empty one."""
     for key in mapping:
@@ -128,24 +113,6 @@ def _emit(value, col: int, offset: int) -> list[str]:
     return lines
 
 
-class Inserts:
-    """Lines to insert after given 0-based lines, applied bottom-up."""
-
-    def __init__(self) -> None:
-        self.ops: list[tuple[int, list[str]]] = []
-
-    def after(self, line: int, new: list[str]) -> None:
-        self.ops.append((line, new))
-
-    def apply(self, lines: list[str]) -> list[str]:
-        """Bottom-up; inserts after the same line keep the order they were added in."""
-        out = list(lines)
-        ordered = sorted(enumerate(self.ops), key=lambda op: (op[1][0], op[0]), reverse=True)
-        for _, (line, new) in ordered:
-            out[line + 1:line + 1] = new
-        return out
-
-
 def _ensure(parent: CommentedMap, parent_line: int, parent_col: int, missing: dict, ins: Inserts, offset: int,
             where: str) -> None:
     """Add the keys of `missing` that `parent` (at path `where`) lacks, recursing into existing mappings.
@@ -167,7 +134,7 @@ def _ensure(parent: CommentedMap, parent_line: int, parent_col: int, missing: di
             # Block lines after a {...} mapping do not parse.
             if parent.fa.flow_style():
                 raise MigrationError(f"{where} is a flow-style mapping ({{...}}); add the resources by hand")
-            last = _last_line(parent, parent_line)
+            last = last_line(parent, parent_line)
             ins.after(last, _emit({key: value}, _child_col(parent, parent_col), offset))
 
 
@@ -218,7 +185,7 @@ def _ensure_container(spec: CommentedMap, name: str, resources: dict, ins: Inser
                     ins, offset, f"{where}.containers[{name}]")
             return
     dash_col = key_col + offset
-    ins.after(_last_line(containers, key_line), _emit([{"name": name, "resources": resources}], dash_col, offset))
+    ins.after(last_line(containers, key_line), _emit([{"name": name, "resources": resources}], dash_col, offset))
 
 
 def _expected_container(spec: dict, name: str, resources: dict) -> None:

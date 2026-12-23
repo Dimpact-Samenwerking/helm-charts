@@ -17,6 +17,7 @@ import yaml
 
 from dep_helpers import make_dep
 
+from lib.chart.repo_and_path_resolution import RepoGroupKey
 from tests.fixture_data import write_chart_dependencies
 from tests.fixture_data import write_values_text
 
@@ -426,4 +427,6 @@ def test_live_repository_groups_drops_dead_consumer_paths(libdigestpinningcheck:
 
     live = libdigestpinningcheck.live_repository_groups(tmp_path, deps, values, rendered_paths)
 
-    assert live == {"library/redis": [("global", "images", "redis")]}  # only the (always-live) definition survives
+    assert live == {
+        RepoGroupKey("library/redis"): [("global", "images", "redis")]
+    }  # only the (always-live) definition survives

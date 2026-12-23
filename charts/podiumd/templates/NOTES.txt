@@ -3,6 +3,53 @@ PodiumD {{ .Chart.AppVersion }} installed as release {{ .Release.Name }} in name
   helm -n {{ .Release.Namespace }} status {{ .Release.Name }}
   kubectl -n {{ .Release.Namespace }} get pods
 
+{{- $hookApps := list }}
+{{- range $alias := splitList " " (include "podiumd.maykinConfigJobApps" .) }}
+{{- $found := include "podiumd.maykinConfigJob" (dict "root" $ "alias" $alias) | fromYaml }}
+{{- if and $found (not $found.plain) }}
+{{- $hookApps = append $hookApps $alias }}
+{{- end }}
+{{- end }}
+{{- if $hookApps }}
+
+WARNING: sub-chart configuration Jobs (podiumd-chart-50)
+--------------------------------------------------------
+  These apps set <app>.configuration.job.enabled: true, so their
+  setup_configuration runs as the sub-chart's own Job instead of podiumd's
+  parallel one, and without OTEL_SERVICE_NAME (podiumd-chart-65). Remove the
+  key to let podiumd run it:
+{{- range $hookApps }}
+    {{ . }}.configuration.job.enabled
+{{- end }}
+{{- end }}
+
+{{- $noClusterName := include "podiumd.allowedHostsWithoutClusterName" . | fromYamlArray }}
+{{- if $noClusterName }}
+
+WARNING: cluster names refused (podiumd-chart-49)
+-------------------------------------------------
+  These apps answer 400 to one of their Services' cluster names, because
+  their settings.allowedHosts does not cover it. Add ".svc.cluster.local", as
+  the chart default has it, or the listed name to <app>.settings.allowedHosts:
+{{- range $noClusterName }}
+    {{ . }}
+{{- end }}
+{{- end }}
+
+{{- $noGracefulStop := include "podiumd.withoutUwsgiGracefulStop" . | fromYamlArray }}
+{{- if $noGracefulStop }}
+
+WARNING: uWSGI stops without finishing requests (podiumd-chart-56)
+------------------------------------------------------------------
+  These apps set their own extraEnvVars without the chart's
+  UWSGI_HOOK_MASTER_START entry, so a rolling restart cuts their requests in
+  progress (502). Add this entry to each list below:
+      - name: UWSGI_HOOK_MASTER_START
+        value: "unix_signal:15 gracefully_kill_them_all"
+{{- range $noGracefulStop }}
+    {{ . }}.extraEnvVars
+{{- end }}
+{{- end }}
 {{- if .Values.frankgateway.enabled }}
 
 Frank!Gateway

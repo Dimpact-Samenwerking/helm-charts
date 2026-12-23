@@ -3,6 +3,7 @@
 from types import ModuleType
 from typing import NamedTuple
 
+from lib.chart.repo_and_path_resolution import RepoGroupKey
 from tests.fixture_data import SHA256_A
 from tests.fixture_data import SHA256_B
 from tests.fixture_data import SHA256_C
@@ -179,8 +180,8 @@ def test_find_images_manifest_faulty_headers_correct_sidecar_header_is_not_flagg
         ("redis-operator", "redis-ha", "image"): "8.6.6",
     }
     repo_map = {
-        "redis-operator": ("redis-operator", "redisOperator", "imageTag"),
-        "redis-ha": ("redis-operator", "redis-ha", "image"),
+        RepoGroupKey("redis-operator"): ("redis-operator", "redisOperator", "imageTag"),
+        RepoGroupKey("redis-ha"): ("redis-operator", "redis-ha", "image"),
     }
     canonical_names = {"redis-operator - redis": ("redis-operator", "redis-ha", "image")}
 
@@ -212,8 +213,8 @@ def test_find_images_manifest_faulty_headers_sidecar_sharing_parents_plain_heade
         ("redis-operator", "redis-ha", "image"): "8.6.6",
     }
     repo_map = {
-        "redis-operator": ("redis-operator", "redisOperator", "imageTag"),
-        "redis-ha": ("redis-operator", "redis-ha", "image"),
+        RepoGroupKey("redis-operator"): ("redis-operator", "redisOperator", "imageTag"),
+        RepoGroupKey("redis-ha"): ("redis-operator", "redis-ha", "image"),
     }
     canonical_names = {"redis-operator - redis": ("redis-operator", "redis-ha", "image")}
 
@@ -232,7 +233,7 @@ def test_find_images_manifest_faulty_headers_sidecar_header_naming_wrong_compone
     entries = [{"name": "redis-ha", "version": "8.6.6"}]
     entry_line_indices = _entry_line_indices(lines)
     current_paths = {("redis-operator", "redis-ha", "image"): "8.6.6"}
-    repo_map = {"redis-ha": ("redis-operator", "redis-ha", "image")}
+    repo_map = {RepoGroupKey("redis-ha"): ("redis-operator", "redis-ha", "image")}
     canonical_names = {"redis-operator - redis": ("redis-operator", "redis-ha", "image")}
 
     problems = libupgradedocmanifestordering.find_faulty_manifest_headers(
@@ -252,7 +253,7 @@ def test_find_images_manifest_faulty_headers_digest_changed_sidecar_not_flagged(
     entries = [{"name": "redis-ha", "version": "8.6.6"}]
     entry_line_indices = _entry_line_indices(lines)
     current_paths = {("redis-operator", "redis-ha", "image"): "8.6.6"}
-    repo_map = {"redis-ha": ("redis-operator", "redis-ha", "image")}
+    repo_map = {RepoGroupKey("redis-ha"): ("redis-operator", "redis-ha", "image")}
     canonical_names = {"redis-operator - redis": ("redis-operator", "redis-ha", "image")}
 
     problems = libupgradedocmanifestordering.find_faulty_manifest_headers(
@@ -289,14 +290,14 @@ def test_find_images_manifest_faulty_headers_primary_entry_never_checked(
         ("zgw-office-addin", "backend", "image"): "0.11.0",
     }
     repo_map = {
-        "infonl/zgw-office-addin-frontend": ("zgw-office-addin", "frontend", "image"),
-        "infonl/zgw-office-addin-backend": ("zgw-office-addin", "backend", "image"),
+        RepoGroupKey("infonl/zgw-office-addin-frontend"): ("zgw-office-addin", "frontend", "image"),
+        RepoGroupKey("infonl/zgw-office-addin-backend"): ("zgw-office-addin", "backend", "image"),
     }
     # Both entries resolve via repo_map, so the empty result proves the primary exemption, not a skip.
     for entry in entries:
-        path = libupgradedocappversion.resolve_entry_image_path(entry["name"], current_paths, repo_map)
+        path = libupgradedocappversion.resolve_entry_image_path(entry, current_paths, repo_map)
         assert path is not None
-        assert path == repo_map[entry["name"]]
+        assert path == repo_map[RepoGroupKey(entry["name"])]
         assert libchartregisteredpaths.is_primary_image_path(path, deps) is True
 
     problems = libupgradedocmanifestordering.find_faulty_manifest_headers(
@@ -330,7 +331,7 @@ def test_find_images_manifest_faulty_headers_orphan_top_level_block_is_exempt(
     entries = [{"name": "keycloak/keycloak", "version": "26.7.2"}]
     entry_line_indices = _entry_line_indices(lines)
     current_paths = {("keycloak", "image"): "26.7.2"}
-    repo_map = {"keycloak/keycloak": ("keycloak", "image")}
+    repo_map = {RepoGroupKey("keycloak/keycloak"): ("keycloak", "image")}
 
     problems = libupgradedocmanifestordering.find_faulty_manifest_headers(
         libupgradedocmanifestordering.ParsedManifest(entries, entry_line_indices, lines),
@@ -354,7 +355,7 @@ def test_find_images_manifest_faulty_headers_version_paths_for_primary_is_exempt
     entries = [{"name": "opstree/redis-operator", "version": "0.26.0"}]
     entry_line_indices = _entry_line_indices(lines)
     current_paths = {("redis-operator", "redisOperator", "imageTag"): "0.26.0"}
-    repo_map = {"opstree/redis-operator": ("redis-operator", "redisOperator", "imageTag")}
+    repo_map = {RepoGroupKey("opstree/redis-operator"): ("redis-operator", "redisOperator", "imageTag")}
 
     problems = libupgradedocmanifestordering.find_faulty_manifest_headers(
         libupgradedocmanifestordering.ParsedManifest(entries, entry_line_indices, lines),
@@ -406,7 +407,7 @@ class _TwoComponentManifest(NamedTuple):
     text: str
     deps: list[dict[str, str]]
     values: dict[str, dict[str, dict[str, str]]]
-    repo_map: dict[str, tuple[str, ...]]
+    repo_map: dict[RepoGroupKey, tuple[str, ...]]
 
 
 def _images_manifest_two_component_fixture() -> _TwoComponentManifest:
@@ -427,8 +428,8 @@ def _images_manifest_two_component_fixture() -> _TwoComponentManifest:
     ]
     values = {"redis-operator": {"redisOperator": {"imageTag": "0.26.0"}}, "zac": {"image": {"tag": "5.4.4"}}}
     repo_map = {
-        "infonl/zaakafhandelcomponent": ("zac", "image"),
-        "opstree/redis-operator": ("redis-operator", "redisOperator", "imageTag"),
+        RepoGroupKey("infonl/zaakafhandelcomponent"): ("zac", "image"),
+        RepoGroupKey("opstree/redis-operator"): ("redis-operator", "redisOperator", "imageTag"),
     }
     return _TwoComponentManifest(text, deps, values, repo_map)
 
@@ -481,8 +482,8 @@ def test_sort_images_manifest_entries_inserts_missing_blank_line_between_groups(
     ]
     values = {"zac": {"image": {"tag": "5.4.4"}}, "redis-operator": {"redisOperator": {"imageTag": "0.26.0"}}}
     repo_map = {
-        "infonl/zaakafhandelcomponent": ("zac", "image"),
-        "opstree/redis-operator": ("redis-operator", "redisOperator", "imageTag"),
+        RepoGroupKey("infonl/zaakafhandelcomponent"): ("zac", "image"),
+        RepoGroupKey("opstree/redis-operator"): ("redis-operator", "redisOperator", "imageTag"),
     }
 
     new_text, moved = libupgradedocmanifestordering.sort_images_manifest_entries(
@@ -513,8 +514,8 @@ def test_sort_images_manifest_entries_group_moved_to_end_leaves_no_trailing_blan
     deps = [{"name": "internetaakafhandeling", "alias": "ita", "version": "3.3.4"}]
     values = {"ita": {"web": {"image": {"tag": "3.3.4"}}, "poller": {"image": {"tag": "3.3.4"}}}}
     repo_map = {
-        "interne-taak-afhandeling/internetaakafhandeling.web": ("ita", "web", "image"),
-        "interne-taak-afhandeling/internetaakafhandeling.poller": ("ita", "poller", "image"),
+        RepoGroupKey("interne-taak-afhandeling/internetaakafhandeling.web"): ("ita", "web", "image"),
+        RepoGroupKey("interne-taak-afhandeling/internetaakafhandeling.poller"): ("ita", "poller", "image"),
     }
 
     new_text, moved = libupgradedocmanifestordering.sort_images_manifest_entries(
@@ -547,9 +548,9 @@ def test_sort_images_manifest_entries_moves_shared_group_as_one_unit(libupgraded
         "redis-operator": {"redisOperator": {"imageTag": "0.26.0"}},
     }
     repo_map = {
-        "opstree/redis-operator": ("redis-operator", "redisOperator", "imageTag"),
-        "infonl/zgw-office-addin-frontend": ("zgw-office-addin", "frontend", "image"),
-        "infonl/zgw-office-addin-backend": ("zgw-office-addin", "backend", "image"),
+        RepoGroupKey("opstree/redis-operator"): ("redis-operator", "redisOperator", "imageTag"),
+        RepoGroupKey("infonl/zgw-office-addin-frontend"): ("zgw-office-addin", "frontend", "image"),
+        RepoGroupKey("infonl/zgw-office-addin-backend"): ("zgw-office-addin", "backend", "image"),
     }
 
     new_text, moved = libupgradedocmanifestordering.sort_images_manifest_entries(
@@ -590,9 +591,9 @@ def test_sort_images_manifest_entries_collapses_internal_blank_lines_even_withou
         "redis-operator": {"redisOperator": {"imageTag": "0.26.0"}},
     }
     repo_map = {
-        "infonl/zgw-office-addin-frontend": ("zgw-office-addin", "frontend", "image"),
-        "infonl/zgw-office-addin-backend": ("zgw-office-addin", "backend", "image"),
-        "opstree/redis-operator": ("redis-operator", "redisOperator", "imageTag"),
+        RepoGroupKey("infonl/zgw-office-addin-frontend"): ("zgw-office-addin", "frontend", "image"),
+        RepoGroupKey("infonl/zgw-office-addin-backend"): ("zgw-office-addin", "backend", "image"),
+        RepoGroupKey("opstree/redis-operator"): ("redis-operator", "redisOperator", "imageTag"),
     }
 
     new_text, moved = libupgradedocmanifestordering.sort_images_manifest_entries(
@@ -636,10 +637,10 @@ def test_sort_images_manifest_entries_collapses_between_separately_headered_side
         "redis-operator": {"redisOperator": {"imageTag": "0.26.0"}},
     }
     repo_map = {
-        "keycloak/keycloak": ("keycloak-operator", "operator", "config", "keycloakImage"),
-        "postgres": ("keycloak-operator", "job", "postgres", "image"),
-        "python": ("keycloak-operator", "job", "python", "image"),
-        "opstree/redis-operator": ("redis-operator", "redisOperator", "imageTag"),
+        RepoGroupKey("keycloak/keycloak"): ("keycloak-operator", "operator", "config", "keycloakImage"),
+        RepoGroupKey("postgres"): ("keycloak-operator", "job", "postgres", "image"),
+        RepoGroupKey("python"): ("keycloak-operator", "job", "python", "image"),
+        RepoGroupKey("opstree/redis-operator"): ("redis-operator", "redisOperator", "imageTag"),
     }
 
     new_text, moved = libupgradedocmanifestordering.sort_images_manifest_entries(
@@ -695,8 +696,8 @@ def test_sort_images_manifest_entries_global_entry_sorts_first_not_last(libupgra
         "redis-operator": {"redisOperator": {"imageTag": "0.26.0"}},
     }
     repo_map = {
-        "curlimages/curl": ("global", "images", "curl"),
-        "opstree/redis-operator": ("redis-operator", "redisOperator", "imageTag"),
+        RepoGroupKey("curlimages/curl"): ("global", "images", "curl"),
+        RepoGroupKey("opstree/redis-operator"): ("redis-operator", "redisOperator", "imageTag"),
     }
 
     new_text, moved = libupgradedocmanifestordering.sort_images_manifest_entries(
@@ -729,10 +730,10 @@ def test_sort_images_manifest_entries_multiple_global_images_use_their_own_real_
         '  version: "1.38.0-glibc"\n'
     )
     repo_map = {
-        "redis": ("global", "images", "redis"),
-        "curlimages/curl": ("global", "images", "curl"),
-        "nginxinc/nginx-unprivileged": ("global", "images", "nginx"),
-        "library/busybox": ("global", "images", "busybox"),
+        RepoGroupKey("redis"): ("global", "images", "redis"),
+        RepoGroupKey("curlimages/curl"): ("global", "images", "curl"),
+        RepoGroupKey("nginxinc/nginx-unprivileged"): ("global", "images", "nginx"),
+        RepoGroupKey("library/busybox"): ("global", "images", "busybox"),
     }
 
     new_text, _moved = libupgradedocmanifestordering.sort_images_manifest_entries(
@@ -795,12 +796,12 @@ def test_images_manifest_display_name_positions_matches_entry_positions_order(
         "kiss": {"image": {"tag": "3.0.0"}, "crawler": {"image": {"tag": "1.0.0"}}},
     }
     repo_map = {
-        "opstree/redis-operator": ("redis-operator", "redisOperator", "imageTag"),
-        "elasticsearch/elasticsearch": ("kiss-eck", "eck-elasticsearch", "version"),
-        "kibana/kibana": ("kiss-eck", "eck-kibana", "version"),
-        "enterprise-search/enterprise-search": ("kiss-eck", "eck-enterprise-search", "version"),
-        "klantinteractie-servicesysteem/kiss-frontend": ("kiss", "image"),
-        "integrations/crawler": ("kiss", "crawler", "image"),
+        RepoGroupKey("opstree/redis-operator"): ("redis-operator", "redisOperator", "imageTag"),
+        RepoGroupKey("elasticsearch/elasticsearch"): ("kiss-eck", "eck-elasticsearch", "version"),
+        RepoGroupKey("kibana/kibana"): ("kiss-eck", "eck-kibana", "version"),
+        RepoGroupKey("enterprise-search/enterprise-search"): ("kiss-eck", "eck-enterprise-search", "version"),
+        RepoGroupKey("klantinteractie-servicesysteem/kiss-frontend"): ("kiss", "image"),
+        RepoGroupKey("integrations/crawler"): ("kiss", "crawler", "image"),
     }
     canonical_names = {
         "kiss - crawler": ("kiss", "crawler", "image"),
@@ -830,8 +831,8 @@ def test_images_manifest_display_name_positions_ambiguous_name_keeps_first_posit
     deps = [{"name": "eck-stack", "alias": "kiss-eck", "version": "1.0.0"}]
     values = {"kiss-eck": {"eck-elasticsearch": {"version": "8.19.19"}, "eck-kibana": {"version": "8.19.19"}}}
     repo_map = {
-        "elasticsearch/elasticsearch": ("kiss-eck", "eck-elasticsearch", "version"),
-        "kibana/kibana": ("kiss-eck", "eck-kibana", "version"),
+        RepoGroupKey("elasticsearch/elasticsearch"): ("kiss-eck", "eck-elasticsearch", "version"),
+        RepoGroupKey("kibana/kibana"): ("kiss-eck", "eck-kibana", "version"),
     }
 
     display_positions = libupgradedocmanifestordering.manifest_name_positions(
@@ -859,8 +860,8 @@ def test_sort_images_manifest_entries_no_blank_lines_no_reorder_is_truly_unchang
     ]
     values = {"redis-operator": {"redisOperator": {"imageTag": "0.26.0"}}, "zac": {"image": {"tag": "5.4.4"}}}
     repo_map = {
-        "opstree/redis-operator": ("redis-operator", "redisOperator", "imageTag"),
-        "infonl/zaakafhandelcomponent": ("zac", "image"),
+        RepoGroupKey("opstree/redis-operator"): ("redis-operator", "redisOperator", "imageTag"),
+        RepoGroupKey("infonl/zaakafhandelcomponent"): ("zac", "image"),
     }
 
     new_text, moved = libupgradedocmanifestordering.sort_images_manifest_entries(
@@ -988,7 +989,7 @@ def test_paths_by_repository_joins_a_namespace_only_registry_field(libchartrepoa
         None, [], values, [("zaakbrug", "image"), ("mi", "image"), ("keycloak-operator", "initImage")]
     )
     assert groups == {
-        "wearefrank/zaakbrug": [("zaakbrug", "image")],
-        "azure-cli": [("mi", "image")],
-        "library/python": [("keycloak-operator", "initImage")],
+        RepoGroupKey("wearefrank/zaakbrug"): [("zaakbrug", "image")],
+        RepoGroupKey("azure-cli"): [("mi", "image")],
+        RepoGroupKey("library/python"): [("keycloak-operator", "initImage")],
     }
