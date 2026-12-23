@@ -87,7 +87,7 @@ spec:
           port: {{ $fg.tls.port }}
         {{- end }}
     {{- end }}
-    # Admin API: only the pods that call it, the seed hook Job and the two
+    # Admin API: only the pods that call it, the seed Job and the two
     # sync CronJobs (NW-05). The dashboard reads and writes etcd directly and
     # never calls the Admin API.
     - from:

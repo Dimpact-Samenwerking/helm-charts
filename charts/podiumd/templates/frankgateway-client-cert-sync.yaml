@@ -11,7 +11,7 @@
 
   For every instance that declares `clientCertificates`, a ConfigMap with the
   sync script (podiumd.frankgateway.clientCertSyncScript) and a CronJob that
-  runs it on `clientCertSync.schedule`. The seed hook mounts the same ConfigMap
+  runs it on `clientCertSync.schedule`. The seed Job mounts the same ConfigMap
   and runs the script at deploy time, before the routes.
 
   Why this exists at all: the gateway presents these certificates to external
@@ -21,9 +21,8 @@
   the source of truth and this keeps the copy in etcd current — a rotation in
   OpenBao is live within one schedule tick, with no redeploy.
 
-  The ConfigMap is a regular release resource, not a hook: post-install hooks
-  run after the release's resources exist, so the seed Job can mount it on a
-  first install too.
+  The ConfigMap is a regular release resource, like the seed Job that mounts
+  it.
 */ -}}
 {{- $root := . }}
 {{- range $key, $override := .Values.frankgateway.instances }}

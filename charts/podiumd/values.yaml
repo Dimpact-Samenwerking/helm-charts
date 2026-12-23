@@ -5440,7 +5440,7 @@ frankgateway:
         cpu: 500m
         memory: 512Mi
 
-  # The seed hook: one post-install/post-upgrade Job per instance that PUTs
+  # The seed Job: one Job per instance and deploy that PUTs
   # everything the instance needs in etcd through its Admin API — the routes
   # from `instances.<class>.routes`, the prometheus global rule and the
   # data-plane certificate. Idempotent: PUTs overwrite, so every deploy
@@ -5471,7 +5471,7 @@ frankgateway:
   # native references are tested on a cluster: a CronJob per instance reads
   # `<mount>/<openbaoPath>` (fields `cert`, `key`) with the reader token and
   # PUTs it as APISIX SSL object `client-<name>` (type client). A rotation in
-  # OpenBao is live within one schedule tick, with no redeploy. The seed hook
+  # OpenBao is live within one schedule tick, with no redeploy. The seed Job
   # runs the same sync at deploy time, BEFORE the routes, because APISIX
   # rejects a route whose client_cert_id does not exist yet.
   #

@@ -694,7 +694,7 @@ Usage: {{ include "podiumd.frankgateway.openbaoEnv" (dict "root" $root "instance
 {{/*
 Frank!Gateway — wait for one instance's Admin API. Shared by every script that
 talks to it, because the gateway may still be rolling when a hook or CronJob
-fires. Exits 1 after 30 x 5 s.
+fires. Exits 1 after 30 x 5 s; the seed Job's backoffLimit then retries.
 
 Usage (inside a script body): {{ include "podiumd.frankgateway.adminWait" (dict "name" $name) }}
 */}}
@@ -709,7 +709,7 @@ done
 {{/*
 Frank!Gateway — seed.sh for one instance: everything that has to be in etcd
 before the instance can serve, PUT idempotently through the Admin API by the
-post-install/post-upgrade hook Job (frankgateway-seed-job.yaml).
+seed Job (frankgateway-seed-job.yaml).
 
 Order matters:
   1. client certs     — SSL objects from OpenBao; a route whose client_cert_id
@@ -814,7 +814,7 @@ exit ${rc}
 
 {{/*
 Frank!Gateway — sync.sh that pulls one instance's client certificates from
-OpenBao into APISIX SSL objects (type client), run by the seed hook at deploy
+OpenBao into APISIX SSL objects (type client), run by the seed Job at deploy
 time and by the <instance>-client-cert-sync CronJob afterwards.
 
 Why a job and not `$secret://`: on APISIX 3.16 (Frank!Gateway 1.1.0) a secret

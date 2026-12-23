@@ -42,7 +42,7 @@ environment. It replaces:
 Runtime components when enabled. Everything except etcd is **per traffic
 class**: enabling Frank!Gateway renders one set of objects for each of
 `inway`, `outway` and `internal`, named `frankgateway-<class>` with their
-`-admin-credentials`, `-config` and `-seed` companions. There is no unsuffixed
+`-admin-credentials`, `-config`, `-seed-script` and `-seed-<revision>` companions. There is no unsuffixed
 `frankgateway` object. `<class>` below stands for whichever of the three is
 meant:
 
@@ -489,7 +489,7 @@ The full procedure, with commands, is
   the gateway as three per-traffic-class instances (inway / outway / internal),
   with the architecture diagram, the NetworkPolicy model and the footprint.
 - [`frankgateway-routes.md`](frankgateway-routes.md) — writing routes in
-  values: the shape, the seed hook, prune, the reference bodies, client
+  values: the shape, the seed Job, prune, the reference bodies, client
   certificates and consumer identities.
 - [`frankgateway-split-exploration.md`](frankgateway-split-exploration.md) — the
   feasibility assessment the three-class design came from (historical).

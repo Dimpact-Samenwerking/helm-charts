@@ -44,10 +44,12 @@ This describes 4.9.3 and earlier. The next release retires etcd — see
 [Changing in the next release](frankgateway-BASICS.md#changing-in-the-next-release).
 
 APISIX runs in traditional (etcd) mode and reads no route files; the only way
-in is the Admin API. The chart's **seed hook** does that: one
-post-install/post-upgrade Job per class, `frankgateway-<class>-seed`, with the
-rendered bodies in the ConfigMap of the same name. It runs after the gateway
-pods are up (it waits for the class's Admin API), and it does, in order:
+in is the Admin API. The chart's **seed Job** does that: one Job per class and
+deploy, `frankgateway-<class>-seed-<revision>`, with the rendered bodies in the
+ConfigMap `frankgateway-<class>-seed-script`. It is a plain Job, not a Helm
+hook, so `helm install` and `helm upgrade` do not wait for it. It starts with
+the gateway, waits for the class's Admin API, and `job.backoffLimit` retries a
+run that finds the gateway or OpenBao not ready yet. It does, in order:
 
 1. the routes — one idempotent `PUT` per id; zero routes is a valid state and
    the Job still succeeds,
@@ -63,7 +65,8 @@ route is put back to what values say. Settings live under `frankgateway.seed`
 `job.ttlSecondsAfterFinished`), and can be overridden per instance like every
 shared key.
 
-Check a run with `kubectl -n podiumd logs job/frankgateway-<class>-seed`: it
+Check a run with `kubectl -n podiumd logs job/frankgateway-<class>-seed-<revision>`
+(`helm -n podiumd status podiumd` gives the revision): it
 prints one `seed: routes/<id> -> 2xx` line per route, and the Admin API's answer
 when one is rejected. The chart's NOTES also list any enabled class that has no
 routes at all — such a class answers 404 to everything.

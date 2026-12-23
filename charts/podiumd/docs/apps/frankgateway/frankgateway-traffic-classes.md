@@ -171,7 +171,7 @@ Deployment — so anything addressing the gateway must name the class it means:
 | Service (data plane :9080, Admin API :9180) | `frankgateway-<class>` |
 | Admin API credentials | `frankgateway-<class>-admin-credentials` |
 | Gateway config (`config.yaml`) | `frankgateway-<class>-config` |
-| Seed hook Job + ConfigMap | `frankgateway-<class>-seed`, `-seed` |
+| Seed Job + ConfigMap | `frankgateway-<class>-seed-<revision>`, `-seed-script` |
 | etcd prefix | `/frankgateway-<class>` |
 
 The shared etcd StatefulSet (`frankgateway-etcd`) is the one object that is not

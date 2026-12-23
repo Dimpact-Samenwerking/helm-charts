@@ -1,13 +1,22 @@
 {{- if .Values.frankgateway.enabled }}
 {{- /*
-  Frank!Gateway — the seed hook: one ConfigMap + Job per enabled instance.
+  Frank!Gateway — the seed Job: one ConfigMap + Job per enabled instance.
 
   Everything the instance needs in etcd before it can serve — its client
   certificates from OpenBao, its routes, the prometheus global rule and the
   data-plane certificate — is PUT idempotently
   through the Admin API by seed.sh (podiumd.frankgateway.seedScript).
-  Post-install/post-upgrade, so it runs after the gateway is (re)deployed; PUTs
+  A plain Job, not a post-install/post-upgrade hook: hooks run one after
+  another and hold `helm install` and `helm upgrade` (podiumd-chart-33). It
+  starts with the gateway and waits for the Admin API (adminWait), and
+  backoffLimit retries a run that still finds the gateway or OpenBao not ready.
+  The name carries the release revision, so every deploy runs it again (a Job's
+  pod template cannot change) and Helm removes the previous one. PUTs
   overwrite, so re-runs are safe.
+
+  The ConfigMap is `-seed-script`, not `-seed`: the 4.10 hook ConfigMap
+  `-seed` is not release-tracked, and Helm refuses to take over a resource of
+  that name.
 
   Routes come from values ONLY: `frankgateway.instances.<class>.routes` is a
   map of route id -> Admin API route body, and the chart ships none. Each body
@@ -27,15 +36,11 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ $name }}-seed
+  name: {{ $name }}-seed-script
   namespace: {{ $root.Release.Namespace }}
   labels:
     {{- include "podiumd.labels" $root | nindent 4 }}
     app.kubernetes.io/component: frankgateway-seed
-  annotations:
-    "helm.sh/hook": post-install,post-upgrade
-    "helm.sh/hook-weight": "-5"
-    "helm.sh/hook-delete-policy": before-hook-creation
 data:
   seed.sh: |
 {{ include "podiumd.frankgateway.seedScript" (dict "root" $root "instance" $fg "name" $name) | indent 4 }}
@@ -47,19 +52,15 @@ data:
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: {{ $name }}-seed
+  name: {{ $name }}-seed-{{ $root.Release.Revision }}
   namespace: {{ $root.Release.Namespace }}
   labels:
     {{- include "podiumd.labels" $root | nindent 4 }}
     app.kubernetes.io/component: frankgateway-seed
-  annotations:
-    "helm.sh/hook": post-install,post-upgrade
-    "helm.sh/hook-weight": "0"
-    "helm.sh/hook-delete-policy": before-hook-creation
 spec:
   backoffLimit: {{ $fg.seed.job.backoffLimit }}
   # Keep the Job around briefly after success so the per-route result log stays
-  # readable; the next deploy replaces it (before-hook-creation).
+  # readable; the next deploy removes it.
   ttlSecondsAfterFinished: {{ $fg.seed.job.ttlSecondsAfterFinished }}
   template:
     metadata:
@@ -115,7 +116,7 @@ spec:
             sizeLimit: 16Mi
         - name: seed
           configMap:
-            name: {{ $name }}-seed
+            name: {{ $name }}-seed-script
         {{- if $certs }}
         - name: client-cert-sync
           configMap:

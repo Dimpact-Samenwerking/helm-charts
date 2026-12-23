@@ -298,8 +298,10 @@ Check each of these:
    valid certificate; an uploader can log in through Keycloak and write. The
    full list is
    [§6 Verification](frankgateway-openbao.md#6-verification).
-2. **Seed Jobs:** `kubectl --context <ctx> -n <ns> get jobs` — every
-   `frankgateway-<class>-seed` completed; its log names each route it applied.
+2. **Seed Jobs:** `kubectl --context <ctx> -n <ns> get jobs -l
+   app.kubernetes.io/component=frankgateway-seed` — every
+   `frankgateway-<class>-seed-<revision>` completed; its log names each route
+   it applied. `helm install` and `helm upgrade` do not wait for them.
 3. **Gateways:** `kubectl --context <ctx> -n <ns> get pods -l
    app.kubernetes.io/component=frankgateway` — all Running, on every class.
 4. **A real call** through a key-bearing route (BAG or KVK on the outway)
