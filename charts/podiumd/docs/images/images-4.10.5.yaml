@@ -4,21 +4,20 @@
 #
 # Changes:
 #   1. nginx-unprivileged 1.31.11 (digest changed).
-#   2. postgres 16.16-alpine (digest changed).
-#   3. k8s 1.37.4 -> 1.38.0.
-#   4. keycloak.image 26.8.3 -> 26.8.4.
-#   5. keycloak - keycloak-config-cli 6.5.1-26.5.5 -> 6.6.0-26.8.1.
-#   6. keycloak-operator 26.8.3 -> 26.8.4.
-#   7. keycloak-operator - python 3.15.3-slim (digest changed).
-#   8. redis-operator v0.27.0 -> v0.28.1 (chart 0.27.0 -> 0.28.1).
-#   9. kiss-eck.eck-elasticsearch.image 8.19.26 -> 8.19.27.
-#   10. kiss-eck.eck-enterprise-search.image 8.19.26 -> 8.19.27.
-#   11. kiss-eck.eck-kibana.image 8.19.26 -> 8.19.27.
-#   12. kiss 3.2.2 -> 3.3.0 (chart 3.2.2 -> 3.3.0).
-#   13. clamav - clamav_exporter v2.1.14 -> v2.1.16.
-#   14. frankgateway - oauth2-proxy v7.15.5 -> v7.15.6.
-#   15. mi 2.93.0 -> 2.94.1.
-#   16. openbao 2.7.3 -> 2.7.4 (chart 0.30.8 -> 0.30.9).
+#   2. k8s 1.37.4 -> 1.38.0.
+#   3. keycloak.image 26.8.3 -> 26.8.4.
+#   4. keycloak - keycloak-config-cli 6.5.1-26.5.5 -> 6.6.0-26.8.1.
+#   5. keycloak-operator 26.8.3 -> 26.8.4.
+#   6. keycloak-operator - python 3.15.3-slim (digest changed).
+#   7. redis-operator v0.27.0 -> v0.28.1 (chart 0.27.0 -> 0.28.1).
+#   8. kiss-eck.eck-elasticsearch.image 8.19.26 -> 8.19.27.
+#   9. kiss-eck.eck-enterprise-search.image 8.19.26 -> 8.19.27.
+#   10. kiss-eck.eck-kibana.image 8.19.26 -> 8.19.27.
+#   11. kiss 3.2.2 -> 3.3.0 (chart 3.2.2 -> 3.3.0).
+#   12. clamav - clamav_exporter v2.1.14 -> v2.1.16.
+#   13. frankgateway - oauth2-proxy v7.15.5 -> v7.15.6.
+#   14. mi 2.93.0 -> 2.94.1.
+#   15. openbao 2.7.3 -> 2.7.4 (chart 0.30.8 -> 0.30.9).
 #
 # See docs/_UPGRADE_PATHS/4.10.4-to-4.10.5-upgrade.md for the operator upgrade notes.
 #
@@ -30,11 +29,6 @@
   url: docker.io/nginx/nginx-unprivileged
   version: "1.31.11"
   digest: "sha256:5eaa31d10e7c17074c2d5ab0fe71e7a232682ed896e5f909905343b9a3a1ea64"
-# postgres 16.16-alpine (digest changed)
-- name: library/postgres
-  url: docker.io/library/postgres
-  version: "16.16-alpine"
-  digest: "sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93"
 # k8s 1.37.4 -> 1.38.0
 - name: alpine/k8s
   url: docker.io/alpine/k8s
