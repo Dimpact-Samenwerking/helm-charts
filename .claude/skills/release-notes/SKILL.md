@@ -193,6 +193,33 @@ mirroren"), never "spiegelen", "triaged" (the known-issue group), never "getriee
    - A repository whose clone or tool (`gh`, `kubectl`) is missing gets an
      `error` entry; the others are still counted. Leave its row out, or
      write "niet gemeten".
+10. **Findings per flow** for "Bevindingen in cijfers": run
+    `python3 -I .claude/skills/release-notes/issue_counts.py <version> <out.json>`
+    (`--baseline`, `--since` and `--until` as in source 9).
+    - It counts the four flows of the known-issues index: test findings,
+      security reviews, the image scanner and the hosting standards. Other
+      sources (the Dimpact development guidelines) go under "Overig". Per flow:
+      open per severity, new in the period and fixed in the period.
+    - It also counts every image-scanner finding for this chart version by
+      review outcome: above low, low, awaiting review, closed without a
+      review. Those above low are also in the index: write the scanner total
+      as a line under the table and never add it to the table. "Low" includes
+      findings that the local review model put at low without a person.
+    - **"Opgelost"** is `fixed`. `fixed_not_released` can hold fixes for a
+      later release: mention it only as "gemerged, nog niet uitgebracht".
+      Mitigated and accepted rows are not open: leave them out or give their
+      number apart.
+    - Run it after the index is updated for the release (rows moved to
+      "Fixed"). For a tagged release that update comes after the tag: pass
+      `--until <date>`. Run it while the release is the current one: the
+      scanner stops updating the chart label of older versions.
+    - A flow counts findings, not risk, and a finding can be older than the
+      release. "Nieuw" means new in the index, not introduced by this release.
+    - `null` for new or fixed means that the index at the start of the period
+      could not be read: write "niet gemeten". The same goes for a part with
+      an `error`.
+    - **Disclosure:** counts only, no component, image, package or CVE. Call
+      the index "het interne overzicht van bekende problemen".
 
 ## Size
 

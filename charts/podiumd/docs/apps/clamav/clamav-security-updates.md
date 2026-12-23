@@ -88,13 +88,15 @@ across pod restarts, and freshclam only downloads incremental updates (`Scripted
 
 ---
 
-### Issue 4 — ClamAV image 1.4.2 — three unpatched CVEs
+### Issue 4 — ClamAV image 1.4.2 — three unpatched vulnerabilities
 
-| CVE | Severity | Fixed in | Description |
+Details: the ClamAV 1.4.3 and 1.4.4 [release notes](https://github.com/Cisco-Talos/clamav/releases).
+
+| Parser | Severity | Fixed in | Description |
 |---|---|---|---|
-| [CVE-2025-20260](https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2025-20260) | 🔴 Critical | 1.4.3 | PDF parser buffer overflow — DoS or potential remote code execution |
-| [CVE-2025-20234](https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2025-20234) | 🔴 Critical | 1.4.3 | UDF parser buffer overflow — information disclosure or DoS |
-| [CVE-2026-20031](https://cve.mitre.org/cgi-bin/cvename.cgi?name=CVE-2026-20031) | 🔴 Critical | 1.4.4 | HTML parser error handling bug — DoS condition (present since 1.1.0) |
+| PDF | 🔴 Critical | 1.4.3 | PDF parser buffer overflow — DoS or potential remote code execution |
+| UDF | 🔴 Critical | 1.4.3 | UDF parser buffer overflow — information disclosure or DoS |
+| HTML | 🔴 Critical | 1.4.4 | HTML parser error handling bug — DoS condition (present since 1.1.0) |
 
 Additional fixes in 1.4.3 and 1.4.4:
 

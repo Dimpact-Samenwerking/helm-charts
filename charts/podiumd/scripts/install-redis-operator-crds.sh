@@ -13,8 +13,8 @@
 #   ./install-redis-operator-crds.sh [OPTIONS]
 #
 # Options:
-#   --version VERSION   Chart version to fetch CRDs from (default: 0.27.0, the
-#                       redis-operator chart PodiumD 4.10.0 ships)
+#   --version VERSION   Chart version to fetch CRDs from (default: 0.28.1, the
+#                       redis-operator chart PodiumD 4.10.5 ships)
 #   --allow-downgrade   Allow a --version older than the default (the default of
 #                       this script, not the CRDs on the cluster: chart-installed
 #                       CRDs carry no version). The apply takes
@@ -31,13 +31,13 @@
 #
 # Example:
 #   ./install-redis-operator-crds.sh
-#   ./install-redis-operator-crds.sh --version 0.27.0
+#   ./install-redis-operator-crds.sh --version 0.28.1
 #   ./install-redis-operator-crds.sh --context my-aks-cluster
 #   ./install-redis-operator-crds.sh --dry-run
 
 set -euo pipefail
 
-DEFAULT_VERSION="0.27.0"
+DEFAULT_VERSION="0.28.1"
 CHART_VERSION="${DEFAULT_VERSION}"
 ALLOW_DOWNGRADE=false
 DRY_RUN=false

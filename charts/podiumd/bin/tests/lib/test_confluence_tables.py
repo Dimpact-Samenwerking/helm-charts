@@ -68,17 +68,23 @@ def test_page_id_from_url_no_match_raises(libconfluencetables: ModuleType):
         libconfluencetables.page_id_from_url("https://example.atlassian.net/wiki/spaces/PCP/overview")
 
 
-# --- api_base_url ---
+# --- page_api_url ---
 
 
-def test_api_base_url_cloud_site(libconfluencetables: ModuleType):
+def test_page_api_url_cloud_site(libconfluencetables: ModuleType):
     url = "https://example.atlassian.net/wiki/spaces/PCP/pages/123/Title"
-    assert libconfluencetables.api_base_url(url) == "https://example.atlassian.net/wiki/rest/api"
+    assert (
+        libconfluencetables.page_api_url(url, "123")
+        == "https://example.atlassian.net/wiki/api/v2/pages/123?body-format=storage"
+    )
 
 
-def test_api_base_url_server_site(libconfluencetables: ModuleType):
+def test_page_api_url_server_site(libconfluencetables: ModuleType):
     url = "https://confluence.example.com/display/PCP/Title"
-    assert libconfluencetables.api_base_url(url) == "https://confluence.example.com/rest/api"
+    assert (
+        libconfluencetables.page_api_url(url, "123")
+        == "https://confluence.example.com/rest/api/content/123?expand=body.storage"
+    )
 
 
 # --- fetch_page_html ---
@@ -113,7 +119,7 @@ def test_fetch_page_html_sends_basic_auth_and_returns_body_storage(libconfluence
         urlopen=fake_urlopen,
     )
     assert html == "<table></table>"
-    assert captured["url"] == "https://example.atlassian.net/wiki/rest/api/content/123?expand=body.storage"
+    assert captured["url"] == "https://example.atlassian.net/wiki/api/v2/pages/123?body-format=storage"
     import base64
 
     token = base64.b64encode(b"kees@info.nl:s3cr3t").decode()

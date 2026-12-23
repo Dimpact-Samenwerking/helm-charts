@@ -4,8 +4,9 @@ Also holds the release-changes column matching used by
 export-confluence-release-table.
 
 body.storage, not body.view: tables inside a Synced Block only render as a
-placeholder in body.view. Auth is HTTP Basic (email + API token); the API root
-is ".../wiki/rest/api" for Cloud and ".../rest/api" for Server/DC."""
+placeholder in body.view. Auth is HTTP Basic (email + API token). Cloud has
+removed the v1 content endpoint (HTTP 410), so Cloud uses the v2 pages API and
+Server/DC the v1 content API."""
 
 import base64
 import json
@@ -43,12 +44,14 @@ def page_id_from_url(url: str) -> str:
     sys.exit(f"error: could not find a page ID in {url}")
 
 
-def api_base_url(url: str) -> str:
-    """The REST API root: ".../wiki/rest/api" for Cloud, ".../rest/api" for Server/DC."""
+def page_api_url(url: str, page_id: str) -> str:
+    """The API URL of the page's storage body: v2 pages API for Cloud, v1 content API for Server/DC."""
     parsed = urlparse(url)
+    root = f"{parsed.scheme}://{parsed.netloc}"
     wiki_idx = parsed.path.find("/wiki/")
-    api_path = "/rest/api" if wiki_idx == -1 else f"{parsed.path[:wiki_idx]}/wiki/rest/api"
-    return f"{parsed.scheme}://{parsed.netloc}{api_path}"
+    if wiki_idx == -1:
+        return f"{root}/rest/api/content/{page_id}?expand=body.storage"
+    return f"{root}{parsed.path[:wiki_idx]}/wiki/api/v2/pages/{page_id}?body-format=storage"
 
 
 # urllib.request.urlopen's shape, so tests can pass a fake.
@@ -67,8 +70,7 @@ def fetch_page_html(
     failed request or unexpected JSON."""
     if urlparse(url).scheme not in {"http", "https"}:
         sys.exit(f"error: --url {url} must start with https://")
-    page_id = page_id_from_url(url)
-    api_url = f"{api_base_url(url)}/content/{page_id}?expand=body.storage"
+    api_url = page_api_url(url, page_id_from_url(url))
     auth = base64.b64encode(f"{user}:{token}".encode()).decode()
     request = Request(
         api_url,

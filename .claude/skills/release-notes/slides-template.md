@@ -47,6 +47,18 @@ Integratie, impact en validatie
 
 ---
 
+## Bevindingen in cijfers
+
+| Herkomst | Open | Nieuw | Opgelost |
+| --- | --- | --- | --- |
+| Testbevindingen | {n} | {n} | {n} |
+| Securityreviews | {n} | {n} | {n} |
+| Image-scanner (CVE's boven laag) | {n} | {n} | {n} |
+| Hostingstandaarden | {n} | {n} | {n} |
+| Overig | {n} | {n} | {n} |
+
+---
+
 ## Nog open voor {version} ({Jira})
 
 <!-- Alleen zolang de release niet uit is; splits over twee slides als het niet past. -->

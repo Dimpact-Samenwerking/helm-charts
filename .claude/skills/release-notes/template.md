@@ -58,6 +58,24 @@ leveranciers zijn gemeld of opgelost.
 | Middel | {n} | {…} |
 | Laag | {n} | {…} |
 
+## Bevindingen in cijfers
+
+Bron: het interne overzicht van bekende problemen (stand {datum}); nieuw en
+opgelost sinds {baseline}. Een bevinding kan ouder zijn dan deze release.
+
+| Herkomst | Open | Kritiek | Hoog | Middel | Laag en info | Nieuw | Opgelost |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Testbevindingen | {n} | {n} | {n} | {n} | {n} | {n} | {n} |
+| Securityreviews | {n} | {n} | {n} | {n} | {n} | {n} | {n} |
+| Image-scanner (CVE's boven laag) | {n} | {n} | {n} | {n} | {n} | {n} | {n} |
+| Hostingstandaarden | {n} | {n} | {n} | {n} | {n} | {n} | {n} |
+| Overig | {n} | {n} | {n} | {n} | {n} | {n} | {n} |
+| **Totaal** | {n} | {n} | {n} | {n} | {n} | {n} | {n} |
+
+De image-scanner meldde voor {version} in totaal {n} CVE-bevindingen: {n}
+beoordeeld als laag (deels automatisch), {n} hoger dan laag, {n} nog te
+beoordelen en {n} gesloten zonder beoordeling.
+
 ## Nog open voor {version}
 
 <!-- Alleen zolang de release niet uit is. -->

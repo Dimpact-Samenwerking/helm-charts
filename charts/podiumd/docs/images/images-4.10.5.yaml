@@ -1,0 +1,115 @@
+# Baseline: podiumd 4.10.4. Re-verify before release.
+#
+# Images new or changed in podiumd 4.10.5 vs 4.10.4.
+#
+# Changes:
+#   1. nginx-unprivileged 1.31.11 (digest changed).
+#   2. k8s 1.37.4 -> 1.38.0.
+#   3. keycloak.image 26.8.3 -> 26.8.4.
+#   4. keycloak - keycloak-config-cli 6.5.1-26.5.5 -> 6.6.0-26.8.1.
+#   5. keycloak-operator 26.8.3 -> 26.8.4.
+#   6. keycloak-operator - python 3.15.3-slim (digest changed).
+#   7. redis-operator v0.27.0 -> v0.28.1 (chart 0.27.0 -> 0.28.1).
+#   8. kiss-eck.eck-elasticsearch.image 8.19.26 -> 8.19.27.
+#   9. kiss-eck.eck-enterprise-search.image 8.19.26 -> 8.19.27.
+#   10. kiss-eck.eck-kibana.image 8.19.26 -> 8.19.27.
+#   11. kiss 3.2.2 -> 3.3.0 (chart 3.2.2 -> 3.3.0).
+#   12. clamav - clamav_exporter v2.1.14 -> v2.1.16.
+#   13. frankgateway - oauth2-proxy v7.15.5 -> v7.15.6.
+#   14. mi 2.93.0 -> 2.94.1.
+#   15. openbao 2.7.3 -> 2.7.4 (chart 0.30.8 -> 0.30.9).
+#
+# See docs/_UPGRADE_PATHS/4.10.4-to-4.10.5-upgrade.md for the operator upgrade notes.
+#
+# Digests are the OCI image index (multi-arch manifest) digest as returned in
+# the Docker-Content-Digest response header from the source registry.
+
+# nginx-unprivileged 1.31.11 (digest changed)
+- name: nginx/nginx-unprivileged
+  url: docker.io/nginx/nginx-unprivileged
+  version: "1.31.11"
+  digest: "sha256:5eaa31d10e7c17074c2d5ab0fe71e7a232682ed896e5f909905343b9a3a1ea64"
+# k8s 1.37.4 -> 1.38.0
+- name: alpine/k8s
+  url: docker.io/alpine/k8s
+  version: "1.38.0"
+  digest: "sha256:458c9a0c7d1d2b41405b932f03a55d0564b303d29ef65b6e7fbfdd0c989b47a9"
+
+# keycloak.image 26.8.3 -> 26.8.4
+- name: keycloak/keycloak
+  url: quay.io/keycloak/keycloak
+  version: "26.8.4"
+  digest: "sha256:2fb894a2f22d48cecaf538fa7c552e6cbd8958dbd4f39f5c2718fbdf37778b17"
+# keycloak - keycloak-config-cli 6.5.1-26.5.5 -> 6.6.0-26.8.1
+- name: adorsys/keycloak-config-cli
+  url: docker.io/adorsys/keycloak-config-cli
+  version: "6.6.0-26.8.1"
+  digest: "sha256:1fafe0823820981c5d33d0e7682a27a817f4a178ab6933387a5c2fca366f92f2"
+
+# keycloak-operator 26.8.3 -> 26.8.4
+- name: keycloak/keycloak-operator
+  url: quay.io/keycloak/keycloak-operator
+  version: "26.8.4"
+  digest: "sha256:d3b4c5060e2d654075e078fcfcba27c27e9dfd04e6462a39f5d3b00ae64fdf1f"
+#   sidecar: keycloak-operator - python 3.15.3-slim (digest changed)
+- name: library/python
+  url: docker.io/library/python
+  version: "3.15.3-slim"
+  digest: "sha256:614f36057c9e5cc2d5e0f537d9e6986170e27bc010d05aefe969ab3e11da9f5f"
+
+# redis-operator v0.27.0 -> v0.28.1
+- name: opstree/redis-operator
+  url: quay.io/opstree/redis-operator
+  version: "v0.28.1"
+  digest: "sha256:2edc1b2564876aa6be16ae4fe09fe450c4b6b7ff3eca09a52ee36882a735f429"
+
+# kiss-eck.eck-elasticsearch.image 8.19.26 -> 8.19.27
+- name: elasticsearch/elasticsearch
+  url: docker.elastic.co/elasticsearch/elasticsearch
+  version: "8.19.27"
+  digest: "sha256:4e728c003912b4c3d70fcd344e272c1f17bc9805b55463fb7fc4be6da05602df"
+# kiss-eck.eck-enterprise-search.image 8.19.26 -> 8.19.27
+- name: enterprise-search/enterprise-search
+  url: docker.elastic.co/enterprise-search/enterprise-search
+  version: "8.19.27"
+  digest: "sha256:c429ed397ff2e00b5ca08e0f8af3f8a44ced1e82023921da3e5b0729f91edb8f"
+# kiss-eck.eck-kibana.image 8.19.26 -> 8.19.27
+- name: kibana/kibana
+  url: docker.elastic.co/kibana/kibana
+  version: "8.19.27"
+  digest: "sha256:a3cf94682f552120a9b88a75bb13008bb91893618c9950160e7b5ec0e9dcc519"
+
+# kiss 3.2.2 -> 3.3.0
+- name: klantinteractie-servicesysteem/kiss-frontend
+  url: ghcr.io/klantinteractie-servicesysteem/kiss-frontend
+  version: "3.3.0"
+  digest: "sha256:909bdd5bfe6623d96cb31227a3ab014d8fc786b1527022f6ab47016e60b71e30"
+# kiss 3.2.2 -> 3.3.0
+- name: klantinteractie-servicesysteem/kiss-elastic-sync
+  url: ghcr.io/klantinteractie-servicesysteem/kiss-elastic-sync
+  version: "3.3.0"
+  digest: "sha256:95aa3b74ecc8e92c63ffa92d62e1e583fe9b92d620972a7a7e74e7f5efc4256e"
+
+#   sidecar: clamav - clamav_exporter v2.1.14 -> v2.1.16
+- name: sergeymakinen/clamav_exporter
+  url: docker.io/sergeymakinen/clamav_exporter
+  version: "v2.1.16"
+  digest: "sha256:a1d3e35319207cc0cb8df554e9bdcd0ee56ad1a1f4a5479302b262c3f1326e15"
+
+# frankgateway - oauth2-proxy v7.15.5 -> v7.15.6
+- name: oauth2-proxy/oauth2-proxy
+  url: quay.io/oauth2-proxy/oauth2-proxy
+  version: "v7.15.6"
+  digest: "sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048"
+
+# mi 2.93.0 -> 2.94.1
+- name: azure-cli
+  url: mcr.microsoft.com/azure-cli
+  version: "2.94.1"
+  digest: "sha256:32a819682322c5479caff119b47bf5d74ee2c745f779220b719046560c37903a"
+
+# openbao 2.7.3 -> 2.7.4
+- name: openbao/openbao
+  url: quay.io/openbao/openbao
+  version: "2.7.4"
+  digest: "sha256:6e7c059d654591ae0bc342e9d86d7f8e8c63ecc3353d1b7ea9087da302969908"

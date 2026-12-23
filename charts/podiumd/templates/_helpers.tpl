@@ -1281,11 +1281,14 @@ Usage: command: {{ include "podiumd.retryCommand" (list "/bin/bash" "-c") }}
 {{- end -}}
 
 {{/*
-keycloak-config-cli's command: the ENTRYPOINT of its image, which the realm
-import Jobs wrap in podiumd.retryCommand.
+keycloak-config-cli's command: the java command of its image's ENTRYPOINT
+(6.6.0), which the realm import Jobs wrap in podiumd.retryCommand. The image's
+/__cacert_entrypoint.sh wrapper is left out: it only imports certificates when
+USE_SYSTEM_CA_CERTS is set, which the Jobs do not set. The polyglot cache needs a
+writable /tmp, which the Jobs mount.
 */}}
 {{- define "podiumd.keycloakConfigCli.command" -}}
-{{- include "podiumd.retryCommand" (list "/bin/sh" "-c" "exec java $JAVA_OPTS -jar /app/keycloak-config-cli.jar") -}}
+{{- include "podiumd.retryCommand" (list "/bin/sh" "-c" "exec java -Dpolyglot.engine.userResourceCache=/tmp/graalvm ${JAVA_OPTS:-} -jar /app/keycloak-config-cli.jar") -}}
 {{- end -}}
 
 {{/*
