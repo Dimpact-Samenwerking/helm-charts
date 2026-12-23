@@ -111,7 +111,7 @@ data:
     # covers it. Only these get a warning: before 4.10.0 the Job took each schema
     # from GitHub's main at creation time, so an older environment differs from
     # the other chart files without any step to take.
-    changed_schemas = {"Productaanvraag-Dimpact": "4.10.4 to 4.11.0 upgrade guide C2"}
+    changed_schemas = {"Productaanvraag-Dimpact": "4.10.5 to 4.11.0 upgrade guide C2"}
 
     authorization="Token " + authorization_token
     def findHighestVersion(versions):

@@ -223,7 +223,7 @@ def test_an_unlisted_objecttype_with_another_published_schema_gets_a_warning(
     assert api.posts == []
     expected = (
         f"WARNING: objecttype {PRODUCTAANVRAAG} (uuid-{PRODUCTAANVRAAG}): its latest published schema differs from"
-        " the chart's; see the 4.10.4 to 4.11.0 upgrade guide C2 before adding it to"
+        " the chart's; see the 4.10.5 to 4.11.0 upgrade guide C2 before adding it to"
         " objecten.create_required_objecttypen_job.updateExistingVersions"
     )
     assert warnings(capsys) == [expected]

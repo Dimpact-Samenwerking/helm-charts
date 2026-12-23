@@ -131,9 +131,9 @@ the chart adds:
   data and points the other pods at it. The sentinels address the pods by hostname, so a
   recreated pod with a new IP is found again; the Redis pods announce their hostname only with
   the operator's `GenerateConfigInInitContainer` feature gate (on in the chart), so the render
-  fails when Sentinel is on and the gate off. The sentinels need the redis-operator 0.27.0 CRDs;
-  Helm does not upgrade CRDs, so clusters that got redis-operator before 4.11.0 apply them
-  by hand ([upgrade guide 4.10.4 → 4.11.0, step A1](../../_UPGRADE_PATHS/4.10.4-to-4.11.0-upgrade.md#a1-apply-the-redis-operator-0270-crds)).
+  fails when Sentinel is on and the gate off. The sentinels need the redis-operator 0.27.0 CRDs
+  or newer; Helm does not upgrade CRDs, so a cluster applies them by hand (the 0.28.1 CRDs:
+  [upgrade guide 4.10.4 → 4.10.5, step A1](../../_UPGRADE_PATHS/4.10.4-to-4.10.5-upgrade.md#a1-update-the-redis-operator-crds)).
   The operator's preStop hook on the Redis pods asks
   the sentinels for a failover before a master stops (drain, rollout), so a planned stop loses
   no writes. The sentinels spread over the nodes and have their own PodDisruptionBudget
