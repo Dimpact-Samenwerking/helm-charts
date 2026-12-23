@@ -1819,6 +1819,8 @@ openarchiefbeheer:
 
   nginx:
     image: *nginxImage
+    # -- podiumd's copy of the chart's nginx config without the `csp_headers` map cycle (open-archiefbeheer-17), see templates/openarchiefbeheer-nginx-config.yaml. Set null to use the chart's own again.
+    existingConfigmap: openarchiefbeheer-nginx-podiumd
     resources:
       requests:
         cpu: 10m

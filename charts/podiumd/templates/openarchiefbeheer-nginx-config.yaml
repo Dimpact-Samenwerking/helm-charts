@@ -1,0 +1,55 @@
+{{- if and .Values.openarchiefbeheer.enabled (eq (.Values.openarchiefbeheer.nginx.existingConfigmap | default "") "openarchiefbeheer-nginx-podiumd") }}
+{{- /*
+  open-archiefbeheer-17: the openarchiefbeheer 2.1.0 chart's nginx map sets
+  `default $csp_headers;`, a variable that refers to itself, so nginx logs
+  `cycle while evaluating variable "csp_headers"` on every response that already
+  has a CSP. This is the chart's configmap-nginx.yaml with `default "";` (an
+  empty add_header value adds no header, so the app's own CSP passes). Drop this
+  file and openarchiefbeheer.nginx.existingConfigmap once the Maykin chart fixes
+  the map.
+*/ -}}
+{{- $oab := .Values.openarchiefbeheer }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: openarchiefbeheer-nginx-podiumd
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "podiumd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: openarchiefbeheer
+data:
+  default.conf: |
+    map $sent_http_content_security_policy $csp_headers {
+        default   "";
+        ""        "default-src 'self'; font-src 'self' data:; frame-ancestors 'none';  img-src 'self' data:;";
+    }
+
+    server {
+      listen 8080 default_server;
+      server_name  {{ $oab.settings.allowedHosts  | replace "," " "}} localhost;
+      add_header X-Frame-Options DENY;
+      add_header Content-Security-Policy $csp_headers always;
+
+      location ~ ^/admin|oidc|static|assets|api/ {
+        proxy_pass http://{{ $oab.fullnameOverride }}.{{ .Release.Namespace }}:{{ $oab.service.port }};
+        proxy_pass_header Server;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_connect_timeout 300s;
+        proxy_read_timeout 300s;
+        proxy_redirect off;
+        proxy_pass_request_headers on;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+      }
+
+      location /_health/ {
+          access_log /var/log/nginx/access.log;
+          error_log /var/log/nginx/error.log error;
+          return 200 'OK';
+      }
+
+      location / {
+          try_files $uri $uri/ /static/frontend/index.html;
+      }
+    }
+{{- end }}
