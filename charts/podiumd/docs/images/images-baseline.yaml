@@ -20,7 +20,7 @@
 - name: nginx/nginx-unprivileged
   url: docker.io/nginx/nginx-unprivileged
   version: "1.31.11"
-  digest: "sha256:87cd6e890c9addbe788e5d6ca2eeef0d7eef4ae287a26ed8e7c0dce5e8e32087"
+  digest: "sha256:5eaa31d10e7c17074c2d5ab0fe71e7a232682ed896e5f909905343b9a3a1ea64"
 
 - name: curlimages/curl
   url: docker.io/curlimages/curl
@@ -44,8 +44,8 @@
 
 - name: keycloak/keycloak
   url: quay.io/keycloak/keycloak
-  version: "26.8.3"
-  digest: "sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222"
+  version: "26.8.4"
+  digest: "sha256:2fb894a2f22d48cecaf538fa7c552e6cbd8958dbd4f39f5c2718fbdf37778b17"
 
 - name: adorsys/keycloak-config-cli
   url: docker.io/adorsys/keycloak-config-cli
@@ -54,13 +54,13 @@
 
 - name: keycloak/keycloak-operator
   url: quay.io/keycloak/keycloak-operator
-  version: "26.8.3"
-  digest: "sha256:911d7a9f5616f9a5556fe61eb43e99f7de67159eafae849830827b73882f7906"
+  version: "26.8.4"
+  digest: "sha256:d3b4c5060e2d654075e078fcfcba27c27e9dfd04e6462a39f5d3b00ae64fdf1f"
 
 - name: library/python
   url: docker.io/library/python
   version: "3.15.3-slim"
-  digest: "sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d"
+  digest: "sha256:614f36057c9e5cc2d5e0f537d9e6986170e27bc010d05aefe969ab3e11da9f5f"
 
 - name: opstree/redis-operator
   url: quay.io/opstree/redis-operator
