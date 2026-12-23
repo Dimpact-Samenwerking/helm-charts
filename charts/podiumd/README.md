@@ -748,6 +748,7 @@ PodiumD Helm chart
 | openarchiefbeheer.fullnameOverride | string | `"openarchiefbeheer"` |  |
 | openarchiefbeheer.image.tag | string | `"2.2.0@sha256:890a7f77c0bd1483b96796d5dee9c71bf4c835a0868b026e20a6fc12d54c1468"` |  |
 | openarchiefbeheer.nameOverride | string | `"openarchiefbeheer"` |  |
+| openarchiefbeheer.nginx.existingConfigmap | string | `"openarchiefbeheer-nginx-podiumd"` | podiumd's copy of the chart's nginx config without the `csp_headers` map cycle (open-archiefbeheer-17), see templates/openarchiefbeheer-nginx-config.yaml. Set null to use the chart's own again. |
 | openarchiefbeheer.nginx.image.pullPolicy | string | `"IfNotPresent"` |  |
 | openarchiefbeheer.nginx.image.repository | string | `"nginx/nginx-unprivileged"` |  |
 | openarchiefbeheer.nginx.image.tag | string | `"1.31.11@sha256:5eaa31d10e7c17074c2d5ab0fe71e7a232682ed896e5f909905343b9a3a1ea64"` |  |
