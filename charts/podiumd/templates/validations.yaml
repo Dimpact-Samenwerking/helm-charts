@@ -52,7 +52,7 @@
 {{- end -}}
 {{- end -}}
 
-{{- /* Keycloak 26.8 (CVE-2026-12388, IN-3203) refuses an identity provider
+{{- /* Keycloak 26.8 (IN-3203) refuses an identity provider
      mapper that grants an admin role unless the identity provider has
      config.allowAdminRoleMapping "true": the master realm import then fails
      with 403 on every run. The chart leaves enabling it to the environment,
