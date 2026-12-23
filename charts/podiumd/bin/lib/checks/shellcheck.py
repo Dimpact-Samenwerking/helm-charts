@@ -106,16 +106,59 @@ def _list_items(value: YamlValue) -> list[YamlValue]:
     return value if isinstance(value, list) else []
 
 
+PSQL = "psql"
+# Shell options that take the next argument as their value ("-o pipefail", bash's "-O extglob").
+_SHELL_OPTIONS_WITH_VALUE = frozenset("oO")
+
+
+def _is_shell_option(token: YamlValue) -> TypeGuard[str]:
+    """Whether `token` is a shell option word: "-x" or "+x" style, not "-", "+" or "--"."""
+    if not isinstance(token, str) or token in {"-", "+", "--"}:
+        return False
+    return token[:1] in {"-", "+"}
+
+
+def _option_effect(option: str) -> tuple[bool, int]:
+    """(whether `option` sets "c", how many following words it takes as values) for one shell option word."""
+    if option.startswith("--"):
+        return False, 0
+    values = sum(letter in _SHELL_OPTIONS_WITH_VALUE for letter in option[1:])
+    return option[0] == "-" and "c" in option, values
+
+
+def shell_command_script(args: list[YamlValue]) -> str | None:
+    """The script of a shell's argv after its name, when its options include "c" (as in "-c", "-ec", "-eu -c").
+
+    The options run up to the first operand or "--"; the first operand is the script.
+    """
+    command = False
+    index = 0
+    while index < len(args) and _is_shell_option(args[index]):
+        sets_command, values = _option_effect(str(args[index]))
+        command = command or sets_command
+        index += 1 + values
+    if index < len(args) and args[index] == "--":
+        index += 1
+    script = args[index] if command and index < len(args) else None
+    return script if isinstance(script, str) else None
+
+
+def _psql_command(args: list[YamlValue]) -> str | None:
+    """The SQL of psql's "-c"/"--command" option."""
+    for flag, value in pairwise(args):
+        if flag in {"-c", "--command"} and isinstance(value, str):
+            return value
+    return None
+
+
 def _inline_shell_script(container: YamlMapping, shell_names: set[str]) -> tuple[str, str] | None:
-    """(shell, script) when `container`'s command + args run a `shell_names` shell with "-c <script>"."""
+    """(shell, script) when `container`'s command + args run a `shell_names` shell with a "c" option."""
     combined = [*_list_items(container.get("command")), *_list_items(container.get("args"))]
     shell = _shell_name(combined[0]) if combined else None
     if shell is None or shell not in shell_names:
         return None
-    for flag, script in pairwise(combined):
-        if flag == "-c" and isinstance(script, str):
-            return shell, script
-    return None
+    script = _psql_command(combined[1:]) if shell == PSQL else shell_command_script(combined[1:])
+    return None if script is None else (shell, script)
 
 
 def find_shell_scripts(obj: YamlValue, source: str, shell_names: set[str], path: str = "") -> list[ShellScript]:
@@ -169,23 +212,30 @@ def _shellcheck_group_label(key: tuple[str, int, str]):
     return f"[{level.upper():7s}] SC{code}: {message}"
 
 
-def _shellcheck_location(finding: ShellcheckFinding, locations: ResourceLocations):
-    """ "<source> (<path>) — script line <N>[:<col>] (rendered line M)" for one finding.
+def script_location(
+    origin: EmbeddedScript | ShellcheckFinding, position: str | None, locations: ResourceLocations
+) -> str:
+    """ "<source> (<path>) — script line <position> (rendered line M)".
 
-    Script line/column are within the embedded script; "rendered line M" is the
+    `position` is within the embedded script; "rendered line M" is the
     containing resource's start line, omitted when unresolvable.
     """
-    line = finding.comment.get("line")
-    if line:
-        column = finding.comment.get("column")
-        pos = f"{line}:{column}" if column else str(line)
-        base = f"{finding.source} ({finding.path}) — script line {pos}"
-    else:
-        base = f"{finding.source} ({finding.path})"
-    if not finding.kind or not finding.name:
+    base = f"{origin.source} ({origin.path})"
+    if position:
+        base = f"{base} — script line {position}"
+    if not origin.kind or not origin.name:
         return base
-    rendered_line = resource_line(locations, finding.kind, finding.name, namespace=finding.namespace)
+    rendered_line = resource_line(locations, origin.kind, origin.name, namespace=origin.namespace)
     return f"{base} (rendered line {rendered_line})" if rendered_line else base
+
+
+def _shellcheck_location(finding: ShellcheckFinding, locations: ResourceLocations):
+    """script_location of one finding, at its script line[:column]."""
+    line = finding.comment.get("line")
+    if not line:
+        return script_location(finding, None, locations)
+    column = finding.comment.get("column")
+    return script_location(finding, f"{line}:{column}" if column else str(line), locations)
 
 
 def _script_findings(entry: EmbeddedScript, failing_levels: set[str]) -> list[ShellcheckFinding] | None:

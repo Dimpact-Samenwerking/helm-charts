@@ -24,3 +24,5 @@ pip-audit
 ruamel.yaml
 # Imported by lib/ and the scripts as yaml.
 pyyaml
+# Imported by lib/checks/sql_parse.py: PostgreSQL's own SQL and PL/pgSQL parser.
+pglast
