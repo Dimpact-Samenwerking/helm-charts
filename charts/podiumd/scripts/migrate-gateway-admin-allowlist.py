@@ -14,8 +14,8 @@ of the route's PathPrefix / rule (a rule without matches counts as one), with
 an ExtensionRef to the allowlist before its other filters. Open Inwoner's
 /mail-editor and /prosemirror and Open Zaak's /view-config, admin tools
 outside /admin, get such a rule too. For every HTTPRoute whose backend is
-Keycloak's Service (keycloak-service), the rule is for PathPrefix
-/realms/master: the master realm holds only administrators, who log in on
+Keycloak's Service (keycloak-service) or its alias keycloak-nginx, the rule is
+for PathPrefix /realms/master: the master realm holds only administrators, who log in on
 the admin host. The longest matching prefix wins, so only these paths are
 restricted; the rest of the host stays open.
 
@@ -26,7 +26,8 @@ route whose / rule redirects or has no backendRefs (no backend answers it).
 Refused, to fix by hand (nothing in the file is written):
   - a rule with a match on such a path or below it (PathPrefix or Exact, with
     or without a trailing slash) without the reference;
-  - a RegularExpression match, or a route without exactly one / rule;
+  - a RegularExpression match, or a route without exactly one / rule (with two,
+    remove the duplicate);
   - a file without the SnippetsFilter, or a route in another namespace than
     the SnippetsFilter (an ExtensionRef resolves in the route's namespace).
 The script never writes CIDRs: the allowlist belongs to the environment.
@@ -87,10 +88,12 @@ EXTRA_PATHS = {
     "openzaak": ("/view-config",),
 }
 # Not /admin on Keycloak: ZAC calls Keycloak's admin API on the public host (keycloak-BASICS.md).
-KEYCLOAK_SERVICE = "keycloak-service"
+# The environments' gateway files reach Keycloak's Service through the alias keycloak-nginx.
+KEYCLOAK = "keycloak"
+KEYCLOAK_BACKENDS = ("keycloak-service", "keycloak-nginx")
 GUARDED_PATHS = {
     **{app: (ADMIN_PATH, *EXTRA_PATHS.get(app, ())) for app in DJANGO_APPS},
-    KEYCLOAK_SERVICE: ("/realms/master",),
+    KEYCLOAK: ("/realms/master",),
 }
 
 
@@ -119,11 +122,13 @@ def _under(value: str, path: str) -> bool:
 
 
 def _app(route) -> str | None:
-    """The app a route serves, from its backend: a Django app's <app> or <app>-nginx, or keycloak-service."""
+    """The app a route serves, from its backend: a Django app's <app> or <app>-nginx, or Keycloak."""
     for rule in (route.get("spec") or {}).get("rules") or []:
         for ref in (rule.get("backendRefs") or []) if isinstance(rule, dict) else []:
             name = str(ref.get("name", "")) if isinstance(ref, dict) else ""
-            if name.removesuffix("-nginx") in GUARDED_PATHS:
+            if name in KEYCLOAK_BACKENDS:
+                return KEYCLOAK
+            if name.removesuffix("-nginx") in DJANGO_APPS:
                 return name.removesuffix("-nginx")
     return None
 
@@ -190,9 +195,11 @@ def migrate_text(text: str, allowlist: str = DEFAULT_ALLOWLIST) -> tuple[str, li
         missing = _missing_paths(name, rules, app, allowlist)
         if not missing or (root and all(_has_ref(rules[i], allowlist) for i in root)):
             continue
-        if len(root) != 1:
-            raise MigrationError(f"HTTPRoute {name} has no single PathPrefix / rule; add the {missing[0]} rule "
-                                 f"by hand")
+        if len(root) > 1:
+            raise MigrationError(f"HTTPRoute {name} has {len(root)} PathPrefix / rules; remove the duplicate, "
+                                 f"then run the script again")
+        if not root:
+            raise MigrationError(f"HTTPRoute {name} has no PathPrefix / rule; add the {missing[0]} rule by hand")
         if not serves_backend(rules[root[0]]):
             notes.append(f"{name}: skipped (the / rule redirects or has no backendRefs)")
             continue
