@@ -221,6 +221,30 @@ mirroren"), never "spiegelen", "triaged" (the known-issue group), never "getriee
     - **Disclosure:** counts only, no component, image, package or CVE. Call
       the index "het interne overzicht van bekende problemen".
 
+11. **Weekly trend** for "Verloop per week": run
+    `python3 -I .claude/skills/release-notes/trend.py <out-dir> --until <release date>`
+    (`--since`, default 2026-10-05; its whole week is shown).
+    - Per week (Monday to Sunday, UTC), from the history of the same index as
+      source 10: open known issues per flow at the end of the week, and new
+      and resolved in that week. "Resolved" is reaching "Fixed" or "Fixed,
+      not released" (once per row), so it includes fixes for a later release;
+      say so under the charts.
+    - The test functions in podiumd-tests at the end of each week: `tests/`
+      (the suite) and `unit_tests/` (the tool's own tests). A parametrised
+      test counts once; a test run reports more cases.
+    - The releases (GitHub releases `podiumd-X.Y.Z` of helm-charts, snapshot
+      tags left out) are dashed lines in the charts and a column in the tables.
+    - It writes `trend.json`, `trend.md` (the tables, in Dutch) and three
+      SVG charts: `known-issues-open.svg`, `known-issues-resolved.svg` and
+      `tests.svg`. Copy the charts to `release-notes/podiumd/img/<version>/`
+      and the tables under the charts in the notes. The deck gets the charts
+      only.
+    - The index has had a Source column since early November 2026; weeks
+      before that are "niet gemeten" (`–`), and the known-issue charts start
+      at the first measured week.
+    - Pass `--until` as the release date, or the last week shows the state of
+      today. **Disclosure:** counts only, as in source 10.
+
 ## Size
 
 Start from semver, then raise it for integration impact. Never lower it.
@@ -241,8 +265,10 @@ chart, so they are not linted as chart docs and not packaged):
 - `<version>.md` from [`template.md`](template.md): the release notes. Replace
   every `{placeholder}`.
 - `<version>-slides.md` from [`slides-template.md`](slides-template.md): a
-  Marp deck with about 6 slides, built from the notes and never containing
+  Marp deck with about 9 slides, built from the notes and never containing
   more than they do.
+- `img/<version>/*.svg`: the charts of source 11, linked from both files as
+  `img/<version>/<chart>.svg`.
 
 Rules:
 

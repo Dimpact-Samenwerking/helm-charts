@@ -73,6 +73,24 @@ Integratie, impact en validatie
 
 ---
 
+## Bekende problemen per week
+
+![w:1100](img/{version}/known-issues-open.svg)
+
+---
+
+## Opgelost per week
+
+![w:1100](img/{version}/known-issues-resolved.svg)
+
+---
+
+## Tests in podiumd-tests per week
+
+![w:1100](img/{version}/tests.svg)
+
+---
+
 ## Review en kwaliteit
 
 - **{n} PR's** naar de releasebranch: {n} gemerged, {n} open
