@@ -26,7 +26,7 @@ global:
       pullPolicy: IfNotPresent
     postgres: &postgresImage
       repository: library/postgres
-      tag: "16.16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93"
+      tag: "16.16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585"
       pullPolicy: IfNotPresent
     # kubectl for the redis-ha Jobs, the zookeeper-operator hooks and the ZAC
     # restart Job. No template reads this key: the anchor is resolved in this
