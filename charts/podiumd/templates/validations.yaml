@@ -606,5 +606,5 @@
      replaces it, and the app loses podiumd's entries (the redis-ha password,
      CELERY_MAX_AGE, the graceful uWSGI stop). */ -}}
 {{- with include "podiumd.appsWithOwnExtraEnv" . | fromYamlArray -}}
-{{- fail (printf "%s: an own extraEnvVars replaces podiumd's entries. Move the environment's entries to <app>.extraEnvVarsAppend, without the ones that copy podiumd's (scripts/migrate-extra-env-vars-append-4.11.0.py does that; see B2 in docs/_UPGRADE_PATHS/4.10.4-to-4.11.0-upgrade.md)." (join ", " .)) -}}
+{{- fail (printf "%s: an own extraEnvVars replaces podiumd's entries. Move the environment's entries to <app>.extraEnvVarsAppend, without the ones that copy podiumd's (scripts/migrate-extra-env-vars-append-4.11.0.py does that; see B2 in docs/_UPGRADE_PATHS/4.10.5-to-4.11.0-upgrade.md)." (join ", " .)) -}}
 {{- end -}}
