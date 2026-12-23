@@ -97,9 +97,11 @@ from migrate_common import last_line
 from migrate_common import load_rt_all
 from migrate_common import load_safe_all
 from migrate_common import plain_scalar
+from migrate_common import refers_to_snippets_filter
 from migrate_common import run
 from migrate_common import seq_offset
 from migrate_common import serves_backend
+from migrate_common import snippets_filter_ref
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
 DEFAULT_HSTS_MAX_AGE = 31536000
@@ -221,22 +223,13 @@ def _filter_lines(items: list[dict], dash_col: int, offset: int) -> list[str]:
     ]
 
 
-def _ref(name: str) -> dict:
-    return {"type": "ExtensionRef", "extensionRef": {"group": "gateway.nginx.org", "kind": "SnippetsFilter", "name": name}}
-
-
 def _ref_lines(name: str, dash_col: int) -> list[str]:
     """The ExtensionRef filter item to SnippetsFilter name, its "- " at dash_col."""
     return [
         " " * dash_col + "- type: ExtensionRef",
         " " * (dash_col + 2) + "extensionRef:",
-        *(" " * (dash_col + 4) + f"{key}: {value}" for key, value in _ref(name)["extensionRef"].items()),
+        *(" " * (dash_col + 4) + f"{key}: {value}" for key, value in snippets_filter_ref(name)["extensionRef"].items()),
     ]
-
-
-def _has_ref(filters, name: str) -> bool:
-    return any(isinstance(f, dict) and f.get("type") == "ExtensionRef"
-               and (f.get("extensionRef") or {}).get("name") == name for f in filters or [])
 
 
 def _route_filter(route: CommentedMap) -> str:
@@ -344,9 +337,9 @@ def _migrate_rule(rule: CommentedMap, rule_line: int, rule_col: int, want_rule: 
         items += _filter_lines(wanted, dash_col, local)
         want_rule["filters"].append({"type": HEADER_FILTER, "responseHeaderModifier": {"set": copy.deepcopy(wanted)}})
         changes.append("headers added")
-    if not _has_ref(filters, snippets):
+    if not refers_to_snippets_filter(filters, snippets):
         items += _ref_lines(snippets, dash_col)
-        want_rule["filters"].append(_ref(snippets))
+        want_rule["filters"].append(snippets_filter_ref(snippets))
         changes.append(f"{snippets} added")
     if items:
         ins.after(anchor, head + items)
