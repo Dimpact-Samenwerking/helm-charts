@@ -216,23 +216,6 @@ def _defaults_doc(namespace: str | None) -> str:
     return DEFAULTS_DOC.format(namespace=f"  namespace: {plain_scalar(namespace)}\n" if namespace else "")
 
 
-class Inserts:
-    """Lines to insert after given 0-based lines, applied bottom-up."""
-
-    def __init__(self) -> None:
-        self.ops: list[tuple[int, list[str]]] = []
-
-    def after(self, line: int, new: list[str]) -> None:
-        self.ops.append((line, new))
-
-    def apply(self, lines: list[str]) -> list[str]:
-        out = list(lines)
-        ordered = sorted(enumerate(self.ops), key=lambda op: (op[1][0], op[0]), reverse=True)
-        for _, (line, new) in ordered:
-            out[line + 1:line + 1] = new
-        return out
-
-
 def _named(items, name: str) -> bool:
     return any(isinstance(i, dict) and str(i.get("name", "")).lower() == name.lower() for i in items or [])
 
@@ -282,12 +265,12 @@ def _complete_headers(filters: CommentedSeq, index: int, want_filter: dict, want
     if "set" in modifier:
         set_list = _block_seq(modifier["set"], "responseHeaderModifier.set")
         set_line, set_col = modifier.lc.key("set")
-        ins.after(_last_line(set_list, set_line),
+        ins.after(last_line(set_list, set_line),
                   _header_lines(missing, set_col + seq_offset(set_list, set_col, local)))
     else:
         mod_line, mod_col = filters[index].lc.key("responseHeaderModifier")
         child_col = modifier.lc.key(next(iter(modifier)))[1] if modifier else mod_col + 2
-        ins.after(_last_line(modifier, mod_line), [" " * child_col + "set:", *_header_lines(missing, child_col + local)])
+        ins.after(last_line(modifier, mod_line), [" " * child_col + "set:", *_header_lines(missing, child_col + local)])
     return "headers completed"
 
 
@@ -298,18 +281,17 @@ def _migrate_rule(rule: CommentedMap, rule_line: int, rule_col: int, want_rule: 
     A header the rule already sets weaker than wanted is appended to warnings; it is kept as it is.
     """
     filters = rule.get("filters")
-    types = [f.get("type") for f in filters or [] if isinstance(f, dict)]
-    if NO_BACKEND_FILTERS & set(types) or not rule.get("backendRefs"):
+    if not serves_backend(rule):
         return "skipped (redirect or no backendRefs)"
 
     if "filters" in rule:
         filters = _block_seq(filters, "filters")
         key_line, key_col = rule.lc.key("filters")
         local = seq_offset(filters, key_col, offset)
-        dash_col, anchor, head = key_col + local, _last_line(filters, key_line), []
+        dash_col, anchor, head = key_col + local, last_line(filters, key_line), []
     else:
         local = offset
-        dash_col, anchor, head = rule_col + offset, _last_line(rule, rule_line), [" " * rule_col + "filters:"]
+        dash_col, anchor, head = rule_col + offset, last_line(rule, rule_line), [" " * rule_col + "filters:"]
         want_rule["filters"] = []
 
     changes = []
