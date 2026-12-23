@@ -275,13 +275,15 @@ def match_component(
     values path ("kiss-eck.eck-kibana.image"). So "kiss-eck" is the native, not
     the "kiss" alias of another dependency. Otherwise the longest
     match at word boundaries (see word_aligned_spans): dependencies first, then
-    native components. Dependencies are skipped when `text` contains " - " (the
+    native components. Both are skipped when `text` contains " - " (the
     canonical sidecar delimiter), so "redis-operator - redis" is not the
-    redis-operator dependency. Not for component_order_key, which wants a sidecar
+    redis-operator dependency, and a removed "frankgateway - etcd" not the
+    native frankgateway. Not for component_order_key, which wants a sidecar
     row to sort near its owning dependency."""
-    named_deps: list[ChartDependency] = [] if " - " in text else deps
+    is_sidecar_name = " - " in text
+    named_deps: list[ChartDependency] = [] if is_sidecar_name else deps
     dep_candidates = [(dep, dependency_name_and_alias(dep)) for dep in named_deps]
-    natives = sorted(native_component_names)
+    natives = [] if is_sidecar_name else sorted(native_component_names)
     is_values_path = "." in text and not any(char.isspace() for char in text)
     norm = normalize_name(text.split(".", 1)[0] if is_values_path else text)
     for dep, names in dep_candidates:
