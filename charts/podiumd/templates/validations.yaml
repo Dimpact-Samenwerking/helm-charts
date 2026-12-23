@@ -622,6 +622,6 @@
 {{- $frank := .Values.zaakbrug.frank -}}
 {{- $http := $frank.security.http -}}
 {{- if and $http.authentication (not (index ($frank.environmentVariables | default dict) "application.security.console.authentication.type")) (not $http.localUsers) (not $http.localUsersExistingSecret) -}}
-{{- fail "zaakbrug.frank.environmentVariables must set application.security.console.authentication.type (OAUTH2 with the Keycloak client zaakbrug, see docs/apps/zaakbrug/zaakbrug-deploy.md), or nobody can log in to ZaakBrug's console." -}}
+{{- fail "zaakbrug.frank.environmentVariables must set application.security.console.authentication.type (OAUTH2 with the Keycloak client zaakbrug, see docs/apps/zaakbrug/zaakbrug-deploy.md), or zaakbrug.frank.security.http must set localUsers or localUsersExistingSecret, or nobody can log in to ZaakBrug's console." -}}
 {{- end -}}
 {{- end -}}
