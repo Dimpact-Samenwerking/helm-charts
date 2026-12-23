@@ -104,7 +104,8 @@ def is_closing_brace(text: str) -> bool:
 
 def _function_body(lines: list[str], index: int, rest: str) -> list[str]:
     """The lines of the shell function opened on `lines[index]`, whose text after "{" is `rest`."""
-    if "}" in rest:
+    # "${1}" also holds a "}": only a closing brace at the end makes a one-line function.
+    if rest.rstrip().endswith("}"):
         return [rest]
     return [rest, *lines[index + 1 : _first_index(lines, index + 1, is_closing_brace)]]
 

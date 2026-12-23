@@ -91,6 +91,11 @@ def test_one_line_function_counts_as_a_psql_caller():
     assert psql_heredocs(script) == ([Heredoc(3, "SELECT 3;\n")], 0)
 
 
+def test_function_whose_first_line_has_a_parameter_expansion():
+    script = 'q() { db="${1}"\n  psql -X -d "$db"\n}\nq app <<\'SQL\'\nSELECT 4;\nSQL\n'
+    assert psql_heredocs(script) == ([Heredoc(5, "SELECT 4;\n")], 0)
+
+
 def test_server_sql_blanks_meta_commands_and_fills_variables():
     text = r"""\echo 'Backup:'
 SELECT :'name', :count, :"col", x::text, 'http://host:8080/a';
