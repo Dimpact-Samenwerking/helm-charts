@@ -76,6 +76,20 @@ De image-scanner meldde voor {version} in totaal {n} CVE-bevindingen: {n}
 beoordeeld als laag (deels automatisch), {n} hoger dan laag, {n} nog te
 beoordelen en {n} gesloten zonder beoordeling.
 
+### Verloop per week
+
+Bron: het interne overzicht van bekende problemen en de testsuite podiumd-tests, per week; de gestippelde lijnen
+zijn de PodiumD-releases. "Opgelost" is hier: naar Fixed of "Fixed, not released" in die week, dus ook fixes die pas
+in een latere release uitkomen.
+
+![Open bekende problemen per herkomst, per week](img/{version}/known-issues-open.svg)
+
+![Opgeloste bekende problemen per week](img/{version}/known-issues-resolved.svg)
+
+![Testfuncties in podiumd-tests, per week](img/{version}/tests.svg)
+
+{tabellen uit trend.md}
+
 ## Nog open voor {version}
 
 <!-- Alleen zolang de release niet uit is. -->
