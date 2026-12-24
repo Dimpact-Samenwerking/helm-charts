@@ -416,11 +416,13 @@ PodiumD Helm chart
 | kiss-eck.eck-kibana.enabled | bool | `true` |  |
 | kiss-eck.eck-kibana.fullnameOverride | string | `"kiss"` |  |
 | kiss-eck.eck-kibana.image | object | `{"repository":"docker.elastic.co/kibana/kibana","tag":"8.19.27@sha256:a3cf94682f552120a9b88a75bb13008bb91893618c9950160e7b5ec0e9dcc519"}` | kibana image; spec.version is the tag's version part. ACR: override repository only. |
+| kiss-eck.eck-kibana.podTemplate.spec.containers[0].env[0].name | string | `"NODE_OPTIONS"` |  |
+| kiss-eck.eck-kibana.podTemplate.spec.containers[0].env[0].value | string | `"--max-old-space-size=768"` |  |
 | kiss-eck.eck-kibana.podTemplate.spec.containers[0].name | string | `"kibana"` |  |
 | kiss-eck.eck-kibana.podTemplate.spec.containers[0].resources.limits.cpu | string | `"1000m"` |  |
 | kiss-eck.eck-kibana.podTemplate.spec.containers[0].resources.limits.memory | string | `"2Gi"` |  |
 | kiss-eck.eck-kibana.podTemplate.spec.containers[0].resources.requests.cpu | string | `"100m"` |  |
-| kiss-eck.eck-kibana.podTemplate.spec.containers[0].resources.requests.memory | string | `"2Gi"` |  |
+| kiss-eck.eck-kibana.podTemplate.spec.containers[0].resources.requests.memory | string | `"1Gi"` |  |
 | kiss-eck.eck-kibana.podTemplate.spec.nodeSelector | object | `{}` |  |
 | kiss-eck.eck-kibana.podTemplate.spec.securityContext.fsGroup | int | `1000` |  |
 | kiss-eck.eck-kibana.podTemplate.spec.securityContext.runAsNonRoot | bool | `true` |  |

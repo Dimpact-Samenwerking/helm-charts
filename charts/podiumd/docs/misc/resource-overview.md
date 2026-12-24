@@ -227,13 +227,13 @@ Configured per environment via `openinwoner.eck-elasticsearch.nodeSets`. The nod
 |-----------|-------------|-------------|-----------|-----------|-------|
 | elastic-operator (manager) | 100m | 150Mi | 1000m | 1Gi | |
 | elasticsearch | 250m | 2Gi | 2000m | 2Gi | `kiss-eck.eck-elasticsearch.nodeSets[].podTemplate`; memory as the ECK default |
-| kibana | 100m | 2Gi | 1000m | 2Gi | `kiss-eck.eck-kibana.podTemplate`; memory as the ECK default |
+| kibana | 100m | 1Gi | 1000m | 2Gi | `kiss-eck.eck-kibana.podTemplate`; about 700 MiB measured, V8 heap capped at 768 MiB (`NODE_OPTIONS`), the limit leaves room for Reporting's Chromium |
 | enterprise-search `(op)` | — | 4Gi | — | 4Gi | Set by ECK operator; configure via EnterpriseSearch CR |
 | elastic-internal-init-filesystem (init) `(op)` | 100m | 50Mi | 100m | 50Mi | Set by ECK operator |
 
 *Enterprise Search (disabled since KISS 3.0.0) has no CPU request. An environment that overrides `kiss-eck.eck-elasticsearch.nodeSets` must repeat the `podTemplate` containers, because a list replaces the chart default: `scripts/migrate-eck-resources-4.10.0.py` adds them.*
 
-> ⚠️ **Increase for production**: the KISS Elasticsearch and Kibana defaults above set CPU requests below their limits, which puts the pods in the Burstable QoS class (eviction candidates under node pressure). Suggested for production: ES `500m / 4Gi` (request = limit for Guaranteed QoS), Kibana `200m / 2Gi`, Enterprise Search `500m / 4Gi`.
+> ⚠️ **Increase for production**: the KISS Elasticsearch and Kibana defaults above set CPU requests below their limits, which puts the pods in the Burstable QoS class (eviction candidates under node pressure). Suggested for production: ES `500m / 4Gi` (request = limit for Guaranteed QoS), Kibana `200m / 1Gi` (limit 2Gi), Enterprise Search `500m / 4Gi`.
 
 **PDB**: set by ECK from the node count and cluster health: `minAvailable: 2` for the 3-node cluster while green. See [PodDisruptionBudget](#poddisruptionbudget-pdb).
 
