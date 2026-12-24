@@ -630,3 +630,20 @@
 {{- fail "zaakbrug.frank.environmentVariables must set application.security.console.authentication.type (OAUTH2 with the Keycloak client zaakbrug, see docs/apps/zaakbrug/zaakbrug-deploy.md), or zaakbrug.frank.security.http must set localUsers or localUsersExistingSecret, or nobody can log in to ZaakBrug's console." -}}
 {{- end -}}
 {{- end -}}
+
+{{- /* An own entry replaces podiumd's by name, so a redis-ha address without the
+     password would still render, and the app could then not log in to Redis. */ -}}
+{{- $noRedisPassword := list -}}
+{{- range $comp := include "podiumd.setupConfigurationComponents" . | fromYamlArray -}}
+{{- if include "podiumd.dependencyEnabled" (index $.Values $comp | default dict) -}}
+{{- range $e := include "podiumd.appExtraEnv" (index $.Subcharts $comp) | fromYamlArray -}}
+{{- $value := toString ($e.value | default "") -}}
+{{- if ne (include "podiumd.redisHa.withPassword" $value) $value -}}
+{{- $noRedisPassword = append $noRedisPassword (printf "%s.extraEnvVarsAppend %s" $comp $e.name) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- with $noRedisPassword -}}
+{{- fail (printf "%s: a redis-ha address without the password, and redis-ha requires it. Remove the entry (podiumd sets the app's Redis addresses with the password), or put :$(REDIS_PASSWORD)@ before the host." (join ", " .)) -}}
+{{- end -}}
