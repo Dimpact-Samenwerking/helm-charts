@@ -115,13 +115,13 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 
 {{/*
 Common labels with an explicit app.kubernetes.io/name override — for
-sub-components (e.g. frankgateway's shim/oauth2-proxy/etcd/dashboard) that
+sub-components (e.g. one Frank!Gateway instance) that
 need a name distinct from the chart-wide default. Unlike labelsFrontend /
 labelsAdapter above, the override name is a call-site argument rather than a
 fixed suffix, and it replaces app.kubernetes.io/name outright instead of
 relying on a second, later occurrence of the same key winning in rendered
 YAML.
-Usage: {{ include "podiumd.labelsNamed" (dict "context" $ "name" "frankgateway-shim") }}
+Usage: {{ include "podiumd.labelsNamed" (dict "context" $ "name" "frankgateway-inway") }}
 */}}
 {{- define "podiumd.labelsNamed" -}}
 helm.sh/chart: {{ include "podiumd.chart" .context }}
@@ -231,24 +231,6 @@ frankgateway-{{ .key }}
 {{- end -}}
 
 {{/*
-Frank!Gateway — etcd prefix for one gateway instance.
-
-All instances share the single etcd StatefulSet; isolation comes from the
-prefix, because APISIX in traditional mode loads exactly the objects beneath
-its configured prefix. One rule, no exception: `/frankgateway-<key>`,
-overridable per instance with `etcdPrefix`.
-
-Usage: {{ include "podiumd.frankgateway.etcdPrefix" (dict "key" $key "instance" $inst) }}
-*/}}
-{{- define "podiumd.frankgateway.etcdPrefix" -}}
-{{- if .instance.etcdPrefix -}}
-{{- .instance.etcdPrefix -}}
-{{- else -}}
-/frankgateway-{{ .key }}
-{{- end -}}
-{{- end -}}
-
-{{/*
 Frank!Gateway — effective values for one gateway instance.
 
 Deep-merges the per-instance override over the shared `frankgateway` block, so
@@ -300,10 +282,9 @@ Usage: {{ include "podiumd.frankgateway.spread" (dict "name" $name "override" $f
 {{/*
 Frank!Gateway — workload hardening (WH-01).
 
-podSecurity: pod-level fields. No FrankGateway pod talks to the Kubernetes API
-(the scripts only use curl), so the ServiceAccount token is never mounted.
-With securityContext.enabled the pod gets securityContext.pod plus an fsGroup
-of the given user's gid, so a volume (etcd's PVC) is writable for it.
+podSecurity: pod-level fields. The gateway does not talk to the Kubernetes API,
+so the ServiceAccount token is never mounted. With securityContext.enabled the
+pod gets securityContext.pod plus an fsGroup of the given user's gid.
 
 containerSecurity: container-level fields, securityContext.container plus the
 numeric user and group from securityContext.users.<user>. Numeric, because
@@ -333,70 +314,6 @@ securityContext:
 {{- end -}}
 
 {{/*
-Frank!Gateway — etcd client endpoints, one per member.
-
-Addresses the members individually through the headless Service rather than the
-load-balanced client Service: an APISIX or dashboard client given a single
-round-robin address has no way to fail over to a healthy member when the one it
-dialled dies mid-connection — it just errors. Given the full list it does.
-
-Usage: {{ include "podiumd.frankgateway.etcdEndpoints" (dict "root" $root "indent" 6) }}
-*/}}
-{{- define "podiumd.frankgateway.etcdEndpoints" -}}
-{{- $root := .root -}}
-{{- $ns := $root.Release.Namespace -}}
-{{- range $i := until (int $root.Values.frankgateway.etcd.replicas) }}
-- "http://frankgateway-etcd-{{ $i }}.frankgateway-etcd-headless.{{ $ns }}.svc.cluster.local:2379"
-{{- end }}
-{{- end -}}
-
-{{/*
-Frank!Gateway — Admin API credentials for one gateway instance.
-
-Values override wins; otherwise the existing Secret is looked up so generated
-keys stay stable across upgrades; otherwise random 32-char values are generated
-on first install. The upstream public default keys are never used.
-
-Derivation lives in a helper because both the config Secret and the gateway
-Deployment's config checksum need the same values — computing them twice with
-different logic would let the checksum drift from the config it describes.
-
-The result is memoised for the duration of the render, in a dict hung off
-.Values. Sharing the helper is not enough on its own: each call ran its own
-`lookup` + `randAlphaNum` fallback, so on a FRESH install — where the lookup
-finds nothing — the Secret and the checksum were computed from different
-random values, and the next no-op `helm upgrade` rolled every pod for nothing.
-Helm validates values against the schema before rendering, so the extra key
-affects this pass and nothing else.
-
-Returns YAML; consume with `fromYaml`:
-  {{- $creds := include "podiumd.frankgateway.adminCreds"
-        (dict "root" $ "instance" $inst "name" $name) | fromYaml }}
-*/}}
-{{- define "podiumd.frankgateway.adminCreds" -}}
-{{- if not (hasKey .root.Values "__frankgatewayCredsAdmin") -}}{{- $_ := set .root.Values "__frankgatewayCredsAdmin" dict -}}{{- end -}}
-{{- $cache := index .root.Values "__frankgatewayCredsAdmin" -}}
-{{- if not (hasKey $cache .name) -}}
-{{-   $admin := .instance.admin.adminKey | default "" -}}
-{{-   $viewer := .instance.admin.viewerKey | default "" -}}
-{{-   $existing := lookup "v1" "Secret" .root.Release.Namespace (printf "%s-admin-credentials" .name) -}}
-{{-   if and (eq $admin "") $existing -}}
-{{-     $admin = index $existing.data "admin" | default "" | b64dec -}}
-{{-   end -}}
-{{-   if and (eq $viewer "") $existing -}}
-{{-     $viewer = index $existing.data "viewer" | default "" | b64dec -}}
-{{-   end -}}
-{{-   if eq $admin "" }}{{- $admin = randAlphaNum 32 }}{{- end -}}
-{{-   if eq $viewer "" }}{{- $viewer = randAlphaNum 32 }}{{- end -}}
-{{-   $_ := set $cache .name (dict "admin" $admin "viewer" $viewer) -}}
-{{- end -}}
-{{- $c := get $cache .name -}}
-admin: {{ $c.admin | quote }}
-viewer: {{ $c.viewer | quote }}
-{{- end -}}
-
-
-{{/*
 Frank!Gateway — APISIX config.yaml body for one gateway instance.
 
 Rendered from a helper rather than inline so the gateway Deployment can take a
@@ -405,8 +322,7 @@ template would otherwise give every Deployment the same whole-file checksum, so
 a change to one instance would roll all of them.
 
 Usage: {{ include "podiumd.frankgateway.config"
-          (dict "root" $ "instance" $inst "name" $name "prefix" $prefix
-                "admin" $admin "viewer" $viewer) }}
+          (dict "instance" $inst "name" $name) }}
 */}}
 {{- define "podiumd.frankgateway.config" -}}
 {{- $fg := .instance -}}
@@ -419,44 +335,26 @@ apisix:
   # through it errors.
   extra_lua_path: "/usr/local/apisix/conf/lua/?.lua"
   {{- if $fg.tls.enabled }}
-  # TLS data-plane listener; per-SNI certificates come from SSL objects
-  # in etcd (seeded via the Admin API), not from mounted files.
+  # TLS data-plane listener; the certificate is the SSL object in apisix.json.
   ssl:
     enable: true
     listen:
       - port: {{ $fg.tls.port }}
   {{- end }}
 
-  # Control API: unauthenticated, and nothing in this chart uses it, so it
-  # only listens on the pod's loopback (NW-15).
+  # Control API: unauthenticated, so it only listens on the pod's loopback
+  # (NW-15). The startup probe asks it which routes are loaded.
   enable_control: true
   control:
     ip: "127.0.0.1"
     port: 9092
 
+# No etcd and no Admin API: everything the gateway serves is in
+# conf/apisix.json, rendered from values (podiumd.frankgateway.apisixConf).
 deployment:
-  admin:
-    # Source addresses APISIX accepts on the Admin API, in addition to the
-    # random admin key below (NW-05). Default: private ranges only (pod and
-    # loopback addresses); set admin.allowFrom to the cluster's pod CIDR to
-    # narrow it further. The NetworkPolicy limits port 9180 to the jobs that
-    # call it.
-    allow_admin:
-      {{- toYaml $fg.admin.allowFrom | nindent 6 }}
-
-    admin_key:
-      - name: "admin"
-        key: {{ .admin | quote }}
-        role: admin
-      - name: "viewer"
-        key: {{ .viewer | quote }}
-        role: viewer
-
-  etcd:
-    host:
-      {{- include "podiumd.frankgateway.etcdEndpoints" (dict "root" .root) | nindent 6 }}
-    prefix: {{ .prefix | quote }}
-    timeout: 30
+  role: data_plane
+  role_data_plane:
+    config_provider: json
 
 plugin_attr:
   prometheus:
@@ -477,7 +375,7 @@ plugin_attr:
 # nginx does not pass the process environment to workers unless each variable
 # is declared here, so the OpenBao Lua would see nil for all of them. Only the
 # NAMES appear in this config; the token VALUE reaches the container from a
-# Secret and never lands in etcd, git or a ConfigMap.
+# Secret and never lands in git or a ConfigMap.
 nginx_config:
   # The image links logs/error.log and logs/access.log to /dev/stderr and
   # /dev/stdout, but the logs emptyDir (readOnlyRootFilesystem) hides those
@@ -533,6 +431,69 @@ nginx_config:
 {{- end -}}
 
 {{/*
+Frank!Gateway — apisix.json for one gateway instance: everything it serves.
+
+APISIX runs without etcd and without an Admin API; it loads this file once, at
+start-up. The values are therefore the complete truth: a route that is not in
+this render does not exist after the rollout.
+
+- routes: this instance's values, the map key as `id`. The chart ships none.
+- global_rules:
+  - lvbag-accept-crs: LVBAG answers 412 to a request without Accept-Crs, and
+    Open Zaak 1.31.1 checks a zaakobject's pand URL without it (open-zaak-23).
+    A global rule reaches every environment's own BAG route; a caller's own
+    header is kept.
+  - clear-consumer-username: X-Consumer-Username is the gateway's claim, set
+    only after authentication (openbao-consumer-auth, or APISIX's own auth
+    plugins); a caller's own header would reach the upstream and the access
+    log's consumer field (podiumd-chart-67). Global rules run before the
+    route's plugins, so those still set it afterwards. It uses
+    serverless-post-function because APISIX allows a plugin in one global rule
+    only, and lvbag-accept-crs holds serverless-pre-function.
+  - prometheus-metrics: route-level series for every route.
+- ssls and secrets: certificates by reference only, never their content. The
+  data-plane certificate is read from the mounted Secret
+  (files/frankgateway/secret/file.lua), client certificates from OpenBao
+  (files/frankgateway/secret/openbao.lua).
+
+JSON, not YAML: JSON types are explicit, so APISIX reads exactly the types
+that Helm rendered.
+
+Usage: {{ include "podiumd.frankgateway.apisixConf" (dict "root" $root "instance" $fg "name" $name) }}
+*/}}
+{{- define "podiumd.frankgateway.apisixConf" -}}
+{{- $fg := .instance -}}
+{{- $name := .name -}}
+{{- $routes := list -}}
+{{- range $id, $route := $fg.routes | default dict -}}
+{{- $routes = append $routes (merge (dict "id" $id) $route) -}}
+{{- end -}}
+{{- $crs := `return function(conf, ctx) local core = require("apisix.core") if core.string.has_prefix(ctx.var.uri, "/lvbag/") and not core.request.header(ctx, "Accept-Crs") then core.request.set_header(ctx, "Accept-Crs", "epsg:28992") end end` -}}
+{{- $consumer := `return function(conf, ctx) local core = require("apisix.core") if core.request.header(ctx, "X-Consumer-Username") then core.request.set_header(ctx, "X-Consumer-Username", nil) end end` -}}
+{{- $rules := list
+      (dict "id" "lvbag-accept-crs" "plugins" (dict "serverless-pre-function" (dict "phase" "rewrite" "functions" (list $crs))))
+      (dict "id" "clear-consumer-username" "plugins" (dict "serverless-post-function" (dict "phase" "rewrite" "functions" (list $consumer)))) -}}
+{{- if $fg.metrics.enabled -}}
+{{- $rules = append $rules (dict "id" "prometheus-metrics" "plugins" (dict "prometheus" (dict "prefer_name" true))) -}}
+{{- end -}}
+{{- $ssls := list -}}
+{{- $secrets := list -}}
+{{- if $fg.tls.enabled -}}
+{{- $snis := $fg.tls.snis | default (include "podiumd.frankgateway.certDnsNames" (dict "root" .root "instance" $fg "name" $name) | fromYamlArray) -}}
+{{- $ssls = append $ssls (dict "id" $name "snis" $snis "cert" "$secret://file/tls/tls.crt" "key" "$secret://file/tls/tls.key") -}}
+{{- $secrets = append $secrets (dict "id" "file/tls" "dir" "/tls") -}}
+{{- end -}}
+{{- with $fg.clientCertificates -}}
+{{- range $n, $c := . -}}
+{{- $ref := printf "$secret://openbao/gateway/%s" (trimAll "/" $c.openbaoPath) -}}
+{{- $ssls = append $ssls (dict "id" (printf "client-%s" $n) "type" "client" "cert" (printf "%s/cert" $ref) "key" (printf "%s/key" $ref)) -}}
+{{- end -}}
+{{- $secrets = append $secrets (dict "id" "openbao/gateway") -}}
+{{- end -}}
+{{- dict "routes" $routes "global_rules" $rules "ssls" $ssls "secrets" $secrets | toPrettyJson -}}
+{{- end -}}
+
+{{/*
 Frank!Gateway — DNS names the data-plane certificate must cover.
 
 The in-cluster Service names are always included, because that is what a
@@ -581,68 +542,20 @@ group: cert-manager.io
 {{/*
 Frank!Gateway — name of the Secret holding the data-plane certificate.
 
-Explicit sslSync.secretName wins; otherwise the cert-manager Secret when that
-is enabled; otherwise <instance>-tls, supplied out-of-band.
+Explicit tls.secretName wins; otherwise tls.certManager.secretName; otherwise
+<instance>-tls, written by cert-manager or supplied out-of-band.
 
 Usage: {{ include "podiumd.frankgateway.tlsSecretName" (dict "instance" $fg "name" $name) }}
 */}}
 {{- define "podiumd.frankgateway.tlsSecretName" -}}
 {{- $tls := .instance.tls -}}
-{{- if $tls.sslSync.secretName -}}
-{{- $tls.sslSync.secretName -}}
+{{- if $tls.secretName -}}
+{{- $tls.secretName -}}
 {{- else if $tls.certManager.secretName -}}
 {{- $tls.certManager.secretName -}}
 {{- else -}}
 {{ .name }}-tls
 {{- end -}}
-{{- end -}}
-
-{{/*
-Frank!Gateway — the sh that PUTs the data-plane certificate into etcd as an
-APISIX SSL object.
-
-Shared verbatim by the deploy-time routes Job and the renewal CronJob, so the
-two can never drift into disagreeing about what "the certificate is installed"
-means.
-
-Usage: {{ include "podiumd.frankgateway.sslSyncScript" (dict "root" $root "instance" $fg "name" $name) }}
-*/}}
-{{- define "podiumd.frankgateway.sslSyncScript" -}}
-{{- $fg := .instance -}}
-{{- $name := .name -}}
-{{- $snis := $fg.tls.sslSync.snis -}}
-{{- if not $snis -}}
-{{- $snis = include "podiumd.frankgateway.certDnsNames" (dict "root" .root "instance" $fg "name" $name) | fromYamlArray -}}
-{{- end -}}
-set -eu
-CRT=/tls/tls.crt
-KEY=/tls/tls.key
-
-# The Secret is mounted optional: on a first install cert-manager may not have
-# issued yet, and an environment supplying its own certificate may not have
-# created it. Absent material is not a failure — the next run picks it up.
-if [ ! -s "${CRT}" ] || [ ! -s "${KEY}" ]; then
-  echo "ssl-sync: no certificate material at /tls, nothing to do"
-  exit 0
-fi
-
-{{ include "podiumd.frankgateway.adminWait" (dict "name" $name) }}
-
-# PEM -> JSON string: the only character needing escaping is the newline, since
-# PEM is base64 plus dashes. Nothing is echoed — the private key must not reach
-# a pod log.
-cert=$(awk '{printf "%s\\n", $0}' "${CRT}")
-key=$(awk '{printf "%s\\n", $0}' "${KEY}")
-umask 077
-printf '{"cert":"%s","key":"%s","snis":%s}' "${cert}" "${key}" '{{ $snis | toJson }}' > /tmp/ssl.json
-
-code=$(curl -s -o /dev/null -w "%{http_code}" -X PUT \
-  "http://{{ $name }}:9180/apisix/admin/ssls/{{ $name }}" \
-  -H "X-API-KEY: ${ADMIN_KEY}" -H "Content-Type: application/json" \
-  --data @/tmp/ssl.json)
-rm -f /tmp/ssl.json
-echo "ssl-sync: ssls/{{ $name }} -> ${code}"
-case "${code}" in 2*) exit 0 ;; *) exit 1 ;; esac
 {{- end -}}
 
 {{/*
@@ -663,10 +576,8 @@ http://{{ .root.Release.Name }}-openbao-active:8200
 {{- end -}}
 
 {{/*
-Frank!Gateway — the OPENBAO_* environment for everything that reads OpenBao
-with the gateway's reader token: the gateway pods (request-time Lua), the seed
-Job and the client-cert-sync CronJob. One definition, so no container can be
-given a different mount or kv version than the gateway it serves.
+Frank!Gateway — the OPENBAO_* environment of the gateway pods, read by
+files/frankgateway/openbao-client.lua.
 
 The token is optional: a class that reads no secrets still starts without it,
 and whatever does need it fails loudly at that point instead of the pod
@@ -692,274 +603,11 @@ Usage: {{ include "podiumd.frankgateway.openbaoEnv" (dict "root" $root "instance
 {{- end -}}
 
 {{/*
-Frank!Gateway — wait for one instance's Admin API. Shared by every script that
-talks to it, because the gateway may still be rolling when a hook or CronJob
-fires. Exits 1 after 30 x 5 s.
-
-Usage (inside a script body): {{ include "podiumd.frankgateway.adminWait" (dict "name" $name) }}
-*/}}
-{{- define "podiumd.frankgateway.adminWait" -}}
-i=0
-until curl -s --max-time 5 -o /dev/null "http://{{ .name }}:9180/apisix/admin/routes" -H "X-API-KEY: ${ADMIN_KEY}"; do
-  i=$((i+1)); [ "${i}" -ge 30 ] && { echo "{{ .name }}: admin API unreachable after ${i} attempts"; exit 1; }
-  sleep 5
-done
-{{- end -}}
-
-{{/*
-Frank!Gateway — seed.sh for one instance: everything that has to be in etcd
-before the instance can serve, PUT idempotently through the Admin API by the
-post-install/post-upgrade hook Job (frankgateway-seed-job.yaml).
-
-Order matters:
-  1. client certs     — SSL objects from OpenBao; a route whose client_cert_id
-                        has no object yet is rejected, so these go first
-  2. routes           — from values only; zero routes is a valid state
-  3. prune            — opt-in: managed-by=iac routes not in this render go
-  4. Accept-Crs rule  — LVBAG's required header, for every route to /lvbag/
-  5. prometheus rule  — per-route metrics for every route, seeded or GUI-made
-  6. server cert      — the same ssl-sync the renewal CronJob runs
-
-Route bodies hold no secret material (they reference OpenBao PATHS), so the
-Admin API's answer is echoed on failure. ssl-sync has its own rules about that.
-
-Usage: {{ include "podiumd.frankgateway.seedScript" (dict "root" $root "instance" $fg "name" $name) }}
-*/}}
-{{- define "podiumd.frankgateway.seedScript" -}}
-{{- $fg := .instance -}}
-{{- $name := .name -}}
-set -u
-ADMIN="http://{{ $name }}:9180/apisix/admin"
-rc=0
-warn=0
-put() { # put <kind/id> <file>
-  code=$(curl -s --max-time 20 -o /tmp/resp -w '%{http_code}' -X PUT "${ADMIN}/$1" \
-    -H "X-API-KEY: ${ADMIN_KEY}" -H 'Content-Type: application/json' --data @"$2")
-  case "${code}" in
-    2*) echo "seed: $1 -> ${code}" ;;
-    *)  echo "seed: $1 -> ${code}: $(head -c 400 /tmp/resp)"; rc=1 ;;
-  esac
-}
-{{ include "podiumd.frankgateway.adminWait" (dict "name" $name) }}
-{{- if $fg.clientCertificates }}
-# Client certificates first: APISIX rejects a route whose client_cert_id has no
-# SSL object. An OpenBao read that fails while a last-good object is in place
-# is a warning here, not a failed deploy — the CronJob keeps retrying, and the
-# gateway keeps presenting the certificate it has. (TEMPORARY step: goes away
-# once the SSL object references OpenBao itself through $secret://, which
-# APISIX 3.21 in Frank!Gateway 1.3.1 supports, and that is tested on a cluster.)
-sh /scripts/client-cert-sync/sync.sh; ccrc=$?
-case "${ccrc}" in 0) ;; 2) warn=1 ;; *) rc=1 ;; esac
-{{- end }}
-# Routes: this instance's values, one file per route id. The chart ships none,
-# so no files is a valid state — the glob then stays unexpanded and the guard
-# skips it, and the Job still succeeds.
-n=0
-for f in /seed/route-*.json; do
-  [ -e "${f}" ] || continue
-  id=$(basename "${f}" .json); id=${id#route-}
-  put "routes/${id}" "${f}"
-  n=$((n+1))
-done
-echo "seed: ${n} route(s) applied"
-{{- if $fg.seed.prune }}
-# Prune: a route carrying our label that is not in this render was removed from
-# values, so remove it from etcd too. Routes without the label (made in the
-# dashboard) are never touched.
-want=" "
-for f in /seed/route-*.json; do
-  [ -e "${f}" ] || continue
-  b=$(basename "${f}" .json); want="${want}${b#route-} "
-done
-for id in $(curl -s --max-time 20 -H "X-API-KEY: ${ADMIN_KEY}" "${ADMIN}/routes" \
-            | grep -o '"key":"[^"]*/routes/[^"]*"' | sed 's#.*/routes/##; s/"$//'); do
-  case "${want}" in *" ${id} "*) continue ;; esac
-  curl -s --max-time 20 -H "X-API-KEY: ${ADMIN_KEY}" "${ADMIN}/routes/${id}" \
-    | grep -q '"managed-by":"iac"' || continue
-  code=$(curl -s --max-time 20 -o /dev/null -w '%{http_code}' -X DELETE \
-    -H "X-API-KEY: ${ADMIN_KEY}" "${ADMIN}/routes/${id}")
-  echo "seed: prune routes/${id} -> ${code}"
-  case "${code}" in 2*) ;; *) rc=1 ;; esac
-done
-{{- end }}
-# LVBAG answers 412 to a request without Accept-Crs, and Open Zaak 1.31.1
-# checks a zaakobject's pand URL without it (open-zaak-23). A global_rule
-# reaches every estate's own BAG route; a caller's own header is kept.
-printf '%s' '{"plugins":{"serverless-pre-function":{"phase":"rewrite","functions":["return function(conf, ctx) local core = require(\"apisix.core\") if core.string.has_prefix(ctx.var.uri, \"/lvbag/\") and not core.request.header(ctx, \"Accept-Crs\") then core.request.set_header(ctx, \"Accept-Crs\", \"epsg:28992\") end end"]}}}' > /tmp/crs.json
-put "global_rules/lvbag-accept-crs" /tmp/crs.json
-# X-Consumer-Username is the gateway's claim, set only after authentication
-# (openbao-consumer-auth, or APISIX's own auth plugins); a caller's own header
-# would reach the upstream and the access log's consumer field (podiumd-chart-67).
-# Global rules run before the route's plugins, so those still set it afterwards.
-# serverless-post-function: APISIX allows a plugin in one global rule only, and
-# lvbag-accept-crs holds serverless-pre-function.
-printf '%s' '{"plugins":{"serverless-post-function":{"phase":"rewrite","functions":["return function(conf, ctx) local core = require(\"apisix.core\") if core.request.header(ctx, \"X-Consumer-Username\") then core.request.set_header(ctx, \"X-Consumer-Username\", nil) end end"]}}}' > /tmp/consumer.json
-put "global_rules/clear-consumer-username" /tmp/consumer.json
-{{- if $fg.metrics.enabled }}
-# Per-route metrics: the prometheus plugin must be active on a route to emit
-# route-level series. A global_rule covers every route (seeded and GUI-created)
-# without touching each one.
-printf '%s' '{"plugins":{"prometheus":{"prefer_name":true}}}' > /tmp/gr.json
-put "global_rules/prometheus-metrics" /tmp/gr.json
-{{- end }}
-{{- if and $fg.tls.enabled $fg.tls.sslSync.enabled }}
-# Data-plane certificate: the same script the renewal CronJob runs, so a fresh
-# install serves TLS immediately instead of waiting for the first nightly tick.
-# Exits 0 when no certificate material is mounted yet.
-sh /scripts/ssl-sync/sync.sh || rc=1
-{{- end }}
-[ "${warn}" -eq 1 ] && echo "seed: WARNING one or more client certificates could not be refreshed from OpenBao; the last-good SSL objects were kept"
-exit ${rc}
-{{- end -}}
-
-{{/*
-Frank!Gateway — sync.sh that pulls one instance's client certificates from
-OpenBao into APISIX SSL objects (type client), run by the seed hook at deploy
-time and by the <instance>-client-cert-sync CronJob afterwards.
-
-Why a job and not `$secret://`: on APISIX 3.16 (Frank!Gateway 1.1.0) a secret
-reference was resolved for consumer credentials and for the server certificate
-on the handshake path, but NOT for upstream.tls.client_cert/client_key nor via
-client_cert_id. APISIX 3.18 changed that, and Frank!Gateway 1.3.1 runs 3.21;
-until native references are tested on a cluster, OpenBao is the source of
-truth and etcd a copy that this script keeps current.
-
-Exit codes, because the two callers must react differently:
-  0  every certificate synced or unchanged
-  2  an OpenBao read failed but the SSL object already exists — last-good kept
-  1  hard failure: bad material, or no object to fall back on
-
-curl and sed only (the job image has no jq). The extraction is exact for PEM:
-the value contains no `"` and no `\` other than the `\n` escapes, so the
-still-escaped string is embedded in the APISIX body as is. Neither the OpenBao
-response nor the Admin API's GET is ever printed — both contain the private
-key. Unchanged detection is by a sha256 of the cert kept as an SSL label,
-because APISIX's JSON encoder may escape the PEM differently from OpenBao's.
-
-Usage: {{ include "podiumd.frankgateway.clientCertSyncScript" (dict "root" $root "instance" $fg "name" $name) }}
-*/}}
-{{- define "podiumd.frankgateway.clientCertSyncScript" -}}
-{{- /* TEMPORARY — a bridge from Frank!Gateway 1.1.0 (APISIX 3.16), which
-     cannot resolve a $secret:// reference for an upstream client certificate.
-     Frank!Gateway 1.3.1 (APISIX 3.21) can; once that is tested on a cluster,
-     the SSL object references OpenBao directly and this helper, its ConfigMap
-     and CronJob are deleted. */ -}}
-{{- $fg := .instance -}}
-{{- $name := .name -}}
-# TEMPORARY: bridge from APISIX 3.16 — replaced by a native $secret:// reference
-# in the SSL object once that is tested on APISIX 3.21 (see
-# docs/apps/frankgateway/frankgateway-routes.md).
-set -u
-ADMIN="http://{{ $name }}:9180/apisix/admin"
-if [ -z "${OPENBAO_TOKEN:-}" ]; then
-  echo "client-cert-sync: OPENBAO_TOKEN is empty — is Secret {{ $fg.openbao.tokenSecret.name }} (key {{ $fg.openbao.tokenSecret.key }}) present?"
-  exit 1
-fi
-umask 077
-hard=0
-soft=0
-kv_url() {
-  if [ "${OPENBAO_KV:-2}" = "1" ]; then
-    echo "${OPENBAO_ADDR}/v1/${OPENBAO_MOUNT}/$1"
-  else
-    echo "${OPENBAO_ADDR}/v1/${OPENBAO_MOUNT}/data/$1"
-  fi
-}
-# jfield <name>: the still-JSON-escaped string value of a top-level-looking key
-jfield() { sed -n 's/.*"'"$1"'":"\([^"]*\)".*/\1/p' | head -n 1; }
-{{ include "podiumd.frankgateway.adminWait" (dict "name" $name) }}
-sync_one() { # sync_one <name> <openbaoPath>
-  id="client-$1"
-  code=$(curl -s --max-time 20 -o /tmp/bao.json -w '%{http_code}' \
-    -H "X-Vault-Token: ${OPENBAO_TOKEN}" "$(kv_url "$2")")
-  if [ "${code}" != "200" ]; then
-    rm -f /tmp/bao.json
-    have=$(curl -s --max-time 20 -o /dev/null -w '%{http_code}' -H "X-API-KEY: ${ADMIN_KEY}" "${ADMIN}/ssls/${id}")
-    if [ "${have}" = "200" ]; then
-      echo "client-cert-sync: ${id}: OpenBao $2 -> ${code}; keeping the last-good SSL object"
-      return 2
-    fi
-    echo "client-cert-sync: ${id}: OpenBao $2 -> ${code}; no existing SSL object to keep"
-    return 1
-  fi
-  cert=$(jfield cert < /tmp/bao.json)
-  key=$(jfield key < /tmp/bao.json)
-  rm -f /tmp/bao.json
-  case "${cert}" in "-----BEGIN CERTIFICATE-----"*) ;; *) echo "client-cert-sync: ${id}: field cert at $2 is not a PEM certificate"; return 1 ;; esac
-  case "${key}"  in "-----BEGIN "*)               ;; *) echo "client-cert-sync: ${id}: field key at $2 is not a PEM key";          return 1 ;; esac
-  sum=$(printf '%s' "${cert}" | sha256sum | cut -c1-64)
-  if curl -s --max-time 20 -H "X-API-KEY: ${ADMIN_KEY}" "${ADMIN}/ssls/${id}" | grep -qF -- "\"cert_sha256\":\"${sum}\""; then
-    echo "client-cert-sync: ${id}: unchanged"
-    return 0
-  fi
-  printf '{"type":"client","cert":"%s","key":"%s","labels":{"managed-by":"iac","cert_sha256":"%s"}}' "${cert}" "${key}" "${sum}" > /tmp/ssl.json
-  code=$(curl -s --max-time 20 -o /dev/null -w '%{http_code}' -X PUT "${ADMIN}/ssls/${id}" \
-    -H "X-API-KEY: ${ADMIN_KEY}" -H 'Content-Type: application/json' --data @/tmp/ssl.json)
-  rm -f /tmp/ssl.json
-  echo "client-cert-sync: ssls/${id} -> ${code}"
-  case "${code}" in 2*) return 0 ;; *) return 1 ;; esac
-}
-{{- range $n, $c := $fg.clientCertificates }}
-sync_one {{ $n | quote }} {{ $c.openbaoPath | quote }}; case $? in 1) hard=1 ;; 2) soft=1 ;; esac
-{{- end }}
-[ "${hard}" -eq 1 ] && exit 1
-[ "${soft}" -eq 1 ] && exit 2
-exit 0
-{{- end -}}
-
-{{/*
-Frank!Gateway — dashboard-internal credentials for one gateway instance.
-
-Same lookup-or-generate contract as the Admin API keys. Shared by the dashboard
-conf Secret, the shim nginx.conf (which posts the password server-side) and the
-shim Deployment's checksum, so all three always describe the same password.
-
-Returns YAML; consume with `fromYaml`.
-*/}}
-{{- define "podiumd.frankgateway.dashboardCreds" -}}
-{{- if not (hasKey .root.Values "__frankgatewayCredsDashboard") -}}{{- $_ := set .root.Values "__frankgatewayCredsDashboard" dict -}}{{- end -}}
-{{- $cache := index .root.Values "__frankgatewayCredsDashboard" -}}
-{{- if not (hasKey $cache .name) -}}
-{{-   $adminPassword := .instance.dashboard.adminPassword | default "" -}}
-{{-   $jwtSecret := "" -}}
-{{-   $existing := lookup "v1" "Secret" .root.Release.Namespace (printf "%s-dashboard-conf" .name) -}}
-{{-   if $existing -}}
-{{-     if eq $adminPassword "" -}}
-{{-       $adminPassword = index $existing.data "admin-password" | default "" | b64dec -}}
-{{-     end -}}
-{{-     $jwtSecret = index $existing.data "jwt-secret" | default "" | b64dec -}}
-{{-   end -}}
-{{-   if eq $adminPassword "" }}{{- $adminPassword = randAlphaNum 32 }}{{- end -}}
-{{-   if eq $jwtSecret "" }}{{- $jwtSecret = randAlphaNum 32 }}{{- end -}}
-{{-   $_ := set $cache .name (dict "adminPassword" $adminPassword "jwtSecret" $jwtSecret) -}}
-{{- end -}}
-{{- $c := get $cache .name -}}
-adminPassword: {{ $c.adminPassword | quote }}
-jwtSecret: {{ $c.jwtSecret | quote }}
-{{- end -}}
-
-{{/*
-Frank!Gateway — the Keycloak OIDC client secret for one instance's dashboard.
-
-ONE definition, used by both keycloak-podiumd-realm-secrets.yaml (which is
-what Keycloak imports) and frankgateway-dashboard-auth.yaml (which is what
-oauth2-proxy presents). Both used to generate their own randAlphaNum on a
-fresh install — `lookup` cannot see a Secret that this same release is still
-rendering — so the two sides held different secrets and the dashboard login
-failed until a second upgrade made the lookup succeed.
-
-Usage: {{ include "podiumd.frankgateway.oidcClientSecret" (dict "root" $ "clientId" $clientId) }}
-*/}}
-{{- define "podiumd.frankgateway.oidcClientSecret" -}}
-{{- include "podiumd.keycloak.realmSecret" (dict "root" .root "key" (printf "%s-oidc-secret" .clientId) "value" "") -}}
-{{- end -}}
-
-{{/*
 Keycloak — the value of one key of the keycloak-podiumd-realm-secrets Secret,
 which keycloak-config-cli imports as a client secret.
 
-ONE definition for every key: the Secret itself, the import Job's name hash
-and the Frank!Gateway dashboards' oauth2-proxy all read it.
+ONE definition for every key: the Secret itself and the import Job's name hash
+both read it.
 - `value` is the configured secret. It is used as-is unless it is empty or a
   placeholder (podiumd.validation.isPlaceholder, e.g. "changeme"), which must
   never become a working client secret. An enabled component with such a
@@ -1009,7 +657,6 @@ whenever any client secret changes, generated ones included.
   secret.
 - monitoring, datamigratie and zaakbrug: as configured (validated in
   validations.yaml for an enabled client).
-- One client per Frank!Gateway dashboard with SSO.
 */}}
 {{- define "podiumd.keycloak.realmSecretsData" -}}
 {{- $root := . -}}
@@ -1035,15 +682,6 @@ whenever any client secret changes, generated ones included.
 {{- if $root.Values.zaakbrug.enabled -}}
 {{-   $_ := set $secrets "zaakbrug-client-secret" (toString ($clients.zaakbrug.secret | default "")) -}}
 {{- end -}}
-{{- if $root.Values.frankgateway.enabled -}}
-{{-   range $key, $override := $root.Values.frankgateway.instances -}}
-{{-     $fg := include "podiumd.frankgateway.instanceValues" (dict "root" $root "key" $key "override" $override) | fromYaml -}}
-{{-     if and $fg.enabled $fg.dashboard.enabled $fg.dashboard.auth.enabled -}}
-{{-       $clientId := include "podiumd.frankgateway.oidcClientId" (dict "key" $key) -}}
-{{-       $_ := set $secrets (printf "%s-oidc-secret" $clientId) (include "podiumd.frankgateway.oidcClientSecret" (dict "root" $root "clientId" $clientId)) -}}
-{{-     end -}}
-{{-   end -}}
-{{- end -}}
 {{- range $k := keys $secrets | sortAlpha }}
 {{ $k }}: {{ get $secrets $k | quote }}
 {{- end -}}
@@ -1063,74 +701,6 @@ Usage: {{ include "podiumd.frankgateway.class" (dict "key" $key "instance" $fg) 
 */}}
 {{- define "podiumd.frankgateway.class" -}}
 {{- .instance.class | default (ternary .key "" (has .key (list "inway" "outway" "internal"))) -}}
-{{- end -}}
-
-{{/*
-Frank!Gateway — Keycloak OIDC client id for one instance's dashboard.
-
-One client per instance: each dashboard has its own hostname and therefore its
-own redirect URI, so they cannot share one.
-
-Usage: {{ include "podiumd.frankgateway.oidcClientId" (dict "key" $key) }}
-*/}}
-{{- define "podiumd.frankgateway.oidcClientId" -}}
-frankgateway-dashboard-{{ .key }}
-{{- end -}}
-
-{{/*
-Frank!Gateway — shim nginx.conf for one instance's dashboard.
-
-In a helper so the shim Deployment can checksum its own instance's config: the
-annotation used to hash the whole dashboard template file, which in a split
-deployment would give every shim the same checksum and restart all of them
-whenever any instance changed.
-
-Usage: {{ include "podiumd.frankgateway.shimConf"
-          (dict "root" $ "instance" $fg "name" $name "adminPassword" $pw) }}
-*/}}
-{{- define "podiumd.frankgateway.shimConf" -}}
-{{- $dash := .instance.dashboard -}}
-worker_processes 1;
-pid /tmp/nginx.pid;
-events { worker_connections 1024; }
-http {
-  # The dashboard's gzip is disabled upstream (Accept-Encoding stripped so
-  # sub_filter can rewrite the HTML), so re-compress here — otherwise the
-  # multi-MB SPA JS/CSS bundles are served uncompressed and the page is slow.
-  gzip on;
-  gzip_comp_level 5;
-  gzip_min_length 1024;
-  gzip_proxied any;
-  gzip_vary on;
-  gzip_types text/plain text/css application/json application/javascript
-             text/javascript application/x-javascript image/svg+xml
-             application/font-woff font/woff2;
-  # Resolve the dashboard Service at request time (kube-dns), via a variable
-  # in proxy_pass — otherwise nginx caches the pod IP at startup and returns
-  # 502 after the dashboard pod restarts (new IP).
-  resolver {{ $dash.auth.dnsResolver }} valid=10s ipv6=off;
-  server {
-    listen 8080;
-    set $dashboard "{{ .name }}-dashboard.{{ .root.Release.Namespace }}.svc.cluster.local";
-    # Server-side login to the dashboard: the admin credential is injected
-    # here and never reaches the browser. Returns {data:{token}}.
-    location = /__fglogin {
-      rewrite ^ /apisix/admin/user/login break;
-      proxy_pass http://$dashboard:9000;
-      proxy_set_header Content-Type "application/json";
-      proxy_pass_request_body off;
-      proxy_set_body '{"username":"admin","password":"{{ .adminPassword }}"}';
-    }
-    location / {
-      proxy_pass http://$dashboard:9000;
-      proxy_set_header Host $host;
-      # disable upstream gzip so sub_filter can rewrite the SPA shell
-      proxy_set_header Accept-Encoding "";
-      sub_filter_once on;
-      sub_filter '</head>' '<script>if(!localStorage.getItem("token")){fetch("/__fglogin",{method:"POST"}).then(function(r){return r.json()}).then(function(d){if(d&&d.data&&d.data.token){localStorage.setItem("token",d.data.token);location.reload()}})}</script></head>';
-    }
-  }
-}
 {{- end -}}
 
 {{/*
