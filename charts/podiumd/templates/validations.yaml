@@ -608,3 +608,19 @@
 {{- with include "podiumd.appsWithOwnExtraEnv" . | fromYamlArray -}}
 {{- fail (printf "%s: an own extraEnvVars replaces podiumd's entries. Move the environment's entries to <app>.extraEnvVarsAppend, without the ones that copy podiumd's (scripts/migrate-extra-env-vars-append-4.11.0.py does that; see B2 in docs/_UPGRADE_PATHS/4.10.5-to-4.11.0-upgrade.md)." (join ", " .)) -}}
 {{- end -}}
+{{- /* An own entry replaces podiumd's by name, so a redis-ha address without the
+     password would still render, and the app could then not log in to Redis. */ -}}
+{{- $noRedisPassword := list -}}
+{{- range $comp := include "podiumd.setupConfigurationComponents" . | fromYamlArray -}}
+{{- if include "podiumd.dependencyEnabled" (index $.Values $comp | default dict) -}}
+{{- range $e := include "podiumd.appExtraEnv" (index $.Subcharts $comp) | fromYamlArray -}}
+{{- $value := toString ($e.value | default "") -}}
+{{- if ne (include "podiumd.redisHa.withPassword" $value) $value -}}
+{{- $noRedisPassword = append $noRedisPassword (printf "%s.extraEnvVarsAppend %s" $comp $e.name) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- with $noRedisPassword -}}
+{{- fail (printf "%s: a redis-ha address without the password, and redis-ha requires it. Remove the entry (podiumd sets the app's Redis addresses with the password), or put :$(REDIS_PASSWORD)@ before the host." (join ", " .)) -}}
+{{- end -}}
