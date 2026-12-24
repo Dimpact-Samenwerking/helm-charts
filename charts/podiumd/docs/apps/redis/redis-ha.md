@@ -260,15 +260,16 @@ least 16 letters and digits, because the apps put it in their Redis URLs.
 - The operator reads it through `kubernetesConfig.redisSecret` (Redis, the
   exporter, the readiness probe and the sentinels' `auth-pass`) and
   `sentinel.redisSecret` (the sentinels' own port).
-- Each Maykin app's `extraEnvVars` sets `REDIS_PASSWORD` from the Secret, then
+- Each Maykin app's `podiumdEnvVars` sets `REDIS_PASSWORD` from the Secret, then
   its cache and Celery addresses with `$(REDIS_PASSWORD)`, through the helper
   `podiumd.redisHa.withPassword` on its own `settings.cache` and
   `settings.celery` values. Kubernetes expands `$(REDIS_PASSWORD)` because the
   entry comes earlier in the same list.
 - The labeller sends `AUTH` before each command; the Frank!Gateway dashboard's
   oauth2-proxy gets `OAUTH2_PROXY_REDIS_PASSWORD`.
-- An environment's own `extraEnvVars` list replaces the chart's, so the render
-  fails when it lacks the redis-ha entries.
+- An environment's own entries go in `<app>.extraEnvVarsAppend`; the app's
+  `extraEnvVars` merges them with `podiumdEnvVars`, so they never need to
+  repeat the redis-ha entries.
 
 To use redis-cli in a Redis pod: `redis-cli` reads `REDISCLI_AUTH`, which the
 operator sets in the pod.

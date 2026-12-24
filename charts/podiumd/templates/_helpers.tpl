@@ -1440,23 +1440,42 @@ Usage: {{- $missing := include "podiumd.allowedHostsWithoutClusterName" . | from
 {{- end -}}
 
 {{/*
-The enabled Maykin apps whose extraEnvVars lacks the entry named `name`. The
-chart sets such entries in every app's extraEnvVars, and an environment's own
-list replaces that list. A string is a template the subchart renders with tpl.
-Usage: {{- $apps := include "podiumd.appsWithoutExtraEnv" (dict "root" . "name" "UWSGI_HOOK_MASTER_START") | fromYamlArray }}
+A Maykin app's env entries, which its subchart renders from extraEnvVars
+(values.yaml sets that to this template, and the subchart renders it with tpl
+in its own context): podiumdEnvVars, with each entry whose name the
+environment's extraEnvVarsAppend also has replaced in place by the
+environment's, then the environment's other entries. Values may hold templates
+(the redis-ha addresses), so the list is rendered with tpl in the app's context.
+Usage, in a subchart's values: extraEnvVars: '{{ include "podiumd.appExtraEnv" . }}'
 */}}
-{{- define "podiumd.appsWithoutExtraEnv" -}}
+{{- define "podiumd.appExtraEnv" -}}
+{{- $own := .Values.extraEnvVarsAppend | default list -}}
+{{- $ownByName := dict -}}
+{{- range $own -}}{{- $_ := set $ownByName (toString .name) . -}}{{- end -}}
 {{- $out := list -}}
-{{- range $comp := include "podiumd.setupConfigurationComponents" .root | fromYamlArray -}}
-{{- if include "podiumd.dependencyEnabled" (index $.root.Values $comp | default dict) -}}
-{{- $envs := (index $.root.Subcharts $comp).Values.extraEnvVars | default list -}}
-{{- $found := false -}}
-{{- if kindIs "string" $envs -}}
-{{- $found = contains $.name $envs -}}
-{{- else -}}
-{{- range $envs -}}{{- if eq (toString .name) $.name -}}{{- $found = true -}}{{- end -}}{{- end -}}
+{{- $podiumdNames := dict -}}
+{{- range (.Values.podiumdEnvVars | default list) -}}
+{{- $_ := set $podiumdNames (toString .name) true -}}
+{{- $out = append $out (get $ownByName (toString .name) | default .) -}}
 {{- end -}}
-{{- if not $found -}}{{- $out = append $out $comp -}}{{- end -}}
+{{- range $own -}}
+{{- if not (hasKey $podiumdNames (toString .name)) -}}{{- $out = append $out . -}}{{- end -}}
+{{- end -}}
+{{- if $out -}}{{- tpl (toYaml $out) . -}}{{- end -}}
+{{- end -}}
+
+{{/*
+The enabled Maykin apps whose extraEnvVars is not podiumd's template: an
+environment's own list replaces it, and the app then misses podiumd's entries.
+Usage: {{- $apps := include "podiumd.appsWithOwnExtraEnv" . | fromYamlArray }}
+*/}}
+{{- define "podiumd.appsWithOwnExtraEnv" -}}
+{{- $out := list -}}
+{{- range $comp := include "podiumd.setupConfigurationComponents" . | fromYamlArray -}}
+{{- if include "podiumd.dependencyEnabled" (index $.Values $comp | default dict) -}}
+{{- if ne (toString (index $.Values $comp).extraEnvVars) "{{ include \"podiumd.appExtraEnv\" . }}" -}}
+{{- $out = append $out $comp -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- toYaml $out -}}
@@ -1551,7 +1570,7 @@ Job: no hook annotations, named <name>-<revision> so every deploy runs it again
 (a Job's pod template cannot change), and ttlSecondsAfterFinished so a Job of a
 failed revision, which no later upgrade prunes, does not stay behind. Each
 container gets OTEL_SERVICE_NAME <name> (podiumd.otelServiceNameEnv) unless the
-app's extraEnvVars sets it. With job.enabled true the sub-chart renders its own hook Job, as before this change;
+app's env (extraEnvVarsAppend) sets it. With job.enabled true the sub-chart renders its own hook Job, as before this change;
 the YAML returned is then that hook Job (its name is what callers need).
 
 Usage: {{ include "podiumd.maykinConfigJob" (dict "root" $ "alias" "openzaak") }}
@@ -1629,8 +1648,8 @@ true
 
 {{/*
 Name of the Secret with the redis-ha password (key `password`). The Maykin
-apps' extraEnvVars in values.yaml name it literally, as a subchart's values
-cannot call a template.
+apps' podiumdEnvVars in values.yaml name it literally, so that the 4.11.0
+migrate script recognises an environment's copy of that entry.
 */}}
 {{- define "podiumd.redisHa.authSecretName" -}}
 redis-ha-auth
@@ -1638,12 +1657,12 @@ redis-ha-auth
 
 {{/*
 A Redis address from a Maykin app's settings with the redis-ha password in it,
-through the REDIS_PASSWORD variable that the same extraEnvVars list sets first
+through the REDIS_PASSWORD variable that the app's podiumdEnvVars sets first
 (Kubernetes expands $(VAR) in env values). Both forms the apps use:
 host:port/db (CACHE_*, which the app prefixes with redis://) and
 redis://host:port/db (Celery). An address of another Redis, or with
-credentials already, is returned as it is. The subcharts call this from their
-extraEnvVars through tpl.
+credentials already, is returned as it is. podiumd.appExtraEnv renders it in
+the app's context.
 Usage: '{{ include "podiumd.redisHa.withPassword" .Values.settings.cache.default }}'
 */}}
 {{- define "podiumd.redisHa.withPassword" -}}

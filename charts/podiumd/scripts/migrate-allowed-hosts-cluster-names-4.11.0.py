@@ -50,9 +50,9 @@ import argparse
 import copy
 import re
 import sys
-from pathlib import Path
 
 from migrate_common import MigrationError
+from migrate_common import chart_defaults
 from migrate_common import load_rt
 from migrate_common import load_safe
 from migrate_common import run
@@ -70,17 +70,7 @@ APPS = {
     "openbeheer": True,
     "openvtb": False,
 }
-CHART_VALUES = Path(__file__).resolve().parent.parent / "values.yaml"
 PLACEHOLDER = re.compile(r"REP_\w+_REP")
-_defaults: dict | None = None
-
-
-def chart_defaults() -> dict:
-    """This chart's values.yaml, loaded once."""
-    global _defaults  # noqa: PLW0603 -- a cache for the one values.yaml every file needs
-    if _defaults is None:
-        _defaults = load_safe(CHART_VALUES.read_text(encoding="utf-8")) or {}
-    return _defaults
 
 
 def _app_block(doc: dict, app: str) -> dict:
