@@ -295,14 +295,12 @@
 
 {{- /* Open Inwoner 2.5.0 dropped its environment-variable configuration steps and
      ignores these variables without an error, so the setting would be lost
-     silently. openinwoner.extraEnvVars is the only list the subchart passes to
-     the pods. */ -}}
+     silently. openinwoner.extraEnvVarsAppend holds the environment's own env
+     entries. */ -}}
 {{- $oip := .Values.openinwoner | default dict -}}
 {{- if or $oip.enabled (not (hasKey $oip "enabled")) -}}
 {{- $removedEnv := list -}}
-{{- $envs := $oip.extraEnvVars | default list -}}
-{{- /* The subchart renders extraEnvVars through tpl, so it may also be a template string. */ -}}
-{{- if kindIs "string" $envs }}{{ $envs = fromYamlArray (tpl $envs $) }}{{ end -}}
+{{- $envs := $oip.extraEnvVarsAppend | default list -}}
 {{- range $e := $envs -}}
 {{- $n := (get ($e | default dict) "name") | default "" | toString -}}
 {{- if or (regexMatch "^(KIC_|ADMIN_OIDC_|DIGID_OIDC_|DIGID_SAML_|EHERKENNING_OIDC_|EHERKENNING_SAML_|CMS_)" $n) (and (hasPrefix "SITE_" $n) (ne $n "SITE_ID")) (has $n (list "ZGW_CONFIG_ENABLE" "ZGW_ZAAK_SERVICE_API_ROOT" "ZGW_ZAAK_SERVICE_API_CLIENT_ID" "ZGW_ZAAK_SERVICE_API_SECRET" "ZGW_CATALOGI_SERVICE_API_ROOT" "ZGW_CATALOGI_SERVICE_API_CLIENT_ID" "ZGW_CATALOGI_SERVICE_API_SECRET" "ZGW_DOCUMENTEN_SERVICE_API_ROOT" "ZGW_DOCUMENTEN_SERVICE_API_CLIENT_ID" "ZGW_DOCUMENTEN_SERVICE_API_SECRET" "ZGW_FORM_SERVICE_API_ROOT" "ZGW_FORM_SERVICE_API_CLIENT_ID" "ZGW_FORM_SERVICE_API_SECRET" "ZGW_SERVER_CERTIFICATE_LABEL" "ZGW_SERVER_CERTIFICATE_TYPE" "ZGW_ALLOWED_FILE_EXTENSIONS" "ZGW_ZAAK_MAX_CONFIDENTIALITY" "ZGW_DOCUMENT_MAX_CONFIDENTIALITY" "ZGW_ENABLE_CATEGORIES_FILTERING_WITH_ZAKEN" "ZGW_FETCH_EHERKENNING_ZAKEN_WITH_RSIN" "ZGW_MIJN_AANVRAGEN_TITLE_TEXT" "ZGW_REFORMAT_ESUITE_ZAAK_IDENTIFICATIE" "ZGW_SKIP_NOTIFICATION_STATUSTYPE_INFORMEREN" "OIP_ORGANIZATION" "ACTION_REQUIRED_DEADLINE_DAYS" "SEARCH_ZERO_RESULTS_TEXT")) -}}
@@ -310,7 +308,7 @@
 {{- end -}}
 {{- end -}}
 {{- if $removedEnv -}}
-{{- fail (printf "openinwoner.extraEnvVars: Open Inwoner 2.5.0 ignores %s. Move the setting to openinwoner.configuration.data (setup-configuration YAML) and remove the variable; see docs/_UPGRADE_PATHS/4.10.0-to-4.10.1-upgrade.md, \"Reference: Open Inwoner 2.5.0\"" (join ", " $removedEnv)) -}}
+{{- fail (printf "openinwoner.extraEnvVarsAppend: Open Inwoner 2.5.0 ignores %s. Move the setting to openinwoner.configuration.data (setup-configuration YAML) and remove the variable; see docs/_UPGRADE_PATHS/4.10.0-to-4.10.1-upgrade.md, \"Reference: Open Inwoner 2.5.0\"" (join ", " $removedEnv)) -}}
 {{- end -}}
 {{- end -}}
 
@@ -603,29 +601,10 @@
 {{- fail (printf "redis-operator.redis-ha.sentinel.size is %d: it must be odd and at least 3, so that a majority of sentinels survives the loss of one node" $sentinelSize) -}}
 {{- end -}}
 {{- end -}}
-{{- /* An environment's own extraEnvVars replaces the chart's list, and without the redis-ha
-     entries the app connects without the password and every Redis call fails. */ -}}
-{{- $redisOp := index .Values "redis-operator" | default dict -}}
-{{- if and $redisOp.enabled (index $redisOp "redis-ha" | default dict).enabled -}}
-{{- $noRedisAuth := list -}}
-{{- range $envName := list "REDIS_PASSWORD" "CACHE_DEFAULT" -}}
-{{- range $comp := include "podiumd.appsWithoutExtraEnv" (dict "root" $ "name" $envName) | fromYamlArray -}}
-{{- if and (ne (include "podiumd.redisHa.withPassword" (index $.Subcharts $comp).Values.settings.cache.default) (toString (index $.Subcharts $comp).Values.settings.cache.default)) (not (has $comp $noRedisAuth)) -}}
-{{- $noRedisAuth = append $noRedisAuth $comp -}}
-{{- end -}}
-{{- end -}}
-{{- end -}}
-{{- if $noRedisAuth -}}
-{{- fail (printf "%s: an own extraEnvVars list without the chart's redis-ha entries (REDIS_PASSWORD and the Redis addresses with $(REDIS_PASSWORD)); redis-ha requires its password. Repeat the chart's entries from values.yaml in each list (see the 4.10.4 to 4.11.0 upgrade guide, B2)." (join ", " (sortAlpha $noRedisAuth))) -}}
-{{- end -}}
-{{- end -}}
-{{- /* maykin-common-1: an environment that sets its own openzaak.extraEnvVars replaces the
-     chart's list, and without CELERY_MAX_AGE the Open Zaak worker's liveness probe kills the
-     worker again 3 to 6 minutes after every Redis restart, without any other sign. */ -}}
-{{- if and (include "podiumd.dependencyEnabled" .Values.openzaak) ((.Values.openzaak.worker | default dict).livenessProbe | default dict).enabled -}}
-{{- $ozMaxAge := false -}}
-{{- range .Values.openzaak.extraEnvVars -}}{{- if eq (toString .name) "CELERY_MAX_AGE" -}}{{- $ozMaxAge = true -}}{{- end -}}{{- end -}}
-{{- if not $ozMaxAge -}}
-{{- fail "openzaak.extraEnvVars has no CELERY_MAX_AGE while openzaak.worker.livenessProbe.enabled is true. An environment that sets its own openzaak.extraEnvVars repeats the chart's CELERY_MAX_AGE entry (see values.yaml, maykin-common-1)." -}}
-{{- end -}}
+{{- /* Each Maykin app's extraEnvVars is podiumd's template, which merges
+     podiumdEnvVars with the environment's extraEnvVarsAppend. An own list
+     replaces it, and the app loses podiumd's entries (the redis-ha password,
+     CELERY_MAX_AGE, the graceful uWSGI stop). */ -}}
+{{- with include "podiumd.appsWithOwnExtraEnv" . | fromYamlArray -}}
+{{- fail (printf "%s: an own extraEnvVars replaces podiumd's entries. Move the environment's entries to <app>.extraEnvVarsAppend, without the ones that copy podiumd's (scripts/migrate-extra-env-vars-append-4.11.0.py does that; see B2 in docs/_UPGRADE_PATHS/4.10.5-to-4.11.0-upgrade.md)." (join ", " .)) -}}
 {{- end -}}

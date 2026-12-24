@@ -663,7 +663,8 @@ PodiumD Helm chart
 | objecten.create_required_objecttypen_job.resources.requests.cpu | string | `"50m"` |  |
 | objecten.create_required_objecttypen_job.resources.requests.memory | string | `"64Mi"` |  |
 | objecten.create_required_objecttypen_job.updateExistingVersions | list | `[]` |  |
-| objecten.extraEnvVars | list | `[{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"},{"name":"REDIS_PASSWORD","valueFrom":{"secretKeyRef":{"key":"password","name":"redis-ha-auth","optional":true}}},{"name":"CACHE_DEFAULT","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.default }}"},{"name":"CACHE_AXES","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.axes }}"},{"name":"CACHE_OIDC","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.oidc }}"},{"name":"CELERY_BROKER_URL","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.celery.brokerUrl }}"},{"name":"CELERY_RESULT_BACKEND","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.celery.resultBackend }}"}]` | UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it and the redis-ha password entries, see openzaak.extraEnvVars. |
+| objecten.extraEnvVars | string | `"{{ include \"podiumd.appExtraEnv\" . }}"` | Do not set: podiumd's template. It renders podiumdEnvVars merged with extraEnvVarsAppend. |
+| objecten.extraEnvVarsAppend | list | `[]` | This environment's own environment variables of the app, in the subchart's extraEnvVars format. An entry with a name from podiumdEnvVars replaces podiumd's entry in place; the others follow podiumd's. Values may be templates, as in extraEnvVars. |
 | objecten.flower.enabled | bool | `false` |  |
 | objecten.fullnameOverride | string | `"objecten"` |  |
 | objecten.image.repository | string | `"maykinmedia/open-object"` |  |
@@ -680,6 +681,7 @@ PodiumD Helm chart
 | objecten.persistentVolume.storageClassName | string | `"podiumd-standard"` |  |
 | objecten.persistentVolume.volumeAttributeShareName | string | `"objecten"` |  |
 | objecten.podSecurityContext.seccompProfile.type | string | `"RuntimeDefault"` |  |
+| objecten.podiumdEnvVars | list | `[{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"},{"name":"REDIS_PASSWORD","valueFrom":{"secretKeyRef":{"key":"password","name":"redis-ha-auth","optional":true}}},{"name":"CACHE_DEFAULT","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.default }}"},{"name":"CACHE_AXES","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.axes }}"},{"name":"CACHE_OIDC","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.oidc }}"},{"name":"CELERY_BROKER_URL","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.celery.brokerUrl }}"},{"name":"CELERY_RESULT_BACKEND","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.celery.resultBackend }}"}]` | podiumd's entries of the app's env: UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); the redis-ha password, see openzaak.podiumdEnvVars. Own entries go in extraEnvVarsAppend. |
 | objecten.resources.requests.cpu | string | `"100m"` |  |
 | objecten.resources.requests.memory | string | `"256Mi"` |  |
 | objecten.securityContext.allowPrivilegeEscalation | bool | `false` |  |
@@ -738,7 +740,8 @@ PodiumD Helm chart
 | openarchiefbeheer.configuration.pkceEnabled | bool | `false` | Enable PKCE (S256) on the Keycloak client. |
 | openarchiefbeheer.configuration.secrets.keycloak_client_secret | string | `""` |  |
 | openarchiefbeheer.enabled | bool | `false` |  |
-| openarchiefbeheer.extraEnvVars | list | `[{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"},{"name":"REDIS_PASSWORD","valueFrom":{"secretKeyRef":{"key":"password","name":"redis-ha-auth","optional":true}}},{"name":"CACHE_DEFAULT","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.default }}"},{"name":"CACHE_AXES","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.axes }}"},{"name":"CACHE_CHOICES","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.choices }}"},{"name":"CELERY_BROKER_URL","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.celery.brokerUrl }}"},{"name":"CELERY_RESULT_BACKEND","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.celery.resultBackend }}"}]` | UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it and the redis-ha password entries, see openzaak.extraEnvVars. |
+| openarchiefbeheer.extraEnvVars | string | `"{{ include \"podiumd.appExtraEnv\" . }}"` | Do not set: podiumd's template. It renders podiumdEnvVars merged with extraEnvVarsAppend. |
+| openarchiefbeheer.extraEnvVarsAppend | list | `[]` | This environment's own environment variables of the app, in the subchart's extraEnvVars format. An entry with a name from podiumdEnvVars replaces podiumd's entry in place; the others follow podiumd's. Values may be templates, as in extraEnvVars. |
 | openarchiefbeheer.extraVolumeMounts[0].mountPath | string | `"/app/src/openarchiefbeheer/conf/podiumd.py"` |  |
 | openarchiefbeheer.extraVolumeMounts[0].name | string | `"podiumd-settings"` |  |
 | openarchiefbeheer.extraVolumeMounts[0].readOnly | bool | `true` |  |
@@ -760,6 +763,7 @@ PodiumD Helm chart
 | openarchiefbeheer.persistence.storageClassName | string | `"podiumd-standard"` |  |
 | openarchiefbeheer.persistentVolume.storageClassName | string | `"podiumd-standard"` |  |
 | openarchiefbeheer.persistentVolume.volumeAttributeShareName | string | `"openarchiefbeheer"` |  |
+| openarchiefbeheer.podiumdEnvVars | list | `[{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"},{"name":"REDIS_PASSWORD","valueFrom":{"secretKeyRef":{"key":"password","name":"redis-ha-auth","optional":true}}},{"name":"CACHE_DEFAULT","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.default }}"},{"name":"CACHE_AXES","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.axes }}"},{"name":"CACHE_CHOICES","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.choices }}"},{"name":"CELERY_BROKER_URL","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.celery.brokerUrl }}"},{"name":"CELERY_RESULT_BACKEND","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.celery.resultBackend }}"}]` | podiumd's entries of the app's env: UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); the redis-ha password, see openzaak.podiumdEnvVars. Own entries go in extraEnvVarsAppend. |
 | openarchiefbeheer.podiumdSettings.baseModule | string | `"openarchiefbeheer.conf.docker"` | Settings module the podiumd module imports first, e.g. an environment's own module that imports openarchiefbeheer.conf.docker. |
 | openarchiefbeheer.replicaCount | int | `1` |  |
 | openarchiefbeheer.resources.limits | object | `{}` |  |
@@ -894,7 +898,8 @@ PodiumD Helm chart
 | openbeheer.configuration.secrets.objecttypen_openbeheer_token | string | `""` |  |
 | openbeheer.configuration.secrets.openzaak_openbeheer_secret | string | `""` |  |
 | openbeheer.enabled | bool | `false` |  |
-| openbeheer.extraEnvVars | list | `[{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"},{"name":"REDIS_PASSWORD","valueFrom":{"secretKeyRef":{"key":"password","name":"redis-ha-auth","optional":true}}},{"name":"CACHE_DEFAULT","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.default }}"},{"name":"CACHE_AXES","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.axes }}"}]` | UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it and the redis-ha password entries, see openzaak.extraEnvVars. |
+| openbeheer.extraEnvVars | string | `"{{ include \"podiumd.appExtraEnv\" . }}"` | Do not set: podiumd's template. It renders podiumdEnvVars merged with extraEnvVarsAppend. |
+| openbeheer.extraEnvVarsAppend | list | `[]` | This environment's own environment variables of the app, in the subchart's extraEnvVars format. An entry with a name from podiumdEnvVars replaces podiumd's entry in place; the others follow podiumd's. Values may be templates, as in extraEnvVars. |
 | openbeheer.fullnameOverride | string | `"openbeheer"` |  |
 | openbeheer.image.pullPolicy | string | `"IfNotPresent"` |  |
 | openbeheer.image.repository | string | `"maykinmedia/open-beheer"` |  |
@@ -912,6 +917,7 @@ PodiumD Helm chart
 | openbeheer.persistence.storageClassName | string | `"podiumd-standard"` |  |
 | openbeheer.persistentVolume.storageClassName | string | `"podiumd-standard"` |  |
 | openbeheer.persistentVolume.volumeAttributeShareName | string | `"openbeheer"` |  |
+| openbeheer.podiumdEnvVars | list | `[{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"},{"name":"REDIS_PASSWORD","valueFrom":{"secretKeyRef":{"key":"password","name":"redis-ha-auth","optional":true}}},{"name":"CACHE_DEFAULT","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.default }}"},{"name":"CACHE_AXES","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.axes }}"}]` | podiumd's entries of the app's env: UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); the redis-ha password, see openzaak.podiumdEnvVars. Own entries go in extraEnvVarsAppend. |
 | openbeheer.replicaCount | int | `2` |  |
 | openbeheer.resources.requests.cpu | string | `"100m"` |  |
 | openbeheer.resources.requests.memory | string | `"256Mi"` |  |
@@ -971,7 +977,8 @@ PodiumD Helm chart
 | openformulieren.customerInteractionsConfigJob | object | `{"activeDeadlineSeconds":240,"backoffLimit":6,"enabled":false,"groupIdentifier":"open-klant","groupName":"Open Klant","resources":{"limits":{"cpu":"200m","memory":"256Mi"},"requests":{"cpu":"50m","memory":"128Mi"}},"serviceIdentifier":"openklant-api","ttlSecondsAfterFinished":600}` | Creates/updates the "Customer interactions API group" that the Communication preferences prefill plugin and the Profile (customerProfile) component use to reach Open Klant, via `manage.py shell`. Open Forms has no setup-configuration step for this model (CustomerInteractionsAPIGroupConfig) — upstream only exposes it through the admin UI (docs/configuration/prefill/communication_preferences.rst). The Klanten API service itself (`api_type: kc`) IS declarative: define it under configuration.data -> zgw_consumers.services with identifier `serviceIdentifier`. Off by default: opt-in per gemeente. See templates/openformulieren-configure-customer-interactions.yaml and docs/_UPGRADE_PATHS/4.9.1-to-4.9.2-gemeente-specific.md. |
 | openformulieren.customerInteractionsConfigJob.backoffLimit | int | `6` | A post-install/post-upgrade hook after openformulieren-config (which creates the service); the retries only cover a database still migrating. |
 | openformulieren.customerInteractionsConfigJob.serviceIdentifier | string | `"openklant-api"` | zgw_consumers service identifier (Service.slug) of the Open Klant klantinteracties service; must have api_type `kc`. |
-| openformulieren.extraEnvVars | list | `[{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"},{"name":"REDIS_PASSWORD","valueFrom":{"secretKeyRef":{"key":"password","name":"redis-ha-auth","optional":true}}},{"name":"CACHE_DEFAULT","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.default }}"},{"name":"CACHE_AXES","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.axes }}"},{"name":"CACHE_PORTALOCKER","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.default }}"},{"name":"CELERY_BROKER_URL","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.celery.brokerUrl }}"},{"name":"CELERY_RESULT_BACKEND","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.celery.resultBackend }}"}]` | UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it and the redis-ha password entries, see openzaak.extraEnvVars. |
+| openformulieren.extraEnvVars | string | `"{{ include \"podiumd.appExtraEnv\" . }}"` | Do not set: podiumd's template. It renders podiumdEnvVars merged with extraEnvVarsAppend. |
+| openformulieren.extraEnvVarsAppend | list | `[]` | This environment's own environment variables of the app, in the subchart's extraEnvVars format. An entry with a name from podiumdEnvVars replaces podiumd's entry in place; the others follow podiumd's. Values may be templates, as in extraEnvVars. |
 | openformulieren.flower.enabled | bool | `false` |  |
 | openformulieren.fullnameOverride | string | `"openformulieren"` |  |
 | openformulieren.image.tag | string | `"4.0.10@sha256:3b4985bc2e0934ae6976b269b4f673e4bf590bbafc5ada00fb836262cb100bdf"` |  |
@@ -994,6 +1001,7 @@ PodiumD Helm chart
 | openformulieren.persistentVolume.storageClassName | string | `"podiumd-standard"` |  |
 | openformulieren.persistentVolume.volumeAttributeShareName | string | `"openformulieren"` |  |
 | openformulieren.podSecurityContext.seccompProfile.type | string | `"RuntimeDefault"` |  |
+| openformulieren.podiumdEnvVars | list | `[{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"},{"name":"REDIS_PASSWORD","valueFrom":{"secretKeyRef":{"key":"password","name":"redis-ha-auth","optional":true}}},{"name":"CACHE_DEFAULT","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.default }}"},{"name":"CACHE_AXES","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.axes }}"},{"name":"CACHE_PORTALOCKER","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.default }}"},{"name":"CELERY_BROKER_URL","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.celery.brokerUrl }}"},{"name":"CELERY_RESULT_BACKEND","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.celery.resultBackend }}"}]` | podiumd's entries of the app's env: UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); the redis-ha password, see openzaak.podiumdEnvVars. Own entries go in extraEnvVarsAppend. |
 | openformulieren.resources.requests.cpu | string | `"250m"` |  |
 | openformulieren.resources.requests.memory | string | `"1792Mi"` |  |
 | openformulieren.securityContext.allowPrivilegeEscalation | bool | `false` |  |
@@ -1034,7 +1042,8 @@ PodiumD Helm chart
 | openinwoner.eck-elasticsearch.image | string | `"docker.elastic.co/elasticsearch/elasticsearch:9.2.0@sha256:5dde04a980faf9105d6380c39469c645579684f1eab571f224989c22253c13e3"` | Elasticsearch image, pinned by digest. ECK does not append :version when spec.image is set, so it holds the full tag; keep the tag equal to version. ACR: change only the registry part. |
 | openinwoner.eck-elasticsearch.version | string | `"9.2.0"` |  |
 | openinwoner.eck-operator.enabled | bool | `false` |  |
-| openinwoner.extraEnvVars | list | `[{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"},{"name":"REDIS_PASSWORD","valueFrom":{"secretKeyRef":{"key":"password","name":"redis-ha-auth","optional":true}}},{"name":"CACHE_DEFAULT","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.default }}"},{"name":"CACHE_AXES","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.axes }}"},{"name":"CELERY_BROKER_URL","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.celery.brokerUrl }}"},{"name":"CELERY_RESULT_BACKEND","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.celery.resultBackend }}"}]` | UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it and the redis-ha password entries, see openzaak.extraEnvVars. |
+| openinwoner.extraEnvVars | string | `"{{ include \"podiumd.appExtraEnv\" . }}"` | Do not set: podiumd's template. It renders podiumdEnvVars merged with extraEnvVarsAppend. |
+| openinwoner.extraEnvVarsAppend | list | `[]` | This environment's own environment variables of the app, in the subchart's extraEnvVars format. An entry with a name from podiumdEnvVars replaces podiumd's entry in place; the others follow podiumd's. Values may be templates, as in extraEnvVars. |
 | openinwoner.fullnameOverride | string | `"openinwoner"` |  |
 | openinwoner.image.tag | string | `"2.5.2@sha256:e4e79a260a628517bd7f3654eed76e7fe76d59715a79aebfee0ad65863f34bef"` |  |
 | openinwoner.kvk.apiKey | string | `""` | KvK API key. Empty when a proxy adds the key; when set, the chart stores it in the Secret `openinwoner-kvk`. With apiRoot set, the Job writes this value, also when empty. |
@@ -1082,6 +1091,7 @@ PodiumD Helm chart
 | openinwoner.persistentVolume.storageClassName | string | `"podiumd-standard"` |  |
 | openinwoner.persistentVolume.volumeAttributeShareName | string | `"openinwoner"` |  |
 | openinwoner.podSecurityContext.seccompProfile.type | string | `"RuntimeDefault"` |  |
+| openinwoner.podiumdEnvVars | list | `[{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"},{"name":"REDIS_PASSWORD","valueFrom":{"secretKeyRef":{"key":"password","name":"redis-ha-auth","optional":true}}},{"name":"CACHE_DEFAULT","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.default }}"},{"name":"CACHE_AXES","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.axes }}"},{"name":"CELERY_BROKER_URL","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.celery.brokerUrl }}"},{"name":"CELERY_RESULT_BACKEND","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.celery.resultBackend }}"}]` | podiumd's entries of the app's env: UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); the redis-ha password, see openzaak.podiumdEnvVars. Own entries go in extraEnvVarsAppend. |
 | openinwoner.resources.requests.cpu | string | `"200m"` |  |
 | openinwoner.resources.requests.memory | string | `"1Gi"` |  |
 | openinwoner.securityContext.allowPrivilegeEscalation | bool | `false` |  |
@@ -1123,7 +1133,8 @@ PodiumD Helm chart
 | openklant.configuration.oidcUrl | string | `""` | Public https URL of this component; the Keycloak client's redirect URIs are built from it. No default: the render fails while the component is enabled and this is empty or an example.nl URL. E.g. `https://openklant.example.nl`. |
 | openklant.configuration.pkceEnabled | bool | `false` | Enable PKCE (S256) on the Keycloak client. Keep false: the app cannot send PKCE yet (mozilla-django-oidc-db has no OIDC_USE_PKCE setting, and oidc_use_pkce in configuration.data is not read), so with this on the login fails. See docs/apps/keycloak/keycloak-security-updates.md, PKCE Enforcement. |
 | openklant.configuration.secrets.keycloak_client_secret | string | `""` |  |
-| openklant.extraEnvVars | list | `[{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"},{"name":"REDIS_PASSWORD","valueFrom":{"secretKeyRef":{"key":"password","name":"redis-ha-auth","optional":true}}},{"name":"CACHE_DEFAULT","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.default }}"},{"name":"CACHE_AXES","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.axes }}"},{"name":"CELERY_BROKER_URL","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.celery.brokerUrl }}"},{"name":"CELERY_RESULT_BACKEND","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.celery.resultBackend }}"}]` | UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it and the redis-ha password entries, see openzaak.extraEnvVars. |
+| openklant.extraEnvVars | string | `"{{ include \"podiumd.appExtraEnv\" . }}"` | Do not set: podiumd's template. It renders podiumdEnvVars merged with extraEnvVarsAppend. |
+| openklant.extraEnvVarsAppend | list | `[]` | This environment's own environment variables of the app, in the subchart's extraEnvVars format. An entry with a name from podiumdEnvVars replaces podiumd's entry in place; the others follow podiumd's. Values may be templates, as in extraEnvVars. |
 | openklant.flower.enabled | bool | `false` |  |
 | openklant.fullnameOverride | string | `"openklant"` |  |
 | openklant.image.repository | string | `"maykinmedia/open-klant"` |  |
@@ -1145,6 +1156,7 @@ PodiumD Helm chart
 | openklant.persistentVolume.storageClassName | string | `"podiumd-standard"` |  |
 | openklant.persistentVolume.volumeAttributeShareName | string | `"openklant"` |  |
 | openklant.podSecurityContext.seccompProfile.type | string | `"RuntimeDefault"` |  |
+| openklant.podiumdEnvVars | list | `[{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"},{"name":"REDIS_PASSWORD","valueFrom":{"secretKeyRef":{"key":"password","name":"redis-ha-auth","optional":true}}},{"name":"CACHE_DEFAULT","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.default }}"},{"name":"CACHE_AXES","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.axes }}"},{"name":"CELERY_BROKER_URL","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.celery.brokerUrl }}"},{"name":"CELERY_RESULT_BACKEND","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.celery.resultBackend }}"}]` | podiumd's entries of the app's env: UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); the redis-ha password, see openzaak.podiumdEnvVars. Own entries go in extraEnvVarsAppend. |
 | openklant.resources.requests.cpu | string | `"100m"` |  |
 | openklant.resources.requests.memory | string | `"300Mi"` |  |
 | openklant.securityContext.allowPrivilegeEscalation | bool | `false` |  |
@@ -1178,8 +1190,9 @@ PodiumD Helm chart
 | opennotificaties.configuration.oidcUrl | string | `""` | Public https URL of this component; the Keycloak client's redirect URIs are built from it. No default: the render fails while the component is enabled and this is empty or an example.nl URL. E.g. `https://opennotificaties.example.nl`. |
 | opennotificaties.configuration.pkceEnabled | bool | `false` | Enable PKCE (S256) on the Keycloak client. Keep false: the app cannot send PKCE yet (mozilla-django-oidc-db has no OIDC_USE_PKCE setting, and oidc_use_pkce in configuration.data is not read), so with this on the login fails. See docs/apps/keycloak/keycloak-security-updates.md, PKCE Enforcement. |
 | opennotificaties.configuration.secrets.keycloak_client_secret | string | `""` |  |
-| opennotificaties.enableServiceLinks | bool | `false` | Off: with service links Kubernetes injects OPENNOTIFICATIES_PORT=tcp://<service-ip>:80 into the web pod, and the image's /start.sh reads that variable as uWSGI's port, so uWSGI fails to start (podiumd-chart-53). The chart sets this on the web pod only; the worker, beat and Job pods get the variable but nothing there reads it. Turning it back on needs OPENNOTIFICATIES_PORT: "8000" in the environment's own opennotificaties.extraEnvVars. |
-| opennotificaties.extraEnvVars | list | `[{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"},{"name":"REDIS_PASSWORD","valueFrom":{"secretKeyRef":{"key":"password","name":"redis-ha-auth","optional":true}}},{"name":"CACHE_DEFAULT","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.default }}"},{"name":"CACHE_AXES","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.axes }}"},{"name":"CELERY_BROKER_URL","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.celery.brokerUrl }}"},{"name":"CELERY_RESULT_BACKEND","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.celery.resultBackend }}"},{"name":"PUBLISH_BROKER_URL","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.celery.publishBrokerUrl }}"}]` | UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it and the redis-ha password entries, see openzaak.extraEnvVars. |
+| opennotificaties.enableServiceLinks | bool | `false` | Off: with service links Kubernetes injects OPENNOTIFICATIES_PORT=tcp://<service-ip>:80 into the web pod, and the image's /start.sh reads that variable as uWSGI's port, so uWSGI fails to start (podiumd-chart-53). The chart sets this on the web pod only; the worker, beat and Job pods get the variable but nothing there reads it. Turning it back on needs OPENNOTIFICATIES_PORT: "8000" in the environment's own opennotificaties.extraEnvVarsAppend. |
+| opennotificaties.extraEnvVars | string | `"{{ include \"podiumd.appExtraEnv\" . }}"` | Do not set: podiumd's template. It renders podiumdEnvVars merged with extraEnvVarsAppend. |
+| opennotificaties.extraEnvVarsAppend | list | `[]` | This environment's own environment variables of the app, in the subchart's extraEnvVars format. An entry with a name from podiumdEnvVars replaces podiumd's entry in place; the others follow podiumd's. Values may be templates, as in extraEnvVars. |
 | opennotificaties.flower.enabled | bool | `false` |  |
 | opennotificaties.fullnameOverride | string | `"opennotificaties"` |  |
 | opennotificaties.image.tag | string | `"1.17.0@sha256:5200540e78eb67993760bd9ad98d6c7f174ce61f5122b3e20627a690cbf3dfe0"` |  |
@@ -1194,6 +1207,7 @@ PodiumD Helm chart
 | opennotificaties.persistentVolume.storageClassName | string | `"podiumd-standard"` |  |
 | opennotificaties.persistentVolume.volumeAttributeShareName | string | `"opennotificaties"` |  |
 | opennotificaties.podSecurityContext.seccompProfile.type | string | `"RuntimeDefault"` |  |
+| opennotificaties.podiumdEnvVars | list | `[{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"},{"name":"REDIS_PASSWORD","valueFrom":{"secretKeyRef":{"key":"password","name":"redis-ha-auth","optional":true}}},{"name":"CACHE_DEFAULT","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.default }}"},{"name":"CACHE_AXES","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.axes }}"},{"name":"CELERY_BROKER_URL","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.celery.brokerUrl }}"},{"name":"CELERY_RESULT_BACKEND","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.celery.resultBackend }}"},{"name":"PUBLISH_BROKER_URL","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.celery.publishBrokerUrl }}"}]` | podiumd's entries of the app's env: UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); the redis-ha password, see openzaak.podiumdEnvVars. Own entries go in extraEnvVarsAppend. |
 | opennotificaties.resources.requests.cpu | string | `"100m"` |  |
 | opennotificaties.resources.requests.memory | string | `"256Mi"` |  |
 | opennotificaties.securityContext.allowPrivilegeEscalation | bool | `false` |  |
@@ -1223,10 +1237,10 @@ PodiumD Helm chart
 | openvtb.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.labelSelector.matchLabels."app.kubernetes.io/name" | string | `"openvtb"` |  |
 | openvtb.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.topologyKey | string | `"kubernetes.io/hostname"` |  |
 | openvtb.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].weight | int | `100` |  |
-| openvtb.celery.beat.extraEnvVars | list | `[]` | Extra environment variables of the beat, after openvtb.extraEnvVars, e.g. EVENTS_BERICHTEN_JOB_HOUR and EVENTS_BERICHTEN_JOB_MINUTE: bericht-gepubliceerd is sent once per that many hours (default every hour, at minute 0, UTC). |
+| openvtb.celery.beat.extraEnvVars | list | `[]` | Extra environment variables of the beat, after openvtb's web env (podiumdEnvVars and extraEnvVarsAppend), e.g. EVENTS_BERICHTEN_JOB_HOUR and EVENTS_BERICHTEN_JOB_MINUTE: bericht-gepubliceerd is sent once per that many hours (default every hour, at minute 0, UTC). |
 | openvtb.celery.beat.resources | object | `{"limits":{"cpu":"200m","memory":"384Mi"},"requests":{"cpu":"10m","memory":"256Mi"}}` | Resources of the Celery beat (one process; always one replica). Measured on minikube: 224 MiB. |
 | openvtb.celery.enabled | bool | `true` | Run the Open VTB Celery worker and beat (only while openvtb.enabled). |
-| openvtb.celery.worker.extraEnvVars | list | `[]` | Extra environment variables of the worker, after openvtb.extraEnvVars, e.g. CELERY_WORKER_CONCURRENCY (default 1). |
+| openvtb.celery.worker.extraEnvVars | list | `[]` | Extra environment variables of the worker, after openvtb's web env (podiumdEnvVars and extraEnvVarsAppend), e.g. CELERY_WORKER_CONCURRENCY (default 1). |
 | openvtb.celery.worker.livenessProbe | object | `{"exec":{"command":["/bin/sh","-c","name=\"${CELERY_WORKER_NAME:-${CELERY_WORKER_QUEUE:-celery}@%n}\"\ncase \"$name\" in *@*) ;; *) name=\"celery@$name\" ;; esac\nname=$(printf '%s' \"$name\" | sed \"s/%[nh]/$(cat /proc/sys/kernel/hostname)/g\")\nexec maykin-common worker-health-check --skip-event-loop-liveness --broker=\"$CELERY_BROKER_URL\" --worker-name=\"$name\"\n"]}}` | Liveness probe command of the worker: the one of openinwoner.worker.livenessProbe (maykin-common-1). |
 | openvtb.celery.worker.replicaCount | int | `1` | Number of Celery worker pods. |
 | openvtb.celery.worker.resources | object | `{"limits":{"cpu":"500m","memory":"512Mi"},"requests":{"cpu":"50m","memory":"320Mi"}}` | Resources of the Celery worker (one process, concurrency 1). Measured on minikube: 295 MiB, about 15m CPU. |
@@ -1242,24 +1256,8 @@ PodiumD Helm chart
 | openvtb.configuration.pkceEnabled | bool | `false` | Enable PKCE (S256) on the Keycloak client. Keep false: the app cannot send PKCE yet (mozilla-django-oidc-db has no OIDC_USE_PKCE setting, and oidc_use_pkce in configuration.data is not read), so with this on the login fails. See docs/apps/keycloak/keycloak-security-updates.md, PKCE Enforcement. |
 | openvtb.configuration.secrets.keycloak_client_secret | string | `""` |  |
 | openvtb.enabled | bool | `false` |  |
-| openvtb.extraEnvVars[0].name | string | `"OPENVTB_PORT"` |  |
-| openvtb.extraEnvVars[0].value | string | `"8000"` |  |
-| openvtb.extraEnvVars[1].name | string | `"NOTIFICATIONS_SOURCE"` |  |
-| openvtb.extraEnvVars[1].value | string | `"openvtb"` |  |
-| openvtb.extraEnvVars[2].name | string | `"UWSGI_HOOK_MASTER_START"` |  |
-| openvtb.extraEnvVars[2].value | string | `"unix_signal:15 gracefully_kill_them_all"` |  |
-| openvtb.extraEnvVars[3].name | string | `"REDIS_PASSWORD"` |  |
-| openvtb.extraEnvVars[3].valueFrom.secretKeyRef.key | string | `"password"` |  |
-| openvtb.extraEnvVars[3].valueFrom.secretKeyRef.name | string | `"redis-ha-auth"` |  |
-| openvtb.extraEnvVars[3].valueFrom.secretKeyRef.optional | bool | `true` |  |
-| openvtb.extraEnvVars[4].name | string | `"CACHE_DEFAULT"` |  |
-| openvtb.extraEnvVars[4].value | string | `"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.default }}"` |  |
-| openvtb.extraEnvVars[5].name | string | `"CACHE_AXES"` |  |
-| openvtb.extraEnvVars[5].value | string | `"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.axes }}"` |  |
-| openvtb.extraEnvVars[6].name | string | `"CELERY_BROKER_URL"` |  |
-| openvtb.extraEnvVars[6].value | string | `"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.celery.brokerUrl }}"` |  |
-| openvtb.extraEnvVars[7].name | string | `"CELERY_RESULT_BACKEND"` |  |
-| openvtb.extraEnvVars[7].value | string | `"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.celery.resultBackend }}"` |  |
+| openvtb.extraEnvVars | string | `"{{ include \"podiumd.appExtraEnv\" . }}"` | Do not set: podiumd's template. It renders podiumdEnvVars merged with extraEnvVarsAppend. |
+| openvtb.extraEnvVarsAppend | list | `[]` | This environment's own environment variables of the app, in the subchart's extraEnvVars format. An entry with a name from podiumdEnvVars replaces podiumd's entry in place; the others follow podiumd's. Values may be templates, as in extraEnvVars. |
 | openvtb.extraVolumeMounts[0].mountPath | string | `"/tmp"` |  |
 | openvtb.extraVolumeMounts[0].name | string | `"tmp"` |  |
 | openvtb.extraVolumeMounts[1].mountPath | string | `"/app/tmp"` |  |
@@ -1285,6 +1283,24 @@ PodiumD Helm chart
 | openvtb.persistentVolume.storageClassName | string | `"podiumd-standard"` |  |
 | openvtb.persistentVolume.volumeAttributeShareName | string | `"openvtb"` |  |
 | openvtb.podSecurityContext.seccompProfile.type | string | `"RuntimeDefault"` |  |
+| openvtb.podiumdEnvVars[0].name | string | `"OPENVTB_PORT"` |  |
+| openvtb.podiumdEnvVars[0].value | string | `"8000"` |  |
+| openvtb.podiumdEnvVars[1].name | string | `"NOTIFICATIONS_SOURCE"` |  |
+| openvtb.podiumdEnvVars[1].value | string | `"openvtb"` |  |
+| openvtb.podiumdEnvVars[2].name | string | `"UWSGI_HOOK_MASTER_START"` |  |
+| openvtb.podiumdEnvVars[2].value | string | `"unix_signal:15 gracefully_kill_them_all"` |  |
+| openvtb.podiumdEnvVars[3].name | string | `"REDIS_PASSWORD"` |  |
+| openvtb.podiumdEnvVars[3].valueFrom.secretKeyRef.key | string | `"password"` |  |
+| openvtb.podiumdEnvVars[3].valueFrom.secretKeyRef.name | string | `"redis-ha-auth"` |  |
+| openvtb.podiumdEnvVars[3].valueFrom.secretKeyRef.optional | bool | `true` |  |
+| openvtb.podiumdEnvVars[4].name | string | `"CACHE_DEFAULT"` |  |
+| openvtb.podiumdEnvVars[4].value | string | `"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.default }}"` |  |
+| openvtb.podiumdEnvVars[5].name | string | `"CACHE_AXES"` |  |
+| openvtb.podiumdEnvVars[5].value | string | `"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.axes }}"` |  |
+| openvtb.podiumdEnvVars[6].name | string | `"CELERY_BROKER_URL"` |  |
+| openvtb.podiumdEnvVars[6].value | string | `"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.celery.brokerUrl }}"` |  |
+| openvtb.podiumdEnvVars[7].name | string | `"CELERY_RESULT_BACKEND"` |  |
+| openvtb.podiumdEnvVars[7].value | string | `"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.celery.resultBackend }}"` |  |
 | openvtb.replicaCount | int | `2` |  |
 | openvtb.resources | object | `{"limits":{"cpu":"500m","memory":"768Mi"},"requests":{"cpu":"100m","memory":"256Mi"}}` | Measured on johnb00: about 260Mi per pod idle (uWSGI 2 processes x 2 threads); the limit leaves room for load. |
 | openvtb.securityContext.allowPrivilegeEscalation | bool | `false` |  |
@@ -1354,8 +1370,9 @@ PodiumD Helm chart
 | openzaak.create_required_catalogi_job.resources.requests.cpu | string | `"50m"` |  |
 | openzaak.create_required_catalogi_job.resources.requests.memory | string | `"64Mi"` |  |
 | openzaak.create_required_catalogi_job.secret | string | `"<openzaak_secret>"` |  |
-| openzaak.enableServiceLinks | bool | `false` | Off: with service links Kubernetes injects OPENZAAK_PORT=tcp://<service-ip>:80 into the web pod, and the image's /start.sh reads that variable as uWSGI's port, so uWSGI fails to start (podiumd-chart-53). The chart sets this on the web pod only; the worker, beat and Job pods get the variable but nothing there reads it. Turning it back on needs OPENZAAK_PORT: "8000" in the environment's own openzaak.extraEnvVars. |
-| openzaak.extraEnvVars | list | `[{"name":"CELERY_MAX_AGE","value":"315360000"},{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"},{"name":"REDIS_PASSWORD","valueFrom":{"secretKeyRef":{"key":"password","name":"redis-ha-auth","optional":true}}},{"name":"CACHE_DEFAULT","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.default }}"},{"name":"CACHE_AXES","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.axes }}"},{"name":"CELERY_BROKER_URL","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.celery.brokerUrl }}"}]` | CELERY_MAX_AGE turns off the event-loop file check of the worker's liveness probe (maykin-common-1), see the CELERY_MAX_AGE entry of this list. UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); every Maykin app's list has it, and an own list repeats it. |
+| openzaak.enableServiceLinks | bool | `false` | Off: with service links Kubernetes injects OPENZAAK_PORT=tcp://<service-ip>:80 into the web pod, and the image's /start.sh reads that variable as uWSGI's port, so uWSGI fails to start (podiumd-chart-53). The chart sets this on the web pod only; the worker, beat and Job pods get the variable but nothing there reads it. Turning it back on needs OPENZAAK_PORT: "8000" in the environment's own openzaak.extraEnvVarsAppend. |
+| openzaak.extraEnvVars | string | `"{{ include \"podiumd.appExtraEnv\" . }}"` | Do not set: podiumd's template. It renders podiumdEnvVars merged with extraEnvVarsAppend. |
+| openzaak.extraEnvVarsAppend | list | `[]` | This environment's own environment variables of the app, in the subchart's extraEnvVars format. An entry with a name from podiumdEnvVars replaces podiumd's entry in place; the others follow podiumd's. Values may be templates, as in extraEnvVars. |
 | openzaak.flower.enabled | bool | `false` |  |
 | openzaak.fullnameOverride | string | `"openzaak"` |  |
 | openzaak.image.tag | string | `"1.31.1@sha256:63448221142145b0f56eabadaa9ef9578dd4aacc7f95476bd5368f767883ada0"` |  |
@@ -1378,6 +1395,7 @@ PodiumD Helm chart
 | openzaak.persistentVolume.storageClassName | string | `"podiumd-standard"` |  |
 | openzaak.persistentVolume.volumeAttributeShareName | string | `"openzaak"` |  |
 | openzaak.podSecurityContext.seccompProfile.type | string | `"RuntimeDefault"` |  |
+| openzaak.podiumdEnvVars | list | `[{"name":"CELERY_MAX_AGE","value":"315360000"},{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"},{"name":"REDIS_PASSWORD","valueFrom":{"secretKeyRef":{"key":"password","name":"redis-ha-auth","optional":true}}},{"name":"CACHE_DEFAULT","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.default }}"},{"name":"CACHE_AXES","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.axes }}"},{"name":"CELERY_BROKER_URL","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.celery.brokerUrl }}"}]` | CELERY_MAX_AGE turns off the event-loop file check of the worker's liveness probe (maykin-common-1), see the CELERY_MAX_AGE entry of this list. UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); every Maykin app's list has it. podiumdEnvVars holds podiumd's entries of an app's env; extraEnvVars merges them with the environment's own extraEnvVarsAppend by name, so an environment never copies podiumd's entries. |
 | openzaak.replicaCount | int | `2` |  |
 | openzaak.resources.requests.cpu | string | `"1"` |  |
 | openzaak.resources.requests.memory | string | `"1280Mi"` |  |
@@ -1499,7 +1517,8 @@ PodiumD Helm chart
 | referentielijsten.configuration.pkceEnabled | bool | `false` | Enable PKCE (S256) on the Keycloak client. Keep false: the app cannot send PKCE yet (mozilla-django-oidc-db has no OIDC_USE_PKCE setting, and oidc_use_pkce in configuration.data is not read), so with this on the login fails. See docs/apps/keycloak/keycloak-security-updates.md, PKCE Enforcement. |
 | referentielijsten.configuration.secrets.keycloak_client_secret | string | `""` |  |
 | referentielijsten.enabled | bool | `false` |  |
-| referentielijsten.extraEnvVars | list | `[{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"},{"name":"REDIS_PASSWORD","valueFrom":{"secretKeyRef":{"key":"password","name":"redis-ha-auth","optional":true}}},{"name":"CACHE_DEFAULT","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.default }}"},{"name":"CACHE_AXES","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.axes }}"}]` | UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it and the redis-ha password entries, see openzaak.extraEnvVars. |
+| referentielijsten.extraEnvVars | string | `"{{ include \"podiumd.appExtraEnv\" . }}"` | Do not set: podiumd's template. It renders podiumdEnvVars merged with extraEnvVarsAppend. |
+| referentielijsten.extraEnvVarsAppend | list | `[]` | This environment's own environment variables of the app, in the subchart's extraEnvVars format. An entry with a name from podiumdEnvVars replaces podiumd's entry in place; the others follow podiumd's. Values may be templates, as in extraEnvVars. |
 | referentielijsten.fullnameOverride | string | `"referentielijsten"` |  |
 | referentielijsten.image.pullPolicy | string | `"IfNotPresent"` |  |
 | referentielijsten.image.repository | string | `"maykinmedia/referentielijsten-api"` |  |
@@ -1510,6 +1529,7 @@ PodiumD Helm chart
 | referentielijsten.persistence.storageClassName | string | `"podiumd-standard"` |  |
 | referentielijsten.persistentVolume.storageClassName | string | `"podiumd-standard"` |  |
 | referentielijsten.persistentVolume.volumeAttributeShareName | string | `"referentielijsten"` |  |
+| referentielijsten.podiumdEnvVars | list | `[{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"},{"name":"REDIS_PASSWORD","valueFrom":{"secretKeyRef":{"key":"password","name":"redis-ha-auth","optional":true}}},{"name":"CACHE_DEFAULT","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.default }}"},{"name":"CACHE_AXES","value":"{{ include \"podiumd.redisHa.withPassword\" .Values.settings.cache.axes }}"}]` | podiumd's entries of the app's env: UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); the redis-ha password, see openzaak.podiumdEnvVars. Own entries go in extraEnvVarsAppend. |
 | referentielijsten.replicaCount | int | `1` |  |
 | referentielijsten.resources.requests.cpu | string | `"100m"` |  |
 | referentielijsten.resources.requests.memory | string | `"320Mi"` |  |
