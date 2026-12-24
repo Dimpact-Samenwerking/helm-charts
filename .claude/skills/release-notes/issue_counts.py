@@ -19,6 +19,11 @@ new and fixed are null when the index at the start cannot be read (another
 layout, or a malformed hand-written table; both only in older versions).
 Sources outside the four flows count under "other".
 
+Accepted risks: every open row whose report has an `accepted:` header line for
+this release (`<who>, <YYYY-MM-DD>, <release>: <reason>`, SEVERITY.md of the
+known-issues repository), with its severity, what and who accepted it why.
+They stay in the open counts.
+
 Image scanner: every finding of the scan of this chart version, by the outcome
 of the review; the four outcomes add up to the total. The scanner keeps the
 chart label up to date only for the versions it still scans, so count a release
@@ -60,10 +65,12 @@ HEADER = ["Severity", "Issue", "Component", "What", "Fix or next step", "Last ch
 CELL = re.compile(r"(?<!\\)\|")
 MAX_ISSUES = 5000
 ABOVE_LOW = {"medium", "high", "critical"}
+# SEVERITY.md: accepted: <who>, <YYYY-MM-DD>, <release>: <reason>
+ACCEPTED = re.compile(r"(?P<who>.+?), (?P<date>\d{4}-\d{2}-\d{2}), (?P<release>[^:]+): (?P<reason>.+)")
 
 
 def index_rows(readme):
-    """{issue id: (state, severity, source)} of the index; None when it has another layout."""
+    """{issue id: (state, severity, source, what, report path)} of the index; None when it has another layout."""
     rows, state, in_table = {}, None, False
     for line in readme.splitlines():
         if line.startswith("## "):
@@ -80,11 +87,11 @@ def index_rows(readme):
             if state not in OPEN and state not in APART and state != FIXED:
                 raise ValueError(f"unknown state {state!r} in the index: add it to OPEN or APART")
             # The link text: a report that is renamed keeps its id.
-            link = re.match(r"\[([^\]]+)\]", cells[1])
+            link = re.match(r"\[([^\]]+)\]\(([^)]+)\)", cells[1])
             issue = link[1] if link else cells[1]
             if issue in rows:
                 raise ValueError(f"issue {issue!r} is twice in the index")
-            rows[issue] = (state, cells[0], cells[6])
+            rows[issue] = (state, cells[0], cells[6], cells[3], link[2] if link else None)
     return rows or None
 
 
@@ -96,7 +103,7 @@ def flow_counts(rows, before):
     flows = {}
     for key, name in [(k, n) for k, n, _ in FLOWS] + [OTHER]:
         own = {i: r for i, r in rows.items() if flow_of(r[2]) == key}
-        severities = collections.Counter(sev for state, sev, _ in own.values() if state in OPEN)
+        severities = collections.Counter(r[1] for r in own.values() if r[0] in OPEN)
         entry = {"notes_name": name, "rows": len(own), "open": sum(severities.values()),
                  "open_per_severity": {s: severities[s] for s in SEVERITIES}}
         for state, field in APART.items():
@@ -108,24 +115,56 @@ def flow_counts(rows, before):
     return flows
 
 
-def known_issues(clones_dir, since, until):
+def report_header(text):
+    """The `key: value` lines of a report's leading HTML comment."""
+    block = re.match(r"<!--\n(.*?)\n-->", text, re.DOTALL)
+    if not block:
+        return {}
+    return dict(line.split(": ", 1) for line in block[1].splitlines() if ": " in line)
+
+
+def accepted_risks(rows, read_report, version):
+    """Open rows whose report accepts the risk for this release; the rest with an `accepted:` line apart."""
+    accepted, elsewhere = [], []
+    for issue, (state, severity, _, what, report) in rows.items():
+        # Rows can also link to a triage note; only a report in issues/ has the header.
+        line = None
+        if report and report.startswith("issues/") and state in OPEN:
+            line = report_header(read_report(report)).get("accepted")
+        if not line:
+            continue
+        m = ACCEPTED.fullmatch(line.strip())
+        entry = {"issue": issue, "severity": severity, "what": what, "accepted": line.strip()}
+        if m and m["release"].strip() == version:
+            accepted.append(entry | {"who": m["who"], "date": m["date"], "reason": m["reason"]})
+        else:
+            elsewhere.append(entry)
+    return accepted, elsewhere
+
+
+def known_issues(clones_dir, since, until, version):
     with tempfile.TemporaryDirectory() as tmp:
         path = rm.clone(KNOWN_ISSUES, clones_dir, tmp)
         ref = rm.default_ref(path)
 
-        def rows_at(moment):
-            commit = rm.window_head(path, ref, moment)
-            return index_rows(rm.run(["git", "show", f"{commit}:README.md"], cwd=path)) if commit else None
+        def show(commit, file):
+            return rm.run(["git", "show", f"{commit}:{file}"], cwd=path)
 
-        rows = rows_at(until)
+        def rows_at(commit):
+            return index_rows(show(commit, "README.md")) if commit else None
+
+        end = rm.window_head(path, ref, until)
+        rows = rows_at(end)
+        accepted, elsewhere = accepted_risks(rows or {}, lambda report: show(end, report), version)
         try:
-            before = rows_at(since)
+            before = rows_at(rm.window_head(path, ref, since))
         except ValueError:  # hand-written tables from before bin/render
             before = None
     if rows is None:
         raise ValueError("the index at the end of the period has another layout")
     others = collections.Counter(r[2] for r in rows.values() if flow_of(r[2]) == OTHER[0])
-    return {"flows": flow_counts(rows, before), "other_sources": dict(others)}
+    return {"flows": flow_counts(rows, before), "other_sources": dict(others),
+            "accepted_risks": accepted, "accepted_other_release": elsewhere}
 
 
 def review_outcome(labels, is_open):
@@ -173,7 +212,7 @@ def main():
     baseline, since, until = rm.release_period(a.version, a.baseline, a.since, a.until)
 
     out = {"target": a.version, "baseline": baseline, "since": since.isoformat(), "until": until.isoformat()}
-    for key, count in (("known_issues", lambda: known_issues(a.clones_dir, since, until)),
+    for key, count in (("known_issues", lambda: known_issues(a.clones_dir, since, until, a.version)),
                        ("image_scanner", lambda: image_scanner(a.version))):
         try:
             out[key] = count()
@@ -189,6 +228,10 @@ def main():
               f"fixed not released {e['fixed_not_released']}, mitigated {e['mitigated']}")
     if index.get("other_sources"):
         print(f"other sources: {index['other_sources']}")
+    for risk in index.get("accepted_risks", []):
+        print(f"accepted risk: {risk['issue']} ({risk['severity']}) by {risk['who']}, {risk['date']}: {risk['reason']}")
+    for risk in index.get("accepted_other_release", []):
+        print(f"accepted for another release or unreadable: {risk['issue']}: {risk['accepted']}")
     if "error" not in scan:
         print(f"image-scanner findings: {scan['total']}, {scan['open']} open, {scan['outcome']}")
     errors = [f"{key}: {out[key]['error']}" for key in ("known_issues", "image_scanner") if "error" in out[key]]
