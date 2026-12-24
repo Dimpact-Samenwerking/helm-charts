@@ -45,6 +45,19 @@ Wat gemeenten zelf moeten doen staat op de [releasepagina in de wiki](https://di
 | --- | --- | --- | --- | --- |
 | {Kritiek, Hoog, Middel of Opgelost} | {wat er misgaat} | {component en versie} | {wat gemeenten of SSC merken} | {upstream-versie met de fix, onze PR of Jira-issue, workaround, of "Nog geen"} |
 
+### Geaccepteerde risico's
+
+<!-- Alleen als een open probleem een accepted:-regel voor deze release heeft
+     (issue_counts.py, known_issues.accepted_risks). Ze blijven ook in de tabel
+     hierboven en in de tellingen staan. -->
+
+Voor deze release is besloten uit te brengen met deze open problemen. Het
+besluit geldt alleen voor deze release.
+
+| Ernst | Probleem | Geaccepteerd door | Datum | Reden |
+| --- | --- | --- | --- | --- |
+| {Kritiek of Hoog} | {wat er misgaat, één regel} | {wie} | {datum} | {reden} |
+
 ### Security findings
 
 Bevindingen met gevolgen voor de beveiliging noemen we alleen als aantal per
