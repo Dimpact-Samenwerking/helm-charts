@@ -80,6 +80,17 @@ def serves_backend(rule) -> bool:
     return not NO_BACKEND_FILTERS & types and bool(rule.get("backendRefs"))
 
 
+def snippets_filter_ref(name: str) -> dict:
+    """An HTTPRoute rule's filter item that refers to the NGF SnippetsFilter name."""
+    return {"type": "ExtensionRef", "extensionRef": {"group": "gateway.nginx.org", "kind": "SnippetsFilter", "name": name}}
+
+
+def refers_to_snippets_filter(filters, name: str) -> bool:
+    """Whether an HTTPRoute rule's filters refer to the NGF SnippetsFilter name."""
+    return any(isinstance(f, dict) and f.get("type") == "ExtensionRef"
+               and (f.get("extensionRef") or {}).get("name") == name for f in filters or [])
+
+
 def plain_scalar(value) -> str:
     """A scalar for an inserted `key: value` line, quoted only when YAML would read it differently."""
     text = str(value)
