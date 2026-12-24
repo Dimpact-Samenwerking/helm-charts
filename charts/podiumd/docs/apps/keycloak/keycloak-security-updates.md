@@ -162,6 +162,16 @@ Settings that are already at a secure default are logged for audit purposes but 
 - **History:** Flagged in the GreyBox Pentest Rotterdam (2026-06-11) as "Direct Access Grants toegestaan op public client" (tracked as [IN-2289](https://dimpact.atlassian.net/browse/IN-2289)). Direct Access Grants were kept as-is (they are the legitimate bootstrap path), and the browser-flow lockdown was added as a follow-up hardening step. **Solves [IN-2456](https://dimpact.atlassian.net/browse/IN-2456).**
 - **Implementation:** `keycloak-master-realm-config.yaml` → `clients` → `admin-cli.standardFlowEnabled: false`, `implicitFlowEnabled: false`
 
+### Master Realm at the Public Edge
+
+| Setting | Value | Status |
+|---|---|---|
+| `PathPrefix /realms/master` on the realm host's HTTPRoute | behind the admin IP allowlist | ✅ Since 4.11.0, through `migrate-gateway-admin-allowlist.py` |
+
+- **Standard:** BIO 2.0 / ISO 27002:2022 maatregel **8.2** (Geprivilegieerde toegangsrechten) and **8.20** (Netwerkbeveiliging)
+- **Why:** the master realm holds only administrators. Keycloak serves every realm on every hostname, so without a route rule the master realm's endpoints also answered on the public realm host. Administrators log in on the admin host; the chart's Jobs use the in-cluster Service.
+- **Implementation:** the podiumd chart renders no routes. `charts/podiumd/scripts/migrate-gateway-admin-allowlist.py` gives every HTTPRoute to `keycloak-service` (or its alias `keycloak-nginx`) a `PathPrefix /realms/master` rule with a reference to the environment's allowlist `SnippetsFilter` (default `keycloak-admin-allowlist`); a route whose `/` rule already refers to it, such as the admin host's, is left alone. See the 4.10.5 → 4.11.0 upgrade guide, B1 (podiumd-chart-57).
+
 ### Account Console (Self-Service Portal)
 
 | Setting | Value | Keycloak default | Status |

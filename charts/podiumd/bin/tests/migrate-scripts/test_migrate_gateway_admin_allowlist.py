@@ -1,4 +1,4 @@
-"""charts/podiumd/scripts/migrate-gateway-admin-allowlist.py: /admin rules behind the environment's allowlist."""
+"""charts/podiumd/scripts/migrate-gateway-admin-allowlist.py: admin and master realm rules behind the allowlist."""
 
 from collections.abc import Callable
 from pathlib import Path
@@ -89,6 +89,24 @@ def test_guards_the_admin_tools_outside_admin(gateway: ModuleType):
     assert gateway.migrate_text(migrated) == (migrated, [])
 
 
+@pytest.mark.parametrize("backend", ["keycloak-service", "keycloak-nginx"])
+def test_guards_keycloaks_master_realm_on_the_realm_host_only(gateway: ModuleType, backend: str):
+    realm = route("hr-keycloak-nginx", rule("/", backend))
+    admin_host = route("hr-keycloak-admin-nginx", rule("/", backend, REF))
+    before = f"{realm}---\n{admin_host}{ALLOWLIST}"
+    guarded = route("hr-keycloak-nginx", rule("/", backend) + added("/realms/master", backend))
+    after = f"{guarded}---\n{admin_host}{ALLOWLIST}"
+    assert gateway.migrate_text(before) == (after, ["hr-keycloak-nginx: /realms/master rule added"])
+    assert gateway.migrate_text(after) == (after, [])
+
+
+def test_refuses_an_open_master_realm_rule(gateway: ModuleType):
+    open_rule = rule("", "keycloak-service", matches=match("/realms/master/protocol", "PathPrefix"))
+    text = route("hr-keycloak-nginx", rule("/", "keycloak-service") + open_rule) + ALLOWLIST
+    with pytest.raises(gateway.MigrationError, match="without keycloak-admin-allowlist"):
+        gateway.migrate_text(text)
+
+
 def test_guards_every_route_of_the_file(gateway: ModuleType):
     text = f"{route('hr-objecten', rule('/', 'objecten-nginx'))}---\n{route('hr-openklant', rule('/', 'openklant'))}"
     assert gateway.migrate_text(text + ALLOWLIST)[1] == [
@@ -164,10 +182,11 @@ def test_a_guarded_trailing_slash_rule_covers_admin(gateway: ModuleType):
     ("rules", "error"),
     [
         (rule("", "objecten-nginx", matches=match("/a.*", "RegularExpression")), "RegularExpression match"),
-        (rule("/", "objecten-nginx") * 2, "no single PathPrefix / rule"),
-        (rule("/api", "objecten-nginx"), "no single PathPrefix / rule"),
+        (rule("/", "objecten-nginx") * 2, "2 PathPrefix / rules; remove the duplicate"),
+        (rule("/", "objecten-nginx", REF) + rule("/", "objecten-nginx"), "2 PathPrefix / rules; remove the duplicate"),
+        (rule("/api", "objecten-nginx"), "no PathPrefix / rule"),
     ],
-    ids=["regex", "two-roots", "no-root"],
+    ids=["regex", "two-roots", "guarded-and-open-root", "no-root"],
 )
 def test_refuses_a_route_it_cannot_read(gateway: ModuleType, rules: str, error: str):
     with pytest.raises(gateway.MigrationError, match=error):
