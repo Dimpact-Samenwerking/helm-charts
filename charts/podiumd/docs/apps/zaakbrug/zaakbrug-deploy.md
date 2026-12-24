@@ -31,6 +31,31 @@ required before the console comes up cleanly and redirects to Keycloak.
 
 ---
 
+## Exposure (since 4.11.0)
+
+ZaakBrug's console and Frank!Framework's management servlets have no login,
+so ZaakBrug is never reachable from outside:
+
+- The render fails when `zaakbrug.ingress.enabled` is `true`.
+- Other systems reach ZaakBrug's SOAP endpoints through Frank!Gateway. The
+  render fails when a Frank!Gateway route to ZaakBrug's Service has a `uri` or
+  `uris` entry with `*`; give each SOAP endpoint its exact path.
+- With `networkPolicies.enabled`, the policy `podiumd-zaakbrug` lets only
+  Frank!Gateway pods reach port 8080. Add other callers under
+  `networkPolicies.protectBackends.extraFrom.zaakbrug`.
+- Open the console with `kubectl port-forward`:
+
+  ```bash
+  kubectl --context "$CTX" -n "$NS" port-forward svc/podiumd-zaakbrug 8080:80
+  ```
+
+  Then browse to `http://localhost:8080/iaf/gui`.
+
+The console SSO steps below (3a, 5c, 7 and
+[Console login and access](#console-login-and-access)) describe a console with
+a public hostname. Neither check above can see a route that the cluster
+ingress serves outside this chart, so do not add one for ZaakBrug.
+
 ## 1. Create the database
 
 Create a PostgreSQL database and user on the shared PG server (same pattern as
@@ -123,9 +148,9 @@ zaakbrug:
     # --- Keycloak console SSO (REQUIRED) -----------------------------------
     # Dotted property keys: Frank binds these directly. UPPER_SNAKE env-vars
     # do NOT bind to these camelCase properties via Spring relaxed binding.
-    # The chart has no template for them, so they MUST be supplied here.
-    # Since 4.11.0 the chart sets frank.security.http.authentication: true,
-    # and the render fails without a console authentication type.
+    # The chart has no template for them, so they MUST be supplied here —
+    # WITHOUT them the console starts with no auth provider and serves its
+    # system information openly (no redirect to Keycloak). See Troubleshooting.
     environmentVariables:
       application.security.console.authentication.type: "OAUTH2"
       application.security.console.authentication.provider: "custom"
@@ -345,31 +370,26 @@ In the Keycloak admin console for the `podiumd` realm:
 
 ## Troubleshooting
 
-### Console without a Keycloak login
+### Console opens with system information, no Keycloak login
 
-Two independent causes — check both:
+The exact symptom of an incomplete config. The console reaches `200` and serves
+Frank system info instead of redirecting to Keycloak. Two independent causes —
+check both:
 
-1. **Missing `frank.environmentVariables` console keys** (step 3b). Since
-   4.11.0 the render fails without
-   `application.security.console.authentication.type`. With the type but
-   without the other `application.security.console.authentication.*` keys,
-   `/iaf/gui/oauth2/authorization/custom` returns `404`.
+1. **Missing `frank.environmentVariables` console keys** (step 3b). Without
+   `application.security.console.authentication.*`, Frank has no OAuth provider
+   configured and `/iaf/gui/oauth2/authorization/custom` returns `404`. This is
+   independent of `application.security.http.authentication` (which may stay
+   `false`).
 2. **`zaakbrug-oauth-role-mapping` not mounted** (step 5c). The post-deploy
    patch did not run.
 
-With both in place, `/iaf/gui` and `…/oauth2/authorization/custom` answer
-`302` to Keycloak.
+Reproduce/confirm:
 
-### Login requirement and the SOAP endpoints
-
-The chart sets `zaakbrug.frank.security.http.authentication: true`: the
-console, its API, Ladybug and Frank!Framework's other management servlets
-require a login. The SOAP endpoints under `/services/` that ZaakBrug's callers
-use stay without a login, through
-`servlet.SoapProviderServlet.authenticator` and
-`servlet.WebServiceListenerServlet.authenticator`: `NONE` in the chart's
-`zaakbrug.frank.environmentVariables`. The ZGW API endpoints under `/api/`
-have no servlet roles and are not affected.
+| State | `/iaf/gui` | `…/oauth2/authorization/custom` |
+|---|---|---|
+| console keys present + mounted | `302` → oauth2 → Keycloak | `302` → Keycloak |
+| console keys absent | `200` open console | `404` |
 
 ### `wrong type for value; expected bool; got string`
 
