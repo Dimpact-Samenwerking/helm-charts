@@ -5719,6 +5719,18 @@ zaakbrug:
       jwt:
         username: "zaakbrug"
         password: "" # required when zaakbrug.enabled=true
+    # Frank!Framework's management endpoints (console API, Ladybug and the
+    # other servlets with roles) require a login. The console and Ladybug log
+    # in with the environment's application.security.console.authentication.*
+    # settings in frank.environmentVariables; the render fails without them.
+    security:
+      http:
+        authentication: true
+    environmentVariables:
+      # ZaakBrug's callers send StUF-ZDS SOAP to /services/* without a login;
+      # these servlets stay open, as before 4.11.0.
+      servlet.SoapProviderServlet.authenticator: "NONE"
+      servlet.WebServiceListenerServlet.authenticator: "NONE"
   # ---------------------------------------------------------------------------
   # OAuth2 console role mapping. templates/zaakbrug-oauth-role-mapping-configmap.yaml
   # renders a ConfigMap (zaakbrug-oauth-role-mapping) with:
