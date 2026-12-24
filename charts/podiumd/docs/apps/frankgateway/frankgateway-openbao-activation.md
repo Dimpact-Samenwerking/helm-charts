@@ -230,7 +230,6 @@ already invalid: alert on it.
   - the gateway token reaches the Frank!Gateway Deployments as the
     environment variable `OPENBAO_TOKEN`, read once at pod start. The script
     restarts them (`kubectl rollout restart`) right after writing the Secret.
-    The seed Job and the client-certificate CronJob are new pods each run.
 - A checksum annotation can't do this: the token is created after the deploy
   and never passes through Helm, so the render can't see its value.
 

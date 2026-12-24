@@ -123,66 +123,9 @@ PodiumD Helm chart
 | eck-operator.podSecurityContext.seccompProfile.type | string | `"RuntimeDefault"` |  |
 | eck-operator.webhook.enabled | bool | `false` |  |
 | frankgateway.accessLog.jsonFormat | bool | `true` |  |
-| frankgateway.admin.adminKey | string | `""` |  |
-| frankgateway.admin.allowFrom | list | `["10.0.0.0/8","172.16.0.0/12","192.168.0.0/16","127.0.0.1/32"]` | Source CIDRs APISIX accepts on the Admin API (9180), checked before the key. Private ranges by default; narrow to the cluster's pod CIDR per environment. |
-| frankgateway.admin.viewerKey | string | `""` |  |
 | frankgateway.buffering.clientMaxBodySize | string | `"1g"` | Largest request body the gateway accepts (nginx client_max_body_size); larger requests get 413. "0" = unlimited. |
 | frankgateway.buffering.tmpSizeLimit | string | `"2Gi"` | sizeLimit of the gateway's /tmp emptyDir (request-body temp files). |
-| frankgateway.clientCertSync.failedJobsHistoryLimit | int | `3` | Failed runs are kept so a sync that has stopped working is visible. |
-| frankgateway.clientCertSync.nodeSelector | object | `{}` |  |
-| frankgateway.clientCertSync.schedule | string | `"*/5 * * * *"` | Cron schedule of the per-instance sync — also the upper bound on how long a rotation in OpenBao takes to reach the gateway. |
-| frankgateway.clientCertSync.successfulJobsHistoryLimit | int | `1` |  |
-| frankgateway.dashboard.adminPassword | string | `""` |  |
-| frankgateway.dashboard.allowFrom | list | `["10.0.0.0/8","172.16.0.0/12","192.168.0.0/16","127.0.0.1/32"]` | Source CIDRs the dashboard accepts (its own allow_list). Private ranges by default. |
-| frankgateway.dashboard.auth.adminGroup | string | `"fg-admins"` |  |
-| frankgateway.dashboard.auth.adminGroupMembers | list | `[]` |  |
-| frankgateway.dashboard.auth.dnsResolver | string | `"10.0.0.10"` |  |
-| frankgateway.dashboard.auth.enabled | bool | `true` |  |
-| frankgateway.dashboard.auth.hostname | string | `""` |  |
-| frankgateway.dashboard.auth.oauth2Proxy.image.repository | string | `"quay.io/oauth2-proxy/oauth2-proxy"` |  |
-| frankgateway.dashboard.auth.oauth2Proxy.image.tag | string | `"v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048"` |  |
-| frankgateway.dashboard.auth.oauth2Proxy.nodeSelector | object | `{}` |  |
-| frankgateway.dashboard.auth.oauth2Proxy.resources.limits.cpu | string | `"250m"` |  |
-| frankgateway.dashboard.auth.oauth2Proxy.resources.limits.memory | string | `"256Mi"` |  |
-| frankgateway.dashboard.auth.oauth2Proxy.resources.requests.cpu | string | `"10m"` |  |
-| frankgateway.dashboard.auth.oauth2Proxy.resources.requests.memory | string | `"64Mi"` |  |
-| frankgateway.dashboard.auth.replicas | int | `2` |  |
-| frankgateway.dashboard.auth.sessionRedisUrl | string | `""` |  |
-| frankgateway.dashboard.auth.shim.image.pullPolicy | string | `"IfNotPresent"` |  |
-| frankgateway.dashboard.auth.shim.image.repository | string | `"nginx/nginx-unprivileged"` |  |
-| frankgateway.dashboard.auth.shim.image.tag | string | `"1.31.11@sha256:5eaa31d10e7c17074c2d5ab0fe71e7a232682ed896e5f909905343b9a3a1ea64"` |  |
-| frankgateway.dashboard.auth.shim.nodeSelector | object | `{}` |  |
-| frankgateway.dashboard.auth.shim.resources.limits.cpu | string | `"250m"` |  |
-| frankgateway.dashboard.auth.shim.resources.limits.memory | string | `"128Mi"` |  |
-| frankgateway.dashboard.auth.shim.resources.requests.cpu | string | `"10m"` |  |
-| frankgateway.dashboard.auth.shim.resources.requests.memory | string | `"32Mi"` |  |
-| frankgateway.dashboard.enabled | bool | `false` |  |
-| frankgateway.dashboard.image.repository | string | `"apache/apisix-dashboard"` |  |
-| frankgateway.dashboard.image.tag | string | `"3.0.1-alpine@sha256:b5fafc11b76f998269375192ac33efc992d72aa69bfd7f3eb2ca377906cdbb6d"` |  |
-| frankgateway.dashboard.ingress.clusterIssuer | string | `"letsencrypt-prod"` |  |
-| frankgateway.dashboard.ingress.enabled | bool | `false` |  |
-| frankgateway.dashboard.networkPolicy.enabled | bool | `false` | Opt-in: NetworkPolicies that let only the oauth2-proxy reach the shim and only the shim reach the dashboard (NW-03). Off by default. |
-| frankgateway.dashboard.nodeSelector | object | `{}` |  |
-| frankgateway.dashboard.replicas | int | `2` |  |
-| frankgateway.dashboard.resources.limits.cpu | string | `"500m"` |  |
-| frankgateway.dashboard.resources.limits.memory | string | `"512Mi"` |  |
-| frankgateway.dashboard.resources.requests.cpu | string | `"25m"` |  |
-| frankgateway.dashboard.resources.requests.memory | string | `"128Mi"` |  |
 | frankgateway.enabled | bool | `false` |  |
-| frankgateway.etcd.image.repository | string | `"quay.io/coreos/etcd"` |  |
-| frankgateway.etcd.image.tag | string | `"v3.6.15@sha256:7cf6622cb09b111289eed8a0cce3478e4f01d5048b0e0a1ed208299f3419334d"` |  |
-| frankgateway.etcd.nodeSelector | object | `{}` |  |
-| frankgateway.etcd.podDisruptionBudget.enabled | bool | `true` |  |
-| frankgateway.etcd.podDisruptionBudget.maxUnavailable | int | `1` |  |
-| frankgateway.etcd.podDisruptionBudget.unhealthyPodEvictionPolicy | string | `"AlwaysAllow"` |  |
-| frankgateway.etcd.replicas | int | `3` |  |
-| frankgateway.etcd.resources.limits.cpu | string | `"500m"` |  |
-| frankgateway.etcd.resources.limits.memory | string | `"512Mi"` |  |
-| frankgateway.etcd.resources.requests.cpu | string | `"50m"` |  |
-| frankgateway.etcd.resources.requests.memory | string | `"192Mi"` |  |
-| frankgateway.etcd.storage | string | `"2Gi"` |  |
-| frankgateway.etcd.storageClassName | string | `""` |  |
-| frankgateway.etcd.topologySpreadConstraints | list | `[]` |  |
 | frankgateway.image.repository | string | `"ghcr.io/wearefrank/frank-gateway"` |  |
 | frankgateway.image.tag | string | `"1.3.1@sha256:110f6d97e7a108db996af3157c2e83e55a1ff23408e604be245e384d38654b41"` |  |
 | frankgateway.instances.internal.enabled | bool | `true` |  |
@@ -213,17 +156,9 @@ PodiumD Helm chart
 | frankgateway.resources.requests.cpu | string | `"100m"` |  |
 | frankgateway.resources.requests.memory | string | `"384Mi"` |  |
 | frankgateway.securityContext.container | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true}` | Container securityContext; each container also gets runAsUser/runAsGroup from users. |
-| frankgateway.securityContext.enabled | bool | `true` | Render the pod and container securityContext below into every Frank!Gateway workload. false: none (the pre-4.10.0 behaviour). |
+| frankgateway.securityContext.enabled | bool | `true` | Render the pod and container securityContext below into every Frank!Gateway pod. false: none (the pre-4.10.0 behaviour). |
 | frankgateway.securityContext.pod | object | `{"fsGroupChangePolicy":"OnRootMismatch","runAsNonRoot":true,"seccompProfile":{"type":"RuntimeDefault"}}` | Pod securityContext; each pod also gets fsGroup = its user's gid. |
-| frankgateway.securityContext.users | object | `{"dashboard":{"gid":65534,"uid":65534},"etcd":{"gid":1001,"uid":1001},"gateway":{"gid":636,"uid":636},"jobs":{"gid":101,"uid":100},"oauth2Proxy":{"gid":65532,"uid":65532},"shim":{"gid":101,"uid":101}}` | Numeric user per image. gateway: `apisix` in frank-gateway; etcd: any (the image runs as root); dashboard: `nobody`; shim: nginx-unprivileged; oauth2Proxy: `nonroot`; jobs: `curl_user` in curlimages/curl. |
-| frankgateway.seed.enabled | bool | `true` | Run the seed Job. Off means the chart writes nothing to etcd for this instance; whatever is there stays. |
-| frankgateway.seed.job.backoffLimit | int | `3` |  |
-| frankgateway.seed.job.image.pullPolicy | string | `"IfNotPresent"` |  |
-| frankgateway.seed.job.image.repository | string | `"curlimages/curl"` |  |
-| frankgateway.seed.job.image.tag | string | `"8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c"` |  |
-| frankgateway.seed.job.nodeSelector | object | `{}` |  |
-| frankgateway.seed.job.ttlSecondsAfterFinished | int | `600` | How long the finished Job (and its per-route log) is kept. Must outlast the deploy's Helm timeout, or the Job vanishes under --wait. |
-| frankgateway.seed.prune | bool | `false` | Delete routes labelled `managed-by: iac` that are NOT in this render. Off: a route removed from values lingers in etcd until this is turned on. On: values are the complete truth. Routes without the label (made in the dashboard) are never touched either way. |
+| frankgateway.securityContext.users | object | `{"gateway":{"gid":636,"uid":636}}` | Numeric user of the gateway image (`apisix` in frank-gateway). |
 | frankgateway.tls.certManager.duration | string | `"2160h"` |  |
 | frankgateway.tls.certManager.enabled | bool | `false` |  |
 | frankgateway.tls.certManager.extraDnsNames | list | `[]` |  |
@@ -241,13 +176,8 @@ PodiumD Helm chart
 | frankgateway.tls.certManager.secretName | string | `""` |  |
 | frankgateway.tls.enabled | bool | `false` |  |
 | frankgateway.tls.port | int | `9443` |  |
-| frankgateway.tls.sslSync.enabled | bool | `true` |  |
-| frankgateway.tls.sslSync.failedJobsHistoryLimit | int | `3` |  |
-| frankgateway.tls.sslSync.nodeSelector | object | `{}` |  |
-| frankgateway.tls.sslSync.schedule | string | `"17 3 * * *"` |  |
-| frankgateway.tls.sslSync.secretName | string | `""` |  |
-| frankgateway.tls.sslSync.snis | list | `[]` |  |
-| frankgateway.tls.sslSync.successfulJobsHistoryLimit | int | `1` |  |
+| frankgateway.tls.secretName | string | `""` | Secret holding tls.crt/tls.key. Empty: tls.certManager.secretName, otherwise `<instance>-tls` (written by cert-manager, or supplied out-of-band). |
+| frankgateway.tls.snis | list | `[]` | Server names the certificate is served for. Empty: the certificate's own DNS names (the in-cluster Service names plus tls.certManager.extraDnsNames). |
 | frankgateway.topologySpreadConstraints | list | `[]` |  |
 | frankgateway.upstreamTls | object | `{"verify":true}` | Verify the certificate of every https upstream against the image's system CA bundle (nginx proxy_ssl_verify; APISIX's own upstream.tls.verify only applies to Kafka upstreams). Without it the API keys an outway route adds go to whatever answers on the upstream address (security review 4.10.0 NW-07). Set false per instance only for an https upstream with a private CA, and prefer adding that CA to the trust bundle instead. |
 | global.configuration.enabled | bool | `true` |  |
@@ -636,7 +566,6 @@ PodiumD Helm chart
 | networkPolicies.protectBackends.enabled | bool | `true` |  |
 | networkPolicies.protectBackends.extraFrom.clamav | list | `[]` |  |
 | networkPolicies.protectBackends.extraFrom.elasticsearch | list | `[]` |  |
-| networkPolicies.protectBackends.extraFrom.etcd | list | `[]` |  |
 | networkPolicies.protectBackends.extraFrom.officeConverter | list | `[]` |  |
 | networkPolicies.protectBackends.extraFrom.openbao | list | `[]` |  |
 | networkPolicies.protectBackends.extraFrom.redis | list | `[]` |  |

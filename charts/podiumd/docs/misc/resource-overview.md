@@ -27,8 +27,7 @@ PDBs prevent all pods of a workload from being evicted simultaneously during nod
 | Component | PDB | Values |
 |-----------|-----|--------|
 | openzaak, opennotificaties, objecten, openklant, openformulieren, openinwoner | `maxUnavailable: 1` | `<component>.pdb` (on by default) |
-| Frank!Gateway gateway, dashboard, shim, oauth2-proxy (per instance) | `maxUnavailable: 1` | `frankgateway.podDisruptionBudget` (on by default; only for a workload with more than one replica) |
-| Frank!Gateway etcd | `maxUnavailable: 1` | `frankgateway.etcd.podDisruptionBudget` (on by default, 3 replicas; only with more than one etcd replica) |
+| Frank!Gateway (per instance) | `maxUnavailable: 1` | `frankgateway.podDisruptionBudget` (on by default; only for a workload with more than one replica) |
 | OpenBao | `maxUnavailable: 1` | OpenBao chart, HA mode |
 | keycloak | `maxUnavailable: 1` | `keycloak.podDisruptionBudget.enabled` (off by default; only with more than one instance) |
 
@@ -352,8 +351,7 @@ Default replicas: **1**
 ## Frank!Gateway
 
 Three traffic-class instances (`inway`, `outway`, `internal`), each at **2**
-replicas, sharing one **3**-member etcd. Figures below are per container;
-multiply by replicas and by the number of enabled classes.
+replicas. Figures below are per container; multiply by replicas and by the number of enabled classes.
 
 Requests were set from 7-day peaks measured on jim00 with all three classes
 live at QA traffic levels, not carried over from the single-gateway setup.
@@ -361,15 +359,6 @@ live at QA traffic levels, not carried over from the single-gateway setup.
 | Container | CPU Request | Mem Request | CPU Limit | Mem Limit |
 |-----------|-------------|-------------|-----------|-----------|
 | frankgateway (per instance) | 100m | 384Mi | 1 | 1Gi |
-| wait-for-etcd (init) | 10m | 16Mi | 100m | 64Mi |
-| etcd (per member) | 50m | 192Mi | 500m | 512Mi |
-| seed Job | 25m | 32Mi | 250m | 128Mi |
-| ssl-sync CronJob | 25m | 32Mi | 250m | 128Mi |
-| client-cert-sync CronJob | 25m | 32Mi | 250m | 128Mi |
-
-*The next release retires etcd (with its `wait-for-etcd` init container) and
-the `client-cert-sync` CronJob — see
-[Changing in the next release](../apps/frankgateway/frankgateway-BASICS.md#changing-in-the-next-release).*
 
 *The gateway memory request is 384Mi and deliberately **not** the 256Mi the
 single gateway used: that number sat below the observed peak, which is how a

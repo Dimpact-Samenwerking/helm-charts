@@ -1,11 +1,9 @@
 -- openbao-consumer-auth.lua
 --
--- TEMPORARY — a bridge from Frank!Gateway 1.1.0 (APISIX 3.16), where
--- $secret:// references do not cover this use. Frank!Gateway 1.3.1 runs APISIX
--- 3.21, which does; this file is deleted once native references are tested on
--- a cluster, not maintained. Do not build on its interface. One behaviour
--- must survive the replacement: the validity-period check below (IN-3445,
--- decided on IN-3411) — nothing else on the path performs it.
+-- Why not an APISIX consumer with key-auth: that also accepts the fingerprint,
+-- which is public, from the ?apikey= query string, and it does not check the
+-- certificate's validity period (IN-3445, decided on IN-3411). Nothing else on
+-- the path does.
 --
 -- APISIX serverless-pre-function (phase: access) for the inway: identifies the
 -- calling party from the client-certificate identity a trusted front door

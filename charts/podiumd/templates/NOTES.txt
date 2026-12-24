@@ -66,12 +66,10 @@ Frank!Gateway
 {{- $noRoutes = append $noRoutes $key }}
 {{- end }}
 {{- if $fg.clientCertificates }}
-{{- $certClasses = append $certClasses (printf "%s (%s)" $key $fg.clientCertSync.schedule) }}
+{{- $certClasses = append $certClasses $key }}
 {{- end }}
-{{- if and $fg.tls.enabled $fg.tls.sslSync.enabled }}
-{{- /* The schedule is a per-instance value like any other, so report each
-       class's EFFECTIVE one rather than the shared default it may override. */ -}}
-{{- $tlsClasses = append $tlsClasses (printf "%s (%s)" $key $fg.tls.sslSync.schedule) }}
+{{- if $fg.tls.enabled }}
+{{- $tlsClasses = append $tlsClasses $key }}
 {{- end }}
 {{- end }}
 {{- end }}
@@ -106,21 +104,15 @@ Frank!Gateway
 
 {{- if $tlsClasses }}
 
-  TLS on: {{ $tlsClasses | join ", " }}. The data-plane certificate is served
-  from etcd, not from a file, so a CronJob on the schedule shown against each
-  class keeps the SSL object in step with the Secret, and renewals take effect
-  without a deploy. Failed runs are retained deliberately — check them:
-
-      kubectl -n {{ .Release.Namespace }} get jobs | grep ssl-sync
+  TLS on: {{ $tlsClasses | join ", " }}. The gateway reads the certificate from
+  the mounted Secret; a renewal is served within about 5 minutes, without a
+  restart.
 {{- end }}
 {{- if $certClasses }}
 
-  Client certificates from OpenBao on: {{ $certClasses | join ", " }}. A CronJob
-  on the schedule shown pulls each certificate into an APISIX SSL object, so a
-  rotation in OpenBao is live within one tick and needs no deploy. The seed Job
-  did the first pull; if a route that uses one was rejected, read its log.
-  Failed sync runs are retained — check them:
-
-      kubectl -n {{ .Release.Namespace }} get jobs | grep client-cert-sync
+  Client certificates from OpenBao on: {{ $certClasses | join ", " }}. The
+  gateway reads them itself; a rotation in OpenBao is live within about 10
+  minutes. A certificate it cannot read does not stop the deploy: the routes
+  that use it fail, and the gateway log says why.
 {{- end }}
 {{- end }}

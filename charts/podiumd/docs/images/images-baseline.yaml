@@ -272,21 +272,6 @@
   version: "1.3.1"
   digest: "sha256:110f6d97e7a108db996af3157c2e83e55a1ff23408e604be245e384d38654b41"
 
-- name: coreos/etcd
-  url: quay.io/coreos/etcd
-  version: "v3.6.15"
-  digest: "sha256:7cf6622cb09b111289eed8a0cce3478e4f01d5048b0e0a1ed208299f3419334d"
-
-- name: apache/apisix-dashboard
-  url: docker.io/apache/apisix-dashboard
-  version: "3.0.1-alpine"
-  digest: "sha256:b5fafc11b76f998269375192ac33efc992d72aa69bfd7f3eb2ca377906cdbb6d"
-
-- name: oauth2-proxy/oauth2-proxy
-  url: quay.io/oauth2-proxy/oauth2-proxy
-  version: "v7.15.6"
-  digest: "sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048"
-
 - name: wearefrank/zaakbrug
   url: docker.io/wearefrank/zaakbrug
   version: "1.27.3"
