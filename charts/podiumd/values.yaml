@@ -3599,12 +3599,17 @@ kiss-eck:
           runAsUser: 1000
           fsGroup: 1000
         containers:
-        # Memory as ECK's default; ECK sets no CPU.
+        # Measured on Kibana 8.19.27 (login, Discover, searches): about 700 MiB
+        # in use, of which about 420 MiB live heap. The heap cap keeps V8 below
+        # the request; the limit leaves room for Reporting's Chromium.
         - name: kibana
+          env:
+            - name: NODE_OPTIONS
+              value: "--max-old-space-size=768"
           resources:
             requests:
               cpu: 100m
-              memory: 2Gi
+              memory: 1Gi
             limits:
               cpu: 1000m
               memory: 2Gi
