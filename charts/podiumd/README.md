@@ -641,6 +641,7 @@ PodiumD Helm chart
 | networkPolicies.protectBackends.extraFrom.openbao | list | `[]` |  |
 | networkPolicies.protectBackends.extraFrom.redis | list | `[]` |  |
 | networkPolicies.protectBackends.extraFrom.solr | list | `[]` |  |
+| networkPolicies.protectBackends.extraFrom.zaakbrug | list | `[]` |  |
 | networkPolicies.protectBackends.extraFrom.zookeeper | list | `[]` |  |
 | objecten.configuration.data | string | `""` |  |
 | objecten.configuration.demo.enabled | bool | `false` |  |
@@ -1525,8 +1526,8 @@ PodiumD Helm chart
 | setupConfigurationChecks.zgwServices.renames | list | `[]` | Renames the check makes itself, before the deploy: `{component, from, to}`, with `from` the slug in the database ("" for an empty one) and `to` the values' identifier. Only when that Service holds the api_root and no Service has slug `to` yet; one transaction per component. Remove them after the deploy. |
 | tags."eck-operator.enabled" | bool | `false` |  |
 | tags.redis | bool | `false` |  |
-| zaakbrug | object | `{"enabled":false,"frank":{"environmentVariables":{"servlet.SoapProviderServlet.authenticator":"NONE","servlet.WebServiceListenerServlet.authenticator":"NONE"},"security":{"http":{"authentication":true}},"zakenApi":{"jwt":{"password":"","username":"zaakbrug"}}},"image":{"registry":"wearefrank","repository":"zaakbrug","tag":"1.27.3@sha256:267a3aa2b1233a08ad11e033fed318ba5af9835e07fc60e99717b4700aceac1e"},"oauthRoleMapping":{"IbisAdmin":"administrators","IbisDataAdmin":"dataadmin","IbisTester":"zaakbrug_admin"},"resources":{"limits":{"cpu":"2","memory":"6Gi"},"requests":{"cpu":"250m","memory":"5Gi"}},"staging":{"enabled":false}}` | --------------------------------------------------------------------------- |
-| zaakbrug.frank | object | `{"environmentVariables":{"servlet.SoapProviderServlet.authenticator":"NONE","servlet.WebServiceListenerServlet.authenticator":"NONE"},"security":{"http":{"authentication":true}},"zakenApi":{"jwt":{"password":"","username":"zaakbrug"}}}` | ------------------------------------------------------------------------- |
+| zaakbrug | object | `{"enabled":false,"frank":{"zakenApi":{"jwt":{"password":"","username":"zaakbrug"}}},"image":{"registry":"wearefrank","repository":"zaakbrug","tag":"1.27.3@sha256:267a3aa2b1233a08ad11e033fed318ba5af9835e07fc60e99717b4700aceac1e"},"oauthRoleMapping":{"IbisAdmin":"administrators","IbisDataAdmin":"dataadmin","IbisTester":"zaakbrug_admin"},"resources":{"limits":{"cpu":"2","memory":"6Gi"},"requests":{"cpu":"250m","memory":"5Gi"}},"staging":{"enabled":false}}` | --------------------------------------------------------------------------- |
+| zaakbrug.frank | object | `{"zakenApi":{"jwt":{"password":"","username":"zaakbrug"}}}` | ------------------------------------------------------------------------- |
 | zaakbrug.oauthRoleMapping | object | `{"IbisAdmin":"administrators","IbisDataAdmin":"dataadmin","IbisTester":"zaakbrug_admin"}` | ------------------------------------------------------------------------- |
 | zac.auth.clientId | string | `"zac"` |  |
 | zac.auth.enablePkce | bool | `true` | PKCE (S256) for ZAC's login. One switch for both sides: the ZAC sub-chart reads it as AUTH_ENABLE_PKCE (oidc.json `enable-pkce`, ZAC 5.4.5 and later), and keycloak-podiumd-realm-config sets `pkce.code.challenge.method: S256` on the zac client, so Keycloak requires it. Replaces zac.auth.pkceEnabled (Keycloak side only), which now fails the render. |

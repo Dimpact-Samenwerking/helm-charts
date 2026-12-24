@@ -614,14 +614,38 @@
 {{- end -}}
 {{- end -}}
 
-{{- /* ZaakBrug's management endpoints require a login when
-     zaakbrug.frank.security.http.authentication is on (the default). Without
-     a console authenticator Frank!Framework seals the console and Ladybug, so
-     nobody can log in. */ -}}
+{{- /* ZaakBrug's console and management servlets have no login, so ZaakBrug
+     is never exposed: no Ingress of its own, and Frank!Gateway routes to it
+     only on exact paths, its SOAP endpoints. The console is for
+     kubectl port-forward. Its Service name follows ff-common.fullname. */ -}}
 {{- if .Values.zaakbrug.enabled -}}
-{{- $frank := .Values.zaakbrug.frank -}}
-{{- $http := $frank.security.http -}}
-{{- if and $http.authentication (not (index ($frank.environmentVariables | default dict) "application.security.console.authentication.type")) (not $http.localUsers) (not $http.localUsersExistingSecret) -}}
-{{- fail "zaakbrug.frank.environmentVariables must set application.security.console.authentication.type (OAUTH2 with the Keycloak client zaakbrug, see docs/apps/zaakbrug/zaakbrug-deploy.md), or zaakbrug.frank.security.http must set localUsers or localUsersExistingSecret, or nobody can log in to ZaakBrug's console." -}}
+{{- $zb := .Values.zaakbrug -}}
+{{- if dig "ingress" "enabled" false $zb -}}
+{{- fail "zaakbrug.ingress.enabled must stay false: ZaakBrug's console has no login. Reach the console with kubectl port-forward, and ZaakBrug's SOAP endpoints through a Frank!Gateway route with an exact path (see docs/apps/zaakbrug/zaakbrug-deploy.md)." -}}
+{{- end -}}
+{{- $zbName := default "zaakbrug" $zb.nameOverride -}}
+{{- $zbService := $zb.fullnameOverride | default (ternary .Release.Name (printf "%s-%s" .Release.Name $zbName) (contains $zbName .Release.Name)) | trunc 63 | trimSuffix "-" -}}
+{{- if .Values.frankgateway.enabled -}}
+{{- range $key, $override := .Values.frankgateway.instances -}}
+{{- $fg := include "podiumd.frankgateway.instanceValues" (dict "root" $ "key" $key "override" $override) | fromYaml -}}
+{{- if $fg.enabled -}}
+{{- range $id, $route := $fg.routes | default dict -}}
+{{- $nodes := dig "upstream" "nodes" dict ($route | default dict) -}}
+{{- $hosts := list -}}
+{{- if kindIs "map" $nodes -}}{{- $hosts = keys $nodes -}}{{- else -}}{{- range $nodes -}}{{- $hosts = append $hosts (toString .host) -}}{{- end -}}{{- end -}}
+{{- $toZaakbrug := false -}}
+{{- range $hosts -}}{{- if eq (regexReplaceAll "[.:].*$" . "") $zbService -}}{{- $toZaakbrug = true -}}{{- end -}}{{- end -}}
+{{- if $toZaakbrug -}}
+{{- $uris := concat (list) ($route.uris | default list) -}}
+{{- if $route.uri -}}{{- $uris = append $uris $route.uri -}}{{- end -}}
+{{- range $uris -}}
+{{- if contains "*" (toString .) -}}
+{{- fail (printf "frankgateway.instances.%s.routes.%s routes %q to ZaakBrug (%s), whose console has no login. Give the route the exact path of each SOAP endpoint, without *." $key $id . $zbService) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
