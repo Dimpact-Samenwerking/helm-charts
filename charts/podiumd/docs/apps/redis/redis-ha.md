@@ -250,6 +250,29 @@ that lag can still be lost, and they add a write outage when the replicas are go
 that waits for the replicas (Redis `WAIT`) or a durable broker would close it. None of the apps
 does that, and the chart cannot add it.
 
+## Password (since 4.11.0)
+
+redis-ha and its sentinels require the password in the Secret
+`redis-ha-auth` (key `password`). The chart generates it once and keeps it
+across upgrades; `redis-operator.redis-ha.auth.password` sets an own one, at
+least 16 letters and digits, because the apps put it in their Redis URLs.
+
+- The operator reads it through `kubernetesConfig.redisSecret` (Redis, the
+  exporter, the readiness probe and the sentinels' `auth-pass`) and
+  `sentinel.redisSecret` (the sentinels' own port).
+- Each Maykin app's `extraEnvVars` sets `REDIS_PASSWORD` from the Secret, then
+  its cache and Celery addresses with `$(REDIS_PASSWORD)`, through the helper
+  `podiumd.redisHa.withPassword` on its own `settings.cache` and
+  `settings.celery` values. Kubernetes expands `$(REDIS_PASSWORD)` because the
+  entry comes earlier in the same list.
+- The labeller sends `AUTH` before each command; the Frank!Gateway dashboard's
+  oauth2-proxy gets `OAUTH2_PROXY_REDIS_PASSWORD`.
+- An environment's own `extraEnvVars` list replaces the chart's, so the render
+  fails when it lacks the redis-ha entries.
+
+To use redis-cli in a Redis pod: `redis-cli` reads `REDISCLI_AUTH`, which the
+operator sets in the pod.
+
 ## Failover safeguards (since 4.10.0)
 
 Three settings under `redis-operator.redis-ha` limit what a failover does to the apps:

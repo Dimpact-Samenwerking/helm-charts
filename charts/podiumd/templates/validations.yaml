@@ -603,6 +603,22 @@
 {{- fail (printf "redis-operator.redis-ha.sentinel.size is %d: it must be odd and at least 3, so that a majority of sentinels survives the loss of one node" $sentinelSize) -}}
 {{- end -}}
 {{- end -}}
+{{- /* An environment's own extraEnvVars replaces the chart's list, and without the redis-ha
+     entries the app connects without the password and every Redis call fails. */ -}}
+{{- $redisOp := index .Values "redis-operator" | default dict -}}
+{{- if and $redisOp.enabled (index $redisOp "redis-ha" | default dict).enabled -}}
+{{- $noRedisAuth := list -}}
+{{- range $envName := list "REDIS_PASSWORD" "CACHE_DEFAULT" -}}
+{{- range $comp := include "podiumd.appsWithoutExtraEnv" (dict "root" $ "name" $envName) | fromYamlArray -}}
+{{- if and (ne (include "podiumd.redisHa.withPassword" (index $.Subcharts $comp).Values.settings.cache.default) (toString (index $.Subcharts $comp).Values.settings.cache.default)) (not (has $comp $noRedisAuth)) -}}
+{{- $noRedisAuth = append $noRedisAuth $comp -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if $noRedisAuth -}}
+{{- fail (printf "%s: an own extraEnvVars list without the chart's redis-ha entries (REDIS_PASSWORD and the Redis addresses with $(REDIS_PASSWORD)); redis-ha requires its password. Repeat the chart's entries from values.yaml in each list (see the 4.10.4 to 4.11.0 upgrade guide, B2)." (join ", " (sortAlpha $noRedisAuth))) -}}
+{{- end -}}
+{{- end -}}
 {{- /* maykin-common-1: an environment that sets its own openzaak.extraEnvVars replaces the
      chart's list, and without CELERY_MAX_AGE the Open Zaak worker's liveness probe kills the
      worker again 3 to 6 minutes after every Redis restart, without any other sign. */ -}}

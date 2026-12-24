@@ -235,6 +235,13 @@ spec:
                 secretKeyRef:
                   name: {{ $name }}-oauth2-proxy
                   key: cookie-secret
+            {{- if ne (include "podiumd.redisHa.withPassword" $redisUrl) $redisUrl }}
+            - name: OAUTH2_PROXY_REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "podiumd.redisHa.authSecretName" $root }}
+                  key: password
+            {{- end }}
           ports:
             - name: http
               containerPort: 4180
