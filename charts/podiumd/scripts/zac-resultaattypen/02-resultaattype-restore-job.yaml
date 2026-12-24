@@ -1,0 +1,243 @@
+# SPDX-FileCopyrightText: 2026 INFO.nl
+# SPDX-License-Identifier: EUPL-1.2+
+#
+# Step 2: run after the upgrade to ZAC 5.10.0 or later, in this order:
+#   1. Start the new ZAC version once and wait until it has migrated its database (version 104 or later).
+#   2. Scale ZAC down to 0 and wait until its pod is gone. A running ZAC creates a new zaaktype configuration version
+#      for every published zaaktype, and that version copies the still missing references. ZAC also caches the
+#      zaaktype configurations in memory.
+#   3. Run this job.
+#   4. Scale ZAC up again.
+#
+# Restores from zaakafhandelcomponent.tmp_resultaattype_backup the zaaktype completion parameters that V104 deleted,
+# with their original ids, and the niet-ontvankelijk resultaattype of each zaaktype configuration that V104 emptied.
+# It refuses a backup from a failed step 1. It never overwrites what an admin has entered since the upgrade, so it can
+# be rerun: delete the job first, after saving its log. It reports every backed up reference that it could not
+# restore, the backed up references that ZAC cannot resolve unambiguously, and the zaaktype configurations created
+# after the backup.
+#
+# The database connection comes from the ConfigMap and Secret "zac" that the podiumd chart creates in its namespace.
+# The image is podiumd's global.images.postgres; where the environment pulls from a mirror, prefix its registry.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: zac-resultaattype-restore
+  labels:
+    app.kubernetes.io/name: zac-resultaattype-restore
+    app.kubernetes.io/component: restore
+data:
+  restore.sh: |
+    #!/bin/sh
+    set -eu
+
+    # The ZAC chart puts an optional port in DB_HOST, as in the JDBC URL.
+    case "$DB_HOST" in
+      *:*) ZAC_DB_HOST="${DB_HOST%:*}"; ZAC_DB_PORT="${DB_HOST##*:}" ;;
+      *) ZAC_DB_HOST="$DB_HOST"; ZAC_DB_PORT=5432 ;;
+    esac
+
+    echo "Restoring the resultaattype references from zaakafhandelcomponent.tmp_resultaattype_backup"
+    PGHOST="$ZAC_DB_HOST" PGPORT="$ZAC_DB_PORT" PGDATABASE="$DB_NAME" PGUSER="$DB_USER" PGPASSWORD="$DB_PASSWORD" \
+      psql -X -q -v ON_ERROR_STOP=1 <<'SQL'
+    DO $$
+    DECLARE
+        current_version INTEGER;
+        zac_session_count INTEGER;
+        incomplete_reference_count INTEGER;
+    BEGIN
+        SELECT MAX(version::INTEGER) INTO current_version
+        FROM zaakafhandelcomponent.flyway_schema_history
+        WHERE success AND version ~ '^[0-9]+$';
+        IF current_version IS NULL OR current_version < 104 THEN
+            RAISE EXCEPTION 'Expected ZAC database version 104 or later, found %. Start ZAC 5.10.0 or later once first.',
+                current_version;
+        END IF;
+
+        -- ZAC and its Flowable engine connect with the PostgreSQL JDBC driver, which reports this application name.
+        SELECT COUNT(*) INTO zac_session_count
+        FROM pg_stat_activity
+        WHERE datname = current_database()
+            AND pid <> pg_backend_pid()
+            AND application_name = 'PostgreSQL JDBC Driver';
+        IF zac_session_count > 0 THEN
+            RAISE EXCEPTION 'Found % JDBC session(s) on the ZAC database, so ZAC still seems to run. Scale ZAC down to 0 and wait until its pod is gone.',
+                zac_session_count;
+        END IF;
+
+        IF to_regclass('zaakafhandelcomponent.tmp_resultaattype_backup') IS NULL THEN
+            RAISE EXCEPTION 'Table zaakafhandelcomponent.tmp_resultaattype_backup does not exist. Did step 1 run before the upgrade?';
+        END IF;
+
+        SELECT COUNT(*) INTO incomplete_reference_count
+        FROM zaakafhandelcomponent.tmp_resultaattype_backup
+        WHERE resultaattype_omschrijving IS NULL;
+        IF incomplete_reference_count > 0 THEN
+            RAISE EXCEPTION '% backed up reference(s) have no omschrijving, so step 1 did not complete. Restore the ZAC database from before the upgrade and run step 1 again.',
+                incomplete_reference_count;
+        END IF;
+    END $$;
+
+    BEGIN;
+
+    \echo
+    WITH restored AS (
+        INSERT INTO zaakafhandelcomponent.zaaktype_completion_parameters
+            (id, zaaktype_configuration_id, id_zaakbeeindigreden, resultaattype_omschrijving)
+        SELECT backup.completion_parameters_id, backup.zaaktype_configuration_id, backup.id_zaakbeeindigreden,
+            backup.resultaattype_omschrijving
+        FROM zaakafhandelcomponent.tmp_resultaattype_backup backup
+        WHERE backup.kind = 'COMPLETION'
+            AND EXISTS (
+                SELECT 1 FROM zaakafhandelcomponent.zaaktype_configuration configuration
+                WHERE configuration.id = backup.zaaktype_configuration_id
+            )
+            AND EXISTS (
+                SELECT 1 FROM zaakafhandelcomponent.zaakbeeindigreden reden
+                WHERE reden.id_zaakbeeindigreden = backup.id_zaakbeeindigreden
+            )
+        ON CONFLICT DO NOTHING
+        RETURNING id
+    )
+    SELECT COUNT(*) AS restored_completion_parameters FROM restored;
+
+    WITH restored AS (
+        UPDATE zaakafhandelcomponent.zaaktype_configuration configuration
+        SET niet_ontvankelijk_resultaattype_omschrijving = backup.resultaattype_omschrijving
+        FROM zaakafhandelcomponent.tmp_resultaattype_backup backup
+        WHERE backup.kind = 'NIET_ONTVANKELIJK'
+            AND backup.zaaktype_configuration_id = configuration.id
+            AND configuration.niet_ontvankelijk_resultaattype_omschrijving IS NULL
+        RETURNING configuration.id
+    )
+    SELECT COUNT(*) AS restored_niet_ontvankelijk_resultaattypen FROM restored;
+
+    -- The restored rows keep their original ids, so the sequence must stay ahead of them.
+    DO $$
+    BEGIN
+        PERFORM setval(
+            'zaakafhandelcomponent.sq_zaaktype_completion_parameters',
+            GREATEST(
+                (SELECT last_value FROM zaakafhandelcomponent.sq_zaaktype_completion_parameters),
+                (SELECT COALESCE(MAX(id), 1) FROM zaakafhandelcomponent.zaaktype_completion_parameters)
+            )
+        );
+    END $$;
+
+    COMMIT;
+
+    \echo 'Completion parameters that were not restored (none expected):'
+    SELECT backup.completion_parameters_id, backup.zaaktype_configuration_id, backup.zaaktype_uuid,
+        backup.id_zaakbeeindigreden, backup.resultaattype_uuid, backup.resultaattype_omschrijving
+    FROM zaakafhandelcomponent.tmp_resultaattype_backup backup
+    WHERE backup.kind = 'COMPLETION'
+        AND NOT EXISTS (
+            SELECT 1 FROM zaakafhandelcomponent.zaaktype_completion_parameters completion
+            WHERE completion.id = backup.completion_parameters_id
+        )
+    ORDER BY backup.zaaktype_configuration_id, backup.completion_parameters_id;
+
+    \echo 'Niet-ontvankelijk resultaattypen that differ from the backup (none expected):'
+    SELECT backup.zaaktype_configuration_id, backup.zaaktype_uuid, backup.resultaattype_uuid,
+        backup.resultaattype_omschrijving AS backed_up_omschrijving,
+        configuration.niet_ontvankelijk_resultaattype_omschrijving AS current_omschrijving
+    FROM zaakafhandelcomponent.tmp_resultaattype_backup backup
+    LEFT JOIN zaakafhandelcomponent.zaaktype_configuration configuration
+        ON configuration.id = backup.zaaktype_configuration_id
+    WHERE backup.kind = 'NIET_ONTVANKELIJK'
+        AND configuration.niet_ontvankelijk_resultaattype_omschrijving IS DISTINCT FROM backup.resultaattype_omschrijving
+    ORDER BY backup.zaaktype_configuration_id;
+
+    \echo 'Backed up references that ZAC cannot resolve unambiguously (restored or not); correct them in the zaaktype configuration:'
+    SELECT backup.kind, backup.zaaktype_configuration_id, backup.zaaktype_uuid, backup.id_zaakbeeindigreden,
+        backup.resultaattype_omschrijving, backup.matching_resultaattypen
+    FROM zaakafhandelcomponent.tmp_resultaattype_backup backup
+    WHERE backup.matching_resultaattypen <> 1
+        AND EXISTS (
+            SELECT 1 FROM zaakafhandelcomponent.zaaktype_configuration configuration
+            WHERE configuration.id = backup.zaaktype_configuration_id
+        )
+    ORDER BY backup.kind, backup.zaaktype_configuration_id, backup.completion_parameters_id;
+
+    \echo 'Zaaktype configurations created after the backup, without the restored references (none expected); enter their resultaattypen again:'
+    SELECT configuration.id, configuration.zaaktype_uuid, configuration.zaaktype_omschrijving, configuration.creatiedatum
+    FROM zaakafhandelcomponent.zaaktype_configuration configuration
+    WHERE configuration.creatiedatum > (SELECT MIN(backed_up_at) FROM zaakafhandelcomponent.tmp_resultaattype_backup)
+    ORDER BY configuration.creatiedatum;
+    SQL
+
+    echo "Restore complete. Scale ZAC up again, check the zaaktype configurations, then run step 3 to remove zaakafhandelcomponent.tmp_resultaattype_backup."
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: zac-resultaattype-restore
+  labels:
+    app.kubernetes.io/name: zac-resultaattype-restore
+    app.kubernetes.io/component: restore
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: zac-resultaattype-restore
+        app.kubernetes.io/component: restore
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70
+        runAsGroup: 70
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: restore
+          image: library/postgres:16.16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
+          command: ["/bin/sh", "/scripts/restore.sh"]
+          env:
+            - name: HOME
+              value: /work
+            - name: DB_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: zac
+                  key: DB_HOST
+            - name: DB_NAME
+              valueFrom:
+                configMapKeyRef:
+                  name: zac
+                  key: DB_NAME
+            - name: DB_USER
+              valueFrom:
+                configMapKeyRef:
+                  name: zac
+                  key: DB_USER
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: zac
+                  key: DB_PASSWORD
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+              readOnly: true
+            - name: work
+              mountPath: /work
+      volumes:
+        - name: scripts
+          configMap:
+            name: zac-resultaattype-restore
+        - name: work
+          emptyDir:
+            sizeLimit: 64Mi
