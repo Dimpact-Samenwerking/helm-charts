@@ -613,3 +613,39 @@
 {{- fail "openzaak.extraEnvVars has no CELERY_MAX_AGE while openzaak.worker.livenessProbe.enabled is true. An environment that sets its own openzaak.extraEnvVars repeats the chart's CELERY_MAX_AGE entry (see values.yaml, maykin-common-1)." -}}
 {{- end -}}
 {{- end -}}
+
+{{- /* ZaakBrug's console and management servlets have no login, so ZaakBrug
+     is never exposed: no Ingress of its own, and Frank!Gateway routes to it
+     only on exact paths, its SOAP endpoints. The console is for
+     kubectl port-forward. Its Service name follows ff-common.fullname. */ -}}
+{{- if .Values.zaakbrug.enabled -}}
+{{- $zb := .Values.zaakbrug -}}
+{{- if dig "ingress" "enabled" false $zb -}}
+{{- fail "zaakbrug.ingress.enabled must stay false: ZaakBrug's console has no login. Reach the console with kubectl port-forward, and ZaakBrug's SOAP endpoints through a Frank!Gateway route with an exact path (see docs/apps/zaakbrug/zaakbrug-deploy.md)." -}}
+{{- end -}}
+{{- $zbName := default "zaakbrug" $zb.nameOverride -}}
+{{- $zbService := $zb.fullnameOverride | default (ternary .Release.Name (printf "%s-%s" .Release.Name $zbName) (contains $zbName .Release.Name)) | trunc 63 | trimSuffix "-" -}}
+{{- if .Values.frankgateway.enabled -}}
+{{- range $key, $override := .Values.frankgateway.instances -}}
+{{- $fg := include "podiumd.frankgateway.instanceValues" (dict "root" $ "key" $key "override" $override) | fromYaml -}}
+{{- if $fg.enabled -}}
+{{- range $id, $route := $fg.routes | default dict -}}
+{{- $nodes := dig "upstream" "nodes" dict ($route | default dict) -}}
+{{- $hosts := list -}}
+{{- if kindIs "map" $nodes -}}{{- $hosts = keys $nodes -}}{{- else -}}{{- range $nodes -}}{{- $hosts = append $hosts (toString .host) -}}{{- end -}}{{- end -}}
+{{- $toZaakbrug := false -}}
+{{- range $hosts -}}{{- if eq (regexReplaceAll "[.:].*$" . "") $zbService -}}{{- $toZaakbrug = true -}}{{- end -}}{{- end -}}
+{{- if $toZaakbrug -}}
+{{- $uris := concat (list) ($route.uris | default list) -}}
+{{- if $route.uri -}}{{- $uris = append $uris $route.uri -}}{{- end -}}
+{{- range $uris -}}
+{{- if contains "*" (toString .) -}}
+{{- fail (printf "frankgateway.instances.%s.routes.%s routes %q to ZaakBrug (%s), whose console has no login. Give the route the exact path of each SOAP endpoint, without *." $key $id . $zbService) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}

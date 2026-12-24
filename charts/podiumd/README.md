@@ -641,6 +641,7 @@ PodiumD Helm chart
 | networkPolicies.protectBackends.extraFrom.openbao | list | `[]` |  |
 | networkPolicies.protectBackends.extraFrom.redis | list | `[]` |  |
 | networkPolicies.protectBackends.extraFrom.solr | list | `[]` |  |
+| networkPolicies.protectBackends.extraFrom.zaakbrug | list | `[]` |  |
 | networkPolicies.protectBackends.extraFrom.zookeeper | list | `[]` |  |
 | objecten.configuration.data | string | `""` |  |
 | objecten.configuration.demo.enabled | bool | `false` |  |

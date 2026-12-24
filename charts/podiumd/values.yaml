@@ -6186,7 +6186,7 @@ networkPolicies:
   monitoringNamespace: monitoring
   # Phase 1: ingress policies on the sensitive backends only (Redis,
   # OpenBao, Frank!Gateway etcd, Elasticsearch, Solr, ZooKeeper, ClamAV,
-  # office-converter). Only the listed clients may connect; everything else
+  # office-converter, ZaakBrug). Only the listed clients may connect; everything else
   # in the namespace keeps working as before.
   protectBackends:
     enabled: true
@@ -6202,6 +6202,7 @@ networkPolicies:
       zookeeper: []
       clamav: []
       officeConverter: []
+      zaakbrug: []
   # Phase 2: every other pod in the namespace accepts traffic only from this
   # namespace, the ingress controller and the monitoring namespace. Pods
   # from other namespaces are blocked. Opt-in.
