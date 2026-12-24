@@ -42,6 +42,8 @@ Steps, in run order:
   kube-score           container resource requests/limits (report only)
   release-secret-size  Helm release Secret stays under 90% of 1 MiB
   root-containers      containers that run as root (report only)
+  sql-parse            SQL that own templates and scripts/ hand to psql
+                       parses (pglast)
   chart-upgrades       newer stable dependency chart versions published
                        (report only)
   image-upgrades       newer same-variant tags published (report only)
@@ -86,6 +88,7 @@ sys.path.insert(0, str(SCRIPT_DIR))
 
 # sys.path must be patched before lib.* can be imported.
 # pylint: disable=wrong-import-position
+from lib import gitutil
 from lib.chart import release_baseline_basics
 from lib.chart.upgrade_check import check_chart_upgrades
 from lib.chart.values_tree_primitives import UTF8_BOM
@@ -105,6 +108,7 @@ from lib.checks.node_selector import check_node_selector
 from lib.checks.oidc_url_coverage import check_oidc_url_coverage
 from lib.checks.root_containers import check_root_containers
 from lib.checks.shellcheck import check_shellcheck
+from lib.checks.sql_parse import check_sql_parse
 from lib.checks.upgrade_doc_layout import check_upgrade_doc_layout
 from lib.checks.vendored_tgz import check_vendored_tgz_extraction
 from lib.checks.yamllint import check_yamllint
@@ -112,8 +116,6 @@ from lib.dependencies import check_dependencies
 from lib.dependencies import ensure_repos_configured
 from lib.dependencies import ensure_vendored_dependencies
 from lib.docs_consistency.check import check_docs_consistency
-from lib.gitutil import find_repo_root
-from lib.gitutil import resolve_baseline_ref
 from lib.image.digests import check_image_digests
 from lib.image.references_check import check_image_references
 from lib.image.repository_check import check_image_repository
@@ -184,7 +186,7 @@ def check_release_baseline(chart_dir: Path):
     A missing file or key fails too.
     """
     baselines_file = chart_dir / release_baseline_basics.RELEASE_BASELINES_FILE_NAME
-    repo_root = find_repo_root(chart_dir)
+    repo_root = gitutil.find_repo_root(chart_dir)
     if repo_root is None:
         return False, f"{baselines_file.name}: not inside a git repository"
 
@@ -194,7 +196,7 @@ def check_release_baseline(chart_dir: Path):
         if baseline is None:
             failures.append(f"{key}: missing from {baselines_file.name}")
             continue
-        ref, error = resolve_baseline_ref(repo_root, baseline)
+        ref, error = gitutil.resolve_baseline_ref(repo_root, baseline)
         if error:
             failures.append(f"{key} '{baseline}': {error}")
             continue
@@ -296,6 +298,7 @@ SKIPPABLE_STEPS = [
     ("kube-score", "kube-score"),
     ("release-secret-size", "Release secret size"),
     ("root-containers", "Root containers"),
+    ("sql-parse", "SQL parse"),
     ("chart-upgrades", "Chart upgrades"),
     ("image-upgrades", "Image upgrades"),
     ("cve-scan", "CVE scan"),
@@ -325,6 +328,7 @@ STEP_PREREQUISITES = {
     "Image upgrades": ("Dependencies",),
     "CVE scan": ("Dependencies", "Image upgrades"),
     "CVE diff": ("Dependencies", "Image upgrades", "Image digests"),
+    "SQL parse": ("Dependencies",),
 }
 
 
@@ -578,8 +582,8 @@ def run_render_steps(runner: StepRunner, chart_dir: Path, extra_args: list[str])
     runner.run("kubeconform", "kubeconform (rendered output)", check_kubeconform, chart_dir, extra_args)
 
 
-def run_scan_steps(runner: StepRunner, chart_dir: Path, extra_args: list[str], args: argparse.Namespace) -> None:
-    """The shell, resource, upgrade and CVE scans, the slowest steps."""
+def run_scan_steps(runner: StepRunner, chart_dir: Path, extra_args: list[str]) -> None:
+    """The local scans: shell, resources, root containers and SQL."""
     runner.run("shellcheck", "shellcheck (embedded shell scripts)", check_shellcheck, chart_dir, extra_args)
     runner.run("kube-score", "kube-score (resource requests/limits)", check_kube_score, chart_dir, extra_args)
     runner.run(
@@ -590,6 +594,11 @@ def run_scan_steps(runner: StepRunner, chart_dir: Path, extra_args: list[str], a
         extra_args,
     )
     runner.run("Root containers", "Checking which containers run as root", check_root_containers, chart_dir, extra_args)
+    runner.run("SQL parse", "Parsing the SQL handed to psql (pglast)", check_sql_parse, chart_dir, extra_args)
+
+
+def run_upgrade_steps(runner: StepRunner, chart_dir: Path, extra_args: list[str], args: argparse.Namespace) -> None:
+    """The upgrade and CVE scans, over the network and in containers: the slowest steps."""
     runner.run("Chart upgrades", "Checking for newer dependency chart versions", check_chart_upgrades, chart_dir)
     runner.run("Image upgrades", "Checking for newer published tags", check_image_upgrades, chart_dir, extra_args)
     runner.run(
@@ -621,7 +630,8 @@ def run_all_steps(runner: StepRunner, chart_dir: Path, args: argparse.Namespace)
     run_dependency_steps(runner, chart_dir)
     extra_args = lint_args_for(chart_dir)
     run_render_steps(runner, chart_dir, extra_args)
-    run_scan_steps(runner, chart_dir, extra_args, args)
+    run_scan_steps(runner, chart_dir, extra_args)
+    run_upgrade_steps(runner, chart_dir, extra_args, args)
 
 
 def ensure_vendored_if_skipped(chart_dir: Path, skipped_steps: set[str]):

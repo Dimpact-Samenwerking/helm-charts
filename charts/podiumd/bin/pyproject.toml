@@ -214,6 +214,10 @@ per-file-ignores = [
 # tests/ also disables [tool.podiumd.pylint-tests]: pylint has no
 # per-directory config.
 
+[tool.pylint.main]
+# pglast's parser is a C extension; its .pyi stubs are not read by pylint.
+extension-pkg-allow-list = ["pglast.parser"]
+
 [tool.pylint."messages control"]
 # Owned by ruff (PL rules, [tool.ruff.lint]), which also reads the noqa comments that suppress them.
 disable = [
