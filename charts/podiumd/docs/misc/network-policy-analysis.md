@@ -168,6 +168,7 @@ All targets on their nginx or Django pod port (8080/8000), unless stated.
 | pabc (2.x) | openzaak | zaaktype import |
 | zgw-office-addin backend | openzaak | ZGW APIs |
 | zaakbrug | openzaak, Frank!Gateway | StUF-ZGW bridge _(not observed)_ |
+| Frank!Gateway | zaakbrug (8080) | StUF-ZDS SOAP on exact paths; the only caller ZaakBrug accepts |
 | create-required-catalogi job | openzaak | seed data |
 | create-required-objecttypen job | objecten | seed data |
 | Keycloak jobs (4), pabc-keycloak-groups job | keycloak (8080) | realm import, admin user, groups |
@@ -210,6 +211,7 @@ above.
 | `podiumd-elasticsearch` | `common.k8s.elastic.co/type=elasticsearch` | `kiss-eck`, `kiss` or `openinwoner` enabled |
 | `podiumd-zac-solr`, `podiumd-zac-zookeeper`, `podiumd-zac-office-converter` | Solr, ZooKeeper, Gotenberg | `zac.enabled` |
 | `podiumd-clamav` | `app.kubernetes.io/name=clamav` | `clamav.enabled` |
+| `podiumd-zaakbrug` | `app.kubernetes.io/name=zaakbrug` | `zaakbrug.enabled` |
 
 `protectBackends.extraFrom.<backend>` adds environment-specific callers.
 

@@ -99,6 +99,7 @@
   "elasticsearch" (and $protect.enabled (or $kissEck.enabled $kiss.enabled $oi.enabled))
   "solr" (and $protect.enabled $zac.enabled)
   "clamav" (and $protect.enabled (include "podiumd.clamav.enabled" $root))
+  "zaakbrug" (and $protect.enabled (dig "enabled" false (.Values.zaakbrug | default dict)))
 }}
 {{- if get $on "redis" }}
 ---
@@ -496,6 +497,34 @@ spec:
     {{- include "podiumd.networkPolicy.monitoring" (dict "np" $np "ports" (list 9906)) }}
     {{- include "podiumd.networkPolicy.extra" (dict "peers" $extra.clamav "ports" (list 3310)) }}
 {{- end }}
+{{- if get $on "zaakbrug" }}
+---
+# ZaakBrug: its console and management servlets have no login, so only
+# Frank!Gateway, which serves the SOAP paths, may connect.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: podiumd-zaakbrug
+  namespace: {{ $root.Release.Namespace }}
+  labels:
+    {{- include "podiumd.labels" $root | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: zaakbrug
+      app.kubernetes.io/instance: {{ $root.Release.Name }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: frankgateway
+      ports:
+        - protocol: TCP
+          port: 8080
+    {{- include "podiumd.networkPolicy.extra" (dict "peers" $extra.zaakbrug "ports" (list 8080)) }}
+{{- end }}
 {{- $iso := $np.namespaceIsolation | default dict }}
 {{- if $iso.enabled }}
 ---
@@ -529,6 +558,7 @@ spec:
       {{- $names := list }}
       {{- if get $on "openbao" }}{{ $names = append $names "openbao" }}{{ end }}
       {{- if get $on "clamav" }}{{ $names = append $names "clamav" }}{{ end }}
+      {{- if get $on "zaakbrug" }}{{ $names = append $names "zaakbrug" }}{{ end }}
       {{- if get $on "solr" }}{{ $names = append $names "office-converter" }}{{ end }}
       {{- /* Frank!Gateway pods with their own, stricter policy are excluded by
              name, exactly the pods that policy selects: a classified instance
