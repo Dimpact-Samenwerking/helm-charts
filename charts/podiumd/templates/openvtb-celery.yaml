@@ -76,7 +76,7 @@ spec:
           reach the worker, which sends the CloudEvents. */}}
           {{- with concat ($vtb.extraEnvVars | default list) ($cfg.extraEnvVars | default list) }}
           env:
-            {{- toYaml . | nindent 12 }}
+            {{- tpl (toYaml .) $vtbCtx | nindent 12 }}
           {{- end }}
           {{- if eq $role "worker" }}
           startupProbe:

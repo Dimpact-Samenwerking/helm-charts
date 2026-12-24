@@ -2,6 +2,26 @@
 {{- $redisHa := default (dict) (index $redisOperator "redis-ha") }}
 {{- if and $redisOperator.enabled $redisHa.enabled }}
 {{- $sentinel := include "podiumd.redisHa.sentinel" . }}
+{{- $authName := include "podiumd.redisHa.authSecretName" . }}
+{{- $password := toString (($redisHa.auth | default dict).password | default "") }}
+{{- if and $password (not (regexMatch "^[A-Za-z0-9]{16,}$" $password)) }}
+{{- fail "redis-operator.redis-ha.auth.password must be at least 16 letters and digits: the apps put it in their Redis URLs. Leave it empty to have one generated." }}
+{{- end }}
+{{- if not $password }}
+{{- $existing := lookup "v1" "Secret" .Release.Namespace $authName }}
+{{- $password = dig "data" "password" "" $existing | b64dec | default (randAlphaNum 32) }}
+{{- end }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $authName }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "podiumd.labels" . | nindent 4 }}
+type: Opaque
+data:
+  password: {{ $password | b64enc | quote }}
 {{- if $redisHa.redisConfig.additionalRedisConfig }}
 ---
 apiVersion: v1
@@ -31,6 +51,9 @@ spec:
   clusterSize: {{ $redisHa.replicaCount }}
   kubernetesConfig:
     image: {{ include "podiumd.image" $redisHa.image }}
+    redisSecret:
+      name: {{ $authName }}
+      key: password
     {{- with $redisHa.resources }}
     resources:
       {{- toYaml . | nindent 6 }}
@@ -102,6 +125,9 @@ spec:
     downAfterMilliseconds: {{ $s.downAfterMilliseconds | quote }}
     failoverTimeout: {{ $s.failoverTimeout | quote }}
     parallelSyncs: "1"
+    redisSecret:
+      name: {{ $authName }}
+      key: password
     {{- with $s.resources }}
     resources:
       {{- toYaml . | nindent 6 }}
