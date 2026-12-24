@@ -21,10 +21,73 @@ with
 [`migrate-gateway-security-headers.py`](../../scripts/migrate-gateway-security-headers.py),
 see the [4.10.0 upgrade guide](../_UPGRADE_PATHS/4.9.5-to-4.10.0-upgrade.md#security-headers-at-the-edge-in-3162).
 
-The edge deliberately sets no `X-Frame-Options` and no CSP: some apps are
-embedded in an iframe (Open Formulieren in Open Inwoner), and an edge value
-would replace the app's own policy. Only the app can decide whether it may be
+The `ResponseHeaderModifier` sets no `X-Frame-Options` and no CSP: some apps
+are embedded in an iframe (Open Formulieren in Open Inwoner), and `set` would
+replace the app's own policy. Only the app can decide whether it may be
 framed.
+
+## Header defaults where the app sends none
+
+Since 4.11.0 every route also refers to the NGF `SnippetsFilter`
+`security-header-defaults` (podiumd-chart-70 to -73). Unlike a
+`ResponseHeaderModifier`, it adds a header only where the app sent none, with
+an nginx `map` on the upstream's header, so an app's own policy always wins.
+A `304 Not Modified` gets no default: an app such as Django leaves its policy
+headers off a 304, and a browser applies a 304's headers to the cached 200, so
+a default there would replace the app's own policy.
+
+| Header | Default | Only when |
+| --- | --- | --- |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` | the app sent none |
+| `Permissions-Policy` | no accelerometer, camera, geolocation, gyroscope, magnetometer, microphone, payment or usb | the app sent neither `Permissions-Policy` nor `Feature-Policy` |
+| `X-Frame-Options` | `SAMEORIGIN` | the app sent neither `X-Frame-Options` nor any CSP: an app with its own CSP decided about framing |
+| `Content-Security-Policy` | `default-src 'none'; frame-ancestors 'self'` | the app sent none and the response is a `200` or `206` that is neither HTML nor JavaScript: files under `/static/` and `/media/`, which each app's nginx serves without the app's middleware. A Web or Service Worker takes its CSP from its script's response, so scripts get none |
+
+It also hides `X-XSS-Protection`, which browsers no longer use; the nginx
+configurations of the Open Zaak, Open Klant, ZAC and Zaakbrug charts still
+send it.
+
+With Open Inwoner chart 2.8.2 (#838, for PodiumD 4.10.4; 4.11.0 gets it
+when it is rebased onto 4.10.4), Open Inwoner sends its own headers on
+`/static` and `/media`: Content-Security-Policy, `X-Frame-Options: DENY`,
+`Referrer-Policy: same-origin`, Permissions-Policy, nosniff and HSTS, set
+under `openinwoner.nginx.config.securityHeaders`, and it removes
+`X-XSS-Protection` on `/static`. Its `/media` CSP is stricter than the
+default here (`sandbox`, `frame-ancestors 'none'`). From then on the filter
+adds nothing there, because it only fills a header the app did not send; on
+Open Inwoner's pages it still sets the defaults. Until that chart runs, this
+filter's defaults cover Open Inwoner's files too. So podiumd-chart-70 is
+closed for Open Inwoner once #838 is released, and for the other apps'
+`/static/` and `/media/` by this filter.
+
+nginx `map` variables are global to NGF's configuration. Two `map`s for the
+same variable do not fail it: the last one silently wins, for every namespace
+NGF serves. Keep `security-header-defaults` as the script writes it; a changed
+copy in one namespace can change the defaults of all of them.
+
+After applying, check on an app that sends no CSP of its own (PABC): reload a
+page after the browser revalidated it (a `304` in the network tab), and the
+page still shows. Also check the PDF preview of a document in ZAC and, where an
+app has one, its service worker.
+
+The route of the Office add-in gets no reference: Office on the web frames its
+task pane, so a `SAMEORIGIN` default would break it inside Word.
+
+[`migrate-gateway-security-headers.py`](../../scripts/migrate-gateway-security-headers.py)
+adds the references and the `SnippetsFilter`, in the routes' namespace (NGF
+resolves an `ExtensionRef` there). NGF must run with snippets on:
+`nginxGateway.snippets.enable: true` in its Helm values, `--snippets` in the
+`nginx-gateway` container's args. Without it, NGF cannot resolve the
+reference, and the Gateway API answers every rule that carries it with an
+error (a 500). Apply the `SnippetsFilter` first and check that its status has
+the condition `Accepted` before the routes. Where the gateway file has no
+`SnippetsFilter` or `SnippetsPolicy` yet, SSC first runs the Haven pipeline
+with `enableSnippetsFilter` on, once per cluster
+([A1 of the 4.11.0 upgrade guide](../_UPGRADE_PATHS/4.10.5-to-4.11.0-upgrade.md#a1-ngf-snippets-on));
+then check `--snippets` in the args, and only then run the script with
+`--snippets-confirmed`. Without the flag the script changes nothing there, and
+its error names `enableSnippetsFilter`. See the
+[4.11.0 upgrade guide](../_UPGRADE_PATHS/4.10.5-to-4.11.0-upgrade.md#b1-hand-edits).
 
 ## What the apps send themselves
 
