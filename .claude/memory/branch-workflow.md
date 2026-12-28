@@ -16,4 +16,4 @@ When propagating a base change down to a child feature branch, **push the base f
 git rev-list --left-right --count <base>...HEAD   # expect: 0  N
 ```
 
-The 4.8.0 integration base is `feature/podiumd-4.8.0`; the default branch is `main`.
+The default branch is `main`.

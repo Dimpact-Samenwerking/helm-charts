@@ -64,8 +64,7 @@ mirroren"), never "spiegelen", "triaged" (the known-issue group), never "getriee
    it against the release branch head instead (adapt `tag` in `main()`), or
    rely on sources 1–3.
 5. **Known issues** for "Bekende problemen": the private repository
-   [Dimpact-Samenwerking/PodiumD-Known-Issues](https://github.com/Dimpact-Samenwerking/PodiumD-Known-Issues)
-   (access: the PodiumD team). Read it with
+   `PodiumD-Known-Issues` (access: the PodiumD team). Read it with
    `gh api repos/Dimpact-Samenwerking/PodiumD-Known-Issues/contents/README.md -H 'Accept: application/vnd.github.raw'`,
    or clone it.
    - **First the security re-check:** count the security rows (the security
@@ -85,8 +84,7 @@ mirroren"), never "spiegelen", "triaged" (the known-issue group), never "getriee
      the last verification with its severity. Read the report before you judge
      the impact: the reports are more precise than the summary in
      `charts/podiumd/docs/misc/upstream-known-issues.md`, which can be out of
-     date (it had omc-1 as fixed by Open Notificaties 1.17.0, and the
-     2026-10-19 round still reproduced it).
+     date.
    - **Which rows go in:** issues in a component version this release ships,
      with severity Critical or High, or with an impact that municipalities or
      SSC notice. Also include issues fixed in this release (status "Opgelost"
@@ -312,12 +310,11 @@ Rules:
      `~/.cache/puppeteer/chrome/<version>/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing`.
    - Check the PDF pages for text that runs off a slide. Keep each slide to
      about six bullets.
-   - The release workflow builds the deck for a published release.
 3. Show the user:
    - the size per component;
    - any claim you could not back with a source;
    - components the collector could not resolve.
 4. Commit both files on the release branch through a PR. The release workflow
-   puts `release-notes/podiumd/<version>.md` into the GitHub release text and
-   attaches the deck as PDF and PPTX. That workflow step is not built yet: ask before changing
-   `.github/workflows/release.yaml`.
+   does not publish them yet: putting `<version>.md` into the GitHub release
+   text and attaching the deck as PDF and PPTX is still to be built. Ask
+   before changing `.github/workflows/release.yaml`.
