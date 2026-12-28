@@ -1,11 +1,11 @@
 {{- /*
-  Opt-in PodDisruptionBudget for the Keycloak pods (keycloak.podDisruptionBudget).
+  PodDisruptionBudget for the Keycloak pods (keycloak.podDisruptionBudget, podiumd-chart-7).
 
   The Keycloak operator creates no budget and its CR has no field for one, so a
   node drain (autoscaler scale-down, node image upgrade, AKS upgrade) may evict
   every Keycloak pod at once when they share a node (the pod anti-affinity is
   preferred, not required). maxUnavailable: 1 lets a drain take one pod at a
-  time. Off by default: it only matters for that edge case.
+  time.
 
   Rendered only with more than one instance: over a single pod the budget either
   does nothing or blocks every node drain. The selector is the label set the
