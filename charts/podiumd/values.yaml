@@ -350,6 +350,10 @@ keycloak-operator:
   enableServiceMonitor: true
   fullnameOverride: keycloak
   operator:
+    # -- Pod-level seccomp for the operator (WH-03).
+    podSecurityContext:
+      seccompProfile:
+        type: RuntimeDefault
     # -- The operator image runs as uid 1000; enforce non-root (runAsNonRoot audit 2026-10-21).
     securityContext:
       runAsNonRoot: true
@@ -471,6 +475,10 @@ redis-operator:
     # override explicitly so the init container is digest-pinned like every other image here.
     # It runs the operator image, so it aliases imageTag (a lockstep pair).
     initContainerImageTag: *redisOperatorImageTag
+  # -- Pod-level seccomp for the operator (WH-03).
+  podSecurityContext:
+    seccompProfile:
+      type: RuntimeDefault
   # -- The operator image runs as uid 65532; enforce non-root (runAsNonRoot audit 2026-10-21).
   securityContext:
     runAsNonRoot: true
@@ -4244,6 +4252,15 @@ zac:
     image:
       #repository:
       tag: v0.9.1@sha256:4db34508137f185d3cad03c7cf7c2b5d6533fb590822effcde9125cff5a90aa2
+    # -- The chart has no pod-level securityContext, so seccomp goes on the container
+    # (WH-03). The image runs as 65532:65532.
+    securityContext:
+      runAsNonRoot: true
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: [ALL]
+      seccompProfile:
+        type: RuntimeDefault
     nodeSelector: {}
     resources:
       requests:
@@ -4326,6 +4343,17 @@ zac:
       image:
         #repository:
         tag: 0.2.15@sha256:b2bc4042fdd8fea6613b04f2f602ba4aff1201e79ba35cd0e2df9f3327111b0e
+      # -- Read by podiumd's own operator Deployment (templates/zookeeper-operator.yaml);
+      # the image runs as uid 65532 (WH-03).
+      podSecurityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
       resources:
         requests:
           cpu: 50m

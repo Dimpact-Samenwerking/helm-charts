@@ -144,10 +144,18 @@ spec:
       {{- end }}
     spec:
       serviceAccountName: {{ $name }}
+      {{- with $zk.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       containers:
         - name: {{ $name }}
           image: {{ include "podiumd.image" $image | quote }}
           imagePullPolicy: {{ $image.pullPolicy | default "IfNotPresent" }}
+          {{- with $zk.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           ports:
             - containerPort: 6000
               name: metrics
