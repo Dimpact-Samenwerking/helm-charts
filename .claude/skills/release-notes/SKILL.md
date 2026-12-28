@@ -68,6 +68,12 @@ mirroren"), never "spiegelen", "triaged" (the known-issue group), never "getriee
    (access: the PodiumD team). Read it with
    `gh api repos/Dimpact-Samenwerking/PodiumD-Known-Issues/contents/README.md -H 'Accept: application/vnd.github.raw'`,
    or clone it.
+   - **First the security re-check:** count the security rows (the security
+     review, chart re-check, hardening and CVE review sources) only after
+     `security` has re-checked every open security item against this
+     release's branch and the known-issues PR with the state changes is
+     merged. When that round has not been done for this release, ask
+     `security` for it and wait; never count from older states.
    - **The index:** `README.md`, one section per state (needs triage, to do,
      in a PR, fixed not released, fixed upstream, waiting on upstream,
      mitigated, fixed, won't fix), each a table with the same columns:
