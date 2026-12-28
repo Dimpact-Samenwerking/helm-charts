@@ -39,9 +39,9 @@ Wat gemeenten zelf moeten doen staat op de [releasepagina in de wiki](https://di
 <!-- Alleen als er bekende fouten in de applicaties zijn. Bron: de tabel in README.md van
      Dimpact-Samenwerking/PodiumD-Known-Issues (privé), zie "Bekende problemen" in SKILL.md. Noem alleen wat
      gemeenten of SSC merken; geen reproductiestappen. Security findings alleen als aantal
-     per ernst in de tabel hieronder. -->
+     per severity in de tabel hieronder. -->
 
-| Ernst | Probleem | Component | Gevolg | Oplossing |
+| Severity | Probleem | Component | Gevolg | Oplossing |
 | --- | --- | --- | --- | --- |
 | {Kritiek, Hoog, Middel of Opgelost} | {wat er misgaat} | {component en versie} | {wat gemeenten of SSC merken} | {upstream-versie met de fix, onze PR of Jira-issue, workaround, of "Nog geen"} |
 
@@ -54,17 +54,17 @@ Wat gemeenten zelf moeten doen staat op de [releasepagina in de wiki](https://di
 Voor deze release is besloten uit te brengen met deze open problemen. Het
 besluit geldt alleen voor deze release.
 
-| Ernst | Probleem | Geaccepteerd door | Datum | Reden |
+| Severity | Probleem | Geaccepteerd door | Datum | Reden |
 | --- | --- | --- | --- | --- |
 | {Kritiek of Hoog} | {wat er misgaat, één regel} | {wie} | {datum} | {reden} |
 
 ### Security findings
 
 Bevindingen met gevolgen voor de beveiliging noemen we alleen als aantal per
-ernst, net als de CVE's: de details maken we pas bekend nadat ze bij de
+severity, net als de CVE's: de details maken we pas bekend nadat ze bij de
 leveranciers zijn gemeld of opgelost.
 
-| Ernst | Aantal | Met oplossing of workaround |
+| Severity | Aantal | Met oplossing of workaround |
 | --- | --- | --- |
 | Kritiek | {n} | {n: PR of Jira-issue, of "-"} |
 | Hoog | {n} | {…} |
