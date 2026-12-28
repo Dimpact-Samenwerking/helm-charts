@@ -22,7 +22,7 @@ PodiumD Helm chart
 | @opstree | redis-operator | 0.28.1 |
 | @wiremind | clamav | 3.7.3 |
 | @worth-nl | omc(notifynl-omc-nodep) | 0.18.3 |
-| @zac | zac(zaakafhandelcomponent) | 1.0.409 |
+| @zac | zac(zaakafhandelcomponent) | 1.0.427 |
 | @zgw-office-addin | zgw-office-addin | 0.0.93 |
 | file://../brp-personen-mock | brppersonenmock(brp-personen-mock) | 1.2.10 |
 | file://../mi-data | mi(mi-data) | 1.1.0 |
@@ -1581,7 +1581,7 @@ PodiumD Helm chart
 | zac.global.curlImage.repository | string | `"curlimages/curl"` |  |
 | zac.global.curlImage.tag | string | `"8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c"` |  |
 | zac.image.pullPolicy | string | `"IfNotPresent"` |  |
-| zac.image.tag | string | `"5.13.0@sha256:21a5e996acef1b11185c4d41526704736db298b43d978b05120c08676600f685"` |  |
+| zac.image.tag | string | `"5.14.0@sha256:d8f14297b7a850e287ccb9fe68b40c9aa2b9e386adc01d9230d714e437a0658f"` |  |
 | zac.initContainer.enabled | bool | `true` |  |
 | zac.initContainer.resources.requests.cpu | string | `"50m"` |  |
 | zac.initContainer.resources.requests.memory | string | `"256Mi"` |  |
@@ -1594,10 +1594,6 @@ PodiumD Helm chart
 | zac.klantinteractiesApi.url | string | `"https://open-klant.example.nl"` |  |
 | zac.kvkApi.apiKey | string | `"dummy"` |  |
 | zac.kvkApi.url | string | `"https://kvk.example.nl"` |  |
-| zac.livenessProbe.failureThreshold | int | `16` |  |
-| zac.livenessProbe.path | string | `"/health/ready"` |  |
-| zac.livenessProbe.periodSeconds | int | `30` |  |
-| zac.livenessProbe.timeoutSeconds | int | `1` |  |
 | zac.mail.smtp.password | string | `"dummy"` |  |
 | zac.mail.smtp.port | string | `"587"` |  |
 | zac.mail.smtp.server | string | `"mail.example.nl"` |  |
@@ -1638,7 +1634,7 @@ PodiumD Helm chart
 | zac.organizations.verantwoordelijke.rsin | string | `"000000000"` |  |
 | zac.pabcApi.apiKey | string | `""` |  |
 | zac.pabcApi.url | string | `""` |  |
-| zac.restartAfterOpenzaakConfig | object | `{"enabled":true,"image":{"repository":"docker.io/alpine/k8s","tag":"1.38.0@sha256:458c9a0c7d1d2b41405b932f03a55d0564b303d29ef65b6e7fbfdd0c989b47a9"},"nodeSelector":{},"resources":{"limits":{"cpu":"100m","memory":"64Mi"},"requests":{"cpu":"10m","memory":"32Mi"}},"timeoutSeconds":1200}` | Job (templates/zac-restart-after-openzaak-config.yaml) that restarts ZAC when its deployment failed because ZAC started before Open Zaak had its client and catalogus (podiumd-chart-30). Without it, only the liveness probe above restarts ZAC, 8 minutes later. |
+| zac.restartAfterOpenzaakConfig | object | `{"enabled":true,"image":{"repository":"docker.io/alpine/k8s","tag":"1.38.0@sha256:458c9a0c7d1d2b41405b932f03a55d0564b303d29ef65b6e7fbfdd0c989b47a9"},"nodeSelector":{},"resources":{"limits":{"cpu":"100m","memory":"64Mi"},"requests":{"cpu":"10m","memory":"32Mi"}},"timeoutSeconds":1200}` | Job (templates/zac-restart-after-openzaak-config.yaml) that restarts ZAC when its deployment failed because ZAC started before Open Zaak had its client and catalogus (podiumd-chart-30). Keep it on: /health/live does not fail on a failed deployment, so without it nothing restarts ZAC. |
 | zac.restartAfterOpenzaakConfig.timeoutSeconds | int | `1200` | Seconds to wait for openzaak-config and create-required-catalogi-job; after that the Job gives up without restarting ZAC. |
 | zac.securityContext.runAsGroup | string | `nil` |  |
 | zac.securityContext.runAsNonRoot | bool | `true` |  |
