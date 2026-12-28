@@ -106,6 +106,9 @@ Behavior:
    # Bump Chart.yaml: version + appVersion
    # Edit charts/podiumd/Chart.yaml: version: <CUR_NEXT>, appVersion: "<CUR_NEXT>"
    # Bump version refs in docs (see step 9 for the file list)
+   # Show the user the branch name, the bump diff and the PR title and body.
+   # Commit, push and open the draft PR only after the user's OK; the
+   # read-only checks and alarms in the other steps need no OK.
    git add charts/podiumd/Chart.yaml <doc files touched>
    git commit -m "chore(podiumd): bump chart version to <CUR_NEXT>"
    git push -u origin feature/podiumd-$CUR_NEXT
@@ -120,7 +123,7 @@ Behavior:
 
 8. **For `NEXT_MINOR` (current `+1 minor.0`): same flow as step 7**, branch name `feature/podiumd-$NEXT_MINOR`, commit message and PR title use `$NEXT_MINOR`. **Same `--draft` rule** — the next-minor PR is a long-lived placeholder, must stay draft until the minor is actually being scoped for release.
 
-9. **Docs files to bump alongside `Chart.yaml`.** Keep version refs in sync with `4.7.2` (the precedent) — at minimum:
+9. **Docs files to bump alongside `Chart.yaml`.** Keep version refs in sync with the latest released version — at minimum:
    - `charts/podiumd/README.md`: add a new top entry under `## PodiumD versions` mirroring the latest entry's table structure; fill in known AppVersions / ChartVersions from `Chart.yaml` deps and `values.yaml` image tags. Mark application versions as TBD if Confluence has no firm target yet.
    - `charts/podiumd/docs/_UPGRADE_PATHS/<PREV_REL>-to-<NEW>-upgrade.md`: create a new file with the same skeleton as the latest upgrade guide (sections per app, "Action required" subsections). Default to no-action stubs until the Confluence release page firms up.
    - Any other doc that explicitly lists the chart version (search before committing): `grep -rln "$CUR" charts/podiumd/docs/ charts/podiumd/README.md` and review hits.
@@ -188,7 +191,7 @@ Behavior:
     echo "  PRs open to main: ${n:-0}"
     ```
 
-14. **If missing**, create from `main`, bump `charts/monitoring-logging/Chart.yaml` (`version` + `appVersion`), and any monitoring-logging README/docs that explicitly carry the version. Same commit/push/PR pattern as steps 7–8, just for the monitoring-logging chart. **Same `--draft` rule applies** — the single monitoring-logging release-branch PR is opened with `gh pr create … --draft` and stays draft until the patch is scoped and ready.
+14. **If missing**, create from `main`, bump `charts/monitoring-logging/Chart.yaml` (`version` + `appVersion`), and any monitoring-logging README/docs that explicitly carry the version. Same commit/push/PR pattern as steps 7–8, just for the monitoring-logging chart, and the same user's OK before the commit, push and PR. **Same `--draft` rule applies** — the single monitoring-logging release-branch PR is opened with `gh pr create … --draft` and stays draft until the patch is scoped and ready.
 
 15. **Smell check**: also look for any *other* monitoring-logging release branch (e.g. someone opened `feature/monitoring-logging-X.(Y+1).0`):
     ```bash

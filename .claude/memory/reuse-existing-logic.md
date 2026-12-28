@@ -47,8 +47,7 @@ regression, even when the tests pass.
 
 - The checker reports exactly what the writers (`fix-doc-consistency`,
   `update-*`) would change, through the same functions: the writer's
-  detection, or the writer run on the text in memory (as
-  `removed_item_issues` does).
+  detection, or the writer run on the text in memory.
 - A new repairable finding comes with its writer fix in the same change, and
   new writer behaviour comes with its check. Neither side gets its own copy
   of the detection.
