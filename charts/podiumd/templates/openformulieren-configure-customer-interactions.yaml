@@ -78,6 +78,7 @@ spec:
           )
       env:
         {{- include "podiumd.otelServiceNameEnv" "openformulieren-configure-customer-interactions" | nindent 8 }}
+        {{- include "podiumd.maykinWebEnv" (dict "root" $ "alias" "openformulieren" "skip" (list "OTEL_SERVICE_NAME")) | nindent 8 }}
       envFrom:
         - secretRef:
             name: openformulieren

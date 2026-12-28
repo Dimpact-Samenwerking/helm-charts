@@ -1609,6 +1609,42 @@ Usage: {{ include "podiumd.maykinConfigJob" (dict "root" $ "alias" "openzaak") }
 {{- end -}}
 
 {{/*
+The pod spec of one Maykin app's web Deployment, from the sub-chart's own
+templates/deployment.yaml rendered with its own context, as YAML. Fails when the
+sub-chart renders no Deployment named after its ConfigMap.
+
+Usage: {{ include "podiumd.maykinWebPod" (dict "root" $ "alias" "openzaak") | fromYaml }}
+*/}}
+{{- define "podiumd.maykinWebPod" -}}
+{{- $sub := index .root.Subcharts .alias -}}
+{{- $name := (include (printf "%s/configmap.yaml" $sub.Template.BasePath) $sub | fromYaml).metadata.name -}}
+{{- $web := dict -}}
+{{- range $doc := regexSplit "(?m)^---\\s*$" (include (printf "%s/deployment.yaml" $sub.Template.BasePath) $sub) -1 -}}
+{{- $d := fromYaml $doc -}}
+{{- if and (eq (toString $d.kind) "Deployment") (eq (toString ($d.metadata | default dict).name) $name) -}}{{- $web = $d -}}{{- end -}}
+{{- end -}}
+{{- if not $web.spec -}}
+{{- fail (printf "no web Deployment %q in the %s sub-chart; update podiumd.maykinWebPod in templates/_helpers.tpl" $name .alias) -}}
+{{- end -}}
+{{- toYaml $web.spec.template.spec -}}
+{{- end -}}
+
+{{/*
+The env of one Maykin app's web container (podiumd.maykinWebPod) without the
+names in "skip", as a YAML list: a Job that runs manage.py in the app's image
+then gets the app's settings, Redis password included, as the web pods do.
+
+Usage: {{ include "podiumd.maykinWebEnv" (dict "root" $ "alias" "openforms" "skip" (list "OTEL_SERVICE_NAME")) | nindent 8 }}
+*/}}
+{{- define "podiumd.maykinWebEnv" -}}
+{{- $env := list -}}
+{{- range (index (include "podiumd.maykinWebPod" . | fromYaml).containers 0).env | default list -}}
+{{- if not (has (toString .name) $.skip) -}}{{- $env = append $env . -}}{{- end -}}
+{{- end -}}
+{{- with $env -}}{{- toYaml . -}}{{- end -}}
+{{- end -}}
+
+{{/*
 Whether the Job that imports the podiumd realm is rendered, and its name. The name ends in a
 short checksum of the realm ConfigMap, the Job's pod template (it cannot change while the
 previous run's Job exists) plus every resolved client secret
