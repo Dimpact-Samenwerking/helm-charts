@@ -30,7 +30,7 @@ PDBs prevent all pods of a workload from being evicted simultaneously during nod
 | Frank!Gateway gateway, dashboard, shim, oauth2-proxy (per instance) | `maxUnavailable: 1` | `frankgateway.podDisruptionBudget` (on by default; only for a workload with more than one replica) |
 | Frank!Gateway etcd | `maxUnavailable: 1` | `frankgateway.etcd.podDisruptionBudget` (on by default, 3 replicas; only with more than one etcd replica) |
 | OpenBao | `maxUnavailable: 1` | OpenBao chart, HA mode |
-| keycloak | `maxUnavailable: 1` | `keycloak.podDisruptionBudget.enabled` (off by default; only with more than one instance) |
+| keycloak | `maxUnavailable: 1` | `keycloak.podDisruptionBudget.enabled` (on by default; only with more than one instance) |
 
 **No PDB:**
 
@@ -70,7 +70,7 @@ Resources for the main Keycloak container are set via `spec.resources` in the Ke
 
 > ⚠️ **Increase for production**: Suggested memory request `2Gi`, limit `3Gi` for environments with many realms or high SSO load. CPU limit intentionally not set (burstable).
 
-**PDB**: `maxUnavailable: 1` with `keycloak.podDisruptionBudget.enabled: true` (off by default; only with more than one instance). See [PodDisruptionBudget](#poddisruptionbudget-pdb).
+**PDB**: `maxUnavailable: 1` (`keycloak.podDisruptionBudget.enabled`, on by default; only with more than one instance). See [PodDisruptionBudget](#poddisruptionbudget-pdb).
 
 ### Keycloak Operator
 
