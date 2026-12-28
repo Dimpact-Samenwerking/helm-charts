@@ -116,10 +116,6 @@ spec:
   podSelector:
     matchLabels:
       app: redis-ha
-      {{- if include "podiumd.redisHa.sentinel" $root }}
-      {{- /* The sentinel pods carry app: redis-ha too; they have their own policy below. */}}
-      role: replication
-      {{- end }}
   policyTypes:
     - Ingress
   ingress:
@@ -181,11 +177,15 @@ spec:
         - podSelector:
             matchLabels:
               app.kubernetes.io/component: frankgateway-oauth2-proxy
-        # Replication between the Redis pods; with Sentinel also the sentinels,
-        # which carry the same app label.
+        # Replication between the Redis pods.
         - podSelector:
             matchLabels:
               app: redis-ha
+        {{- if include "podiumd.redisHa.sentinel" $root }}
+        - podSelector:
+            matchLabels:
+              app: redis-ha-s
+        {{- end }}
         # The operator checks and configures the replication.
         - podSelector:
             matchLabels:
@@ -216,8 +216,7 @@ metadata:
 spec:
   podSelector:
     matchLabels:
-      app: redis-ha
-      role: sentinel
+      app: redis-ha-s
   policyTypes:
     - Ingress
   ingress:
@@ -225,6 +224,9 @@ spec:
         - podSelector:
             matchLabels:
               app: redis-ha
+        - podSelector:
+            matchLabels:
+              app: redis-ha-s
         - podSelector:
             matchLabels:
               name: redis-operator

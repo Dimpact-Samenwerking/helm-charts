@@ -136,7 +136,7 @@ spec:
                   # All master-labelled pods, not just the first: after a failover the old
                   # master can keep the label, and once the master-only readiness check makes
                   # it NotReady the operator skips it, so only this job removes the label.
-                  CURRENT=$(kubectl get pod -l "app={{ $redisHa.serviceName | default "redis-ha" }},role=replication,redis-role=master" \
+                  CURRENT=$(kubectl get pod -l "app=redis-ha,role=replication,redis-role=master" \
                     -n "$NAMESPACE" \
                     -o jsonpath='{.items[*].metadata.name}' 2>/dev/null || true)
 
@@ -150,7 +150,7 @@ spec:
                   kubectl label pod "$MASTER" \
                     -n "$NAMESPACE" redis-role=master --overwrite
 
-                  PODS=$(kubectl get pod -l "app={{ $redisHa.serviceName | default "redis-ha" }},role=replication" \
+                  PODS=$(kubectl get pod -l "app=redis-ha,role=replication" \
                     -n "$NAMESPACE" \
                     -o jsonpath='{.items[*].metadata.name}')
                   for POD in $PODS; do
