@@ -118,6 +118,13 @@ spec:
               or candidates.order_by("pk").first()
           )
           if subscription is not None and subscription._subscription:
+              # The client refuses a URL outside the API root of its service.
+              if not subscription._subscription.startswith(service.api_root):
+                  print(f"Abonnement {subscription._subscription} is not under {service.api_root}; registering again.")
+                  subscription._subscription = ""
+                  subscription.save(update_fields=["_subscription"])
+
+          if subscription is not None and subscription._subscription:
               response = client.get(subscription._subscription)
               if response.status_code == 200:
                   print(f"The webhook on kanaal {CHANNEL} is registered: {subscription._subscription}")
