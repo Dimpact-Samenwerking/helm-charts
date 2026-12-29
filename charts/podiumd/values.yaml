@@ -4252,24 +4252,18 @@ zac:
     mail: "noreply@example.nl"
   global:
     curlImage: *curlImage
-  # ghcr.io/infonl/zaakafhandelcomponent:5.13.0
+  # ghcr.io/infonl/zaakafhandelcomponent:5.14.0
   image:
     #repository: ghcr.io/infonl/zaakafhandelcomponent
     pullPolicy: IfNotPresent
-    tag: 5.13.0@sha256:21a5e996acef1b11185c4d41526704736db298b43d978b05120c08676600f685
-  # Liveness probe uses /health/ready (not /health/live) with a high failureThreshold so
-  # Kubernetes automatically restarts ZAC after extended OpenZaak/catalogus unavailability.
-  # The ZGW-API-Client has no connectTimeout/readTimeout, causing stale TCP connections
-  # that keep health checks hanging indefinitely. Revert to /health/live + failureThreshold: 3
-  # once proper HTTP timeouts are configured in ZAC's ZGW-API-Client.
-  livenessProbe:
-    path: /health/ready
-    failureThreshold: 16
-    periodSeconds: 30
-    timeoutSeconds: 1
+    tag: 5.14.0@sha256:d8f14297b7a850e287ccb9fe68b40c9aa2b9e386adc01d9230d714e437a0658f
+  # The liveness probe is the zac chart's: /health/live. A Solr, Open Zaak or OPA outage makes
+  # ZAC not ready, but no longer restarts it (zac-38); ZAC 5.14.0 times out its ZGW calls, so a
+  # restart is no longer needed to clear a hung Open Zaak connection.
   # -- Job (templates/zac-restart-after-openzaak-config.yaml) that restarts ZAC when its
   # deployment failed because ZAC started before Open Zaak had its client and catalogus
-  # (podiumd-chart-30). Without it, only the liveness probe above restarts ZAC, 8 minutes later.
+  # (podiumd-chart-30). Keep it on: /health/live does not fail on a failed deployment, so
+  # without it nothing restarts ZAC.
   restartAfterOpenzaakConfig:
     enabled: true
     image: *alpineK8sImage
