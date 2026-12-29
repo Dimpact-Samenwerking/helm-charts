@@ -81,11 +81,7 @@ spec:
       {{- if not .labelSelector }}
       labelSelector:
         matchLabels:
-          app: {{ $redisHa.serviceName | default "redis-ha" | quote }}
-          {{- if $sentinel }}
-          {{- /* The sentinel pods also carry app: redis-ha (the operator copies the CR's labels). */}}
-          role: replication
-          {{- end }}
+          app: redis-ha
       {{- end }}
     {{- end }}
   {{- end }}
@@ -123,8 +119,7 @@ spec:
         {{- if not .labelSelector }}
         labelSelector:
           matchLabels:
-            app: {{ $redisHa.serviceName | default "redis-ha" | quote }}
-            role: sentinel
+            app: redis-ha-s
         {{- end }}
       {{- end }}
     {{- end }}

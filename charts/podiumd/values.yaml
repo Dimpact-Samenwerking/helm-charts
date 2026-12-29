@@ -515,7 +515,8 @@ redis-operator:
     # -- Grafana/Loki `app` + `service_name` label for the redis-ha pods (IN-2060).
     # Without an explicit value the pods inherit `app.kubernetes.io/name: podiumd`
     # from the shared chart labels and show up in Grafana as "podiumd" instead of
-    # "redis-ha". Set to "" to omit the override; Sentinel needs "redis-ha".
+    # "redis-ha". Set to "" to omit the override. redis-operator 0.28 labels the pods
+    # app: redis-ha (the CR name) and the sentinels app: redis-ha-s whatever this is set to.
     serviceName: redis-ha
     image:
       repository: quay.io/opstree/redis
@@ -588,8 +589,8 @@ redis-operator:
         type: RuntimeDefault
     # -- Spread the Redis pods over the nodes, so one node failure or drain takes out at most one
     # of them. ScheduleAnyway: on a cluster with fewer nodes than replicas the pods still start.
-    # The template adds the selector (app: redis-ha; with Sentinel also role: replication, so the
-    # sentinel pods do not count) to an item without its own labelSelector.
+    # The template adds the selector (app: redis-ha; the sentinel pods carry app: redis-ha-s) to
+    # an item without its own labelSelector.
     # Set to [] to schedule freely.
     topologySpreadConstraints:
       - maxSkew: 1
@@ -598,8 +599,7 @@ redis-operator:
     # -- PodDisruptionBudget the redis-operator creates for the Redis pods: a node drain evicts
     # one Redis pod at a time, so a replica is always left to take over as master. The operator
     # selects the pods with `app: redis-ha` (the CR name) and `role: replication`, so the sentinel
-    # pods are not in it (they have redis-ha-sentinel), and the render fails when it is enabled
-    # with another `serviceName`.
+    # pods are not in it (they have redis-ha-sentinel).
     pdb:
       enabled: true
       maxUnavailable: 1

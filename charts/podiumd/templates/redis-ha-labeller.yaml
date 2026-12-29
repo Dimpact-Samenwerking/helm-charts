@@ -9,7 +9,6 @@ files/redis-ha/labeller.sh.
 {{- $redisHa := index (index .Values "redis-operator") "redis-ha" }}
 {{- $s := $redisHa.sentinel }}
 {{- $l := $s.labeller }}
-{{- $app := $redisHa.serviceName | default "redis-ha" }}
 {{- $name := "redis-ha-labeller" }}
 ---
 apiVersion: policy/v1
@@ -23,8 +22,7 @@ spec:
   maxUnavailable: {{ $s.pdb.maxUnavailable }}
   selector:
     matchLabels:
-      app: {{ $app | quote }}
-      role: sentinel
+      app: redis-ha-s
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -127,7 +125,7 @@ spec:
             - name: NAMESPACE
               value: {{ .Release.Namespace | quote }}
             - name: APP
-              value: {{ $app | quote }}
+              value: redis-ha
             - name: CR
               value: redis-ha
             - name: SENTINELS
