@@ -20,6 +20,7 @@ import os
 import re
 import sys
 from collections.abc import Callable
+from pathlib import Path
 
 try:
     from ruamel.yaml import YAML
@@ -34,6 +35,18 @@ STATUSES = ("migrated", "needs migration", "unchanged", "error")
 
 class MigrationError(Exception):
     """The file cannot be migrated automatically."""
+
+
+CHART_VALUES = Path(__file__).resolve().parent.parent / "values.yaml"
+_chart_defaults: dict | None = None
+
+
+def chart_defaults() -> dict:
+    """This chart's values.yaml, loaded once."""
+    global _chart_defaults  # noqa: PLW0603 -- a cache for the one values.yaml every file needs
+    if _chart_defaults is None:
+        _chart_defaults = load_safe(CHART_VALUES.read_text(encoding="utf-8")) or {}
+    return _chart_defaults
 
 
 def rt_yaml(width: int | None = None) -> YAML:

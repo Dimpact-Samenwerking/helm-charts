@@ -994,27 +994,26 @@ openzaak:
   # -- CELERY_MAX_AGE turns off the event-loop file check of the worker's liveness
   # probe (maykin-common-1), see the CELERY_MAX_AGE entry of this list.
   # UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM
-  # (podiumd-chart-56); every Maykin app's list has it, and an own list repeats it.
-  extraEnvVars:
+  # (podiumd-chart-56); every Maykin app's list has it. podiumdEnvVars holds
+  # podiumd's entries of an app's env; extraEnvVars merges them with the
+  # environment's own extraEnvVarsAppend by name, so an environment never
+  # copies podiumd's entries.
+  podiumdEnvVars:
     # maykin-common-1 (see openinwoner.worker.livenessProbe): the image's
     # /celery_worker_liveness_probe.sh has no switch for the event-loop file but
     # takes its --max-age from CELERY_MAX_AGE; ten years turns the file check
-    # off. Its ping through the broker was already there. The render fails
-    # while the worker's liveness probe is on and this entry is missing, as in
-    # an environment that sets its own openzaak.extraEnvVars.
+    # off. Its ping through the broker was already there.
     - name: CELERY_MAX_AGE
       value: "315360000"
     # podiumd-chart-56: start.sh runs uWSGI with --die-on-term, so SIGTERM in a
     # rolling restart cuts requests in progress (502 at the gateway). This hook
-    # lets the workers finish them first. Every Maykin app's extraEnvVars
-    # repeats it through the anchor, as the Maykin charts have no setting for
-    # it; NOTES warns about an own list without it.
+    # lets the workers finish them first. Every Maykin app's podiumdEnvVars
+    # repeats it through the anchor, as the Maykin charts have no setting for it.
     - &uwsgiGracefulStop
       name: UWSGI_HOOK_MASTER_START
       value: "unix_signal:15 gracefully_kill_them_all"
     # The redis-ha password (redis-operator.redis-ha): REDIS_PASSWORD first, then
-    # each of the app's Redis addresses with it, from its own settings; an own
-    # list repeats these entries through the anchors, or the render fails.
+    # each of the app's Redis addresses with it, from its own settings.
     - &redisHaPassword
       name: REDIS_PASSWORD
       valueFrom:
@@ -1031,6 +1030,10 @@ openzaak:
     - &redisHaCeleryBroker
       name: CELERY_BROKER_URL
       value: '{{ include "podiumd.redisHa.withPassword" .Values.settings.celery.brokerUrl }}'
+  # -- Do not set: podiumd's template. It renders podiumdEnvVars merged with extraEnvVarsAppend.
+  extraEnvVars: '{{ include "podiumd.appExtraEnv" . }}'
+  # -- This environment's own environment variables of the app, in the subchart's extraEnvVars format. An entry with a name from podiumdEnvVars replaces podiumd's entry in place; the others follow podiumd's. Values may be templates, as in extraEnvVars.
+  extraEnvVarsAppend: []
   nameOverride: openzaak
   fullnameOverride: openzaak
   # -- Off: with service links Kubernetes injects OPENZAAK_PORT=tcp://<service-ip>:80
@@ -1038,7 +1041,7 @@ openzaak:
   # port, so uWSGI fails to start (podiumd-chart-53). The chart sets this on the
   # web pod only; the worker, beat and Job pods get the variable but nothing
   # there reads it. Turning it back on needs OPENZAAK_PORT: "8000" in the
-  # environment's own openzaak.extraEnvVars.
+  # environment's own openzaak.extraEnvVarsAppend.
   enableServiceLinks: false
   flower:
     enabled: false
@@ -1339,8 +1342,8 @@ opennotificaties:
         memory: 386Mi
   nameOverride: opennotificaties
   fullnameOverride: opennotificaties
-  # -- UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it and the redis-ha password entries, see openzaak.extraEnvVars.
-  extraEnvVars:
+  # -- podiumd's entries of the app's env: UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); the redis-ha password, see openzaak.podiumdEnvVars. Own entries go in extraEnvVarsAppend.
+  podiumdEnvVars:
     - *uwsgiGracefulStop
     - *redisHaPassword
     - *redisHaCacheDefault
@@ -1351,12 +1354,16 @@ opennotificaties:
       value: '{{ include "podiumd.redisHa.withPassword" .Values.settings.celery.resultBackend }}'
     - name: PUBLISH_BROKER_URL
       value: '{{ include "podiumd.redisHa.withPassword" .Values.settings.celery.publishBrokerUrl }}'
+  # -- Do not set: podiumd's template. It renders podiumdEnvVars merged with extraEnvVarsAppend.
+  extraEnvVars: '{{ include "podiumd.appExtraEnv" . }}'
+  # -- This environment's own environment variables of the app, in the subchart's extraEnvVars format. An entry with a name from podiumdEnvVars replaces podiumd's entry in place; the others follow podiumd's. Values may be templates, as in extraEnvVars.
+  extraEnvVarsAppend: []
   # -- Off: with service links Kubernetes injects OPENNOTIFICATIES_PORT=tcp://<service-ip>:80
   # into the web pod, and the image's /start.sh reads that variable as uWSGI's
   # port, so uWSGI fails to start (podiumd-chart-53). The chart sets this on the
   # web pod only; the worker, beat and Job pods get the variable but nothing
   # there reads it. Turning it back on needs OPENNOTIFICATIES_PORT: "8000" in the
-  # environment's own opennotificaties.extraEnvVars.
+  # environment's own opennotificaties.extraEnvVarsAppend.
   enableServiceLinks: false
   beat:
     resources:
@@ -1640,8 +1647,8 @@ objecten:
         memory: 192Mi
   nameOverride: objecten
   fullnameOverride: objecten
-  # -- UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it and the redis-ha password entries, see openzaak.extraEnvVars.
-  extraEnvVars:
+  # -- podiumd's entries of the app's env: UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); the redis-ha password, see openzaak.podiumdEnvVars. Own entries go in extraEnvVarsAppend.
+  podiumdEnvVars:
     - *uwsgiGracefulStop
     - *redisHaPassword
     - *redisHaCacheDefault
@@ -1651,6 +1658,10 @@ objecten:
       value: '{{ include "podiumd.redisHa.withPassword" .Values.settings.cache.oidc }}'
     - *redisHaCeleryBroker
     - *redisHaCeleryResult
+  # -- Do not set: podiumd's template. It renders podiumdEnvVars merged with extraEnvVarsAppend.
+  extraEnvVars: '{{ include "podiumd.appExtraEnv" . }}'
+  # -- This environment's own environment variables of the app, in the subchart's extraEnvVars format. An entry with a name from podiumdEnvVars replaces podiumd's entry in place; the others follow podiumd's. Values may be templates, as in extraEnvVars.
+  extraEnvVarsAppend: []
   flower:
     # chart default is true; must stay explicit false to match current behavior
     enabled: false
@@ -1687,8 +1698,8 @@ openarchiefbeheer:
   enabled: false
   nameOverride: openarchiefbeheer
   fullnameOverride: openarchiefbeheer
-  # -- UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it and the redis-ha password entries, see openzaak.extraEnvVars.
-  extraEnvVars:
+  # -- podiumd's entries of the app's env: UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); the redis-ha password, see openzaak.podiumdEnvVars. Own entries go in extraEnvVarsAppend.
+  podiumdEnvVars:
     - *uwsgiGracefulStop
     - *redisHaPassword
     - *redisHaCacheDefault
@@ -1697,6 +1708,10 @@ openarchiefbeheer:
       value: '{{ include "podiumd.redisHa.withPassword" .Values.settings.cache.choices }}'
     - *redisHaCeleryBroker
     - *redisHaCeleryResult
+  # -- Do not set: podiumd's template. It renders podiumdEnvVars merged with extraEnvVarsAppend.
+  extraEnvVars: '{{ include "podiumd.appExtraEnv" . }}'
+  # -- This environment's own environment variables of the app, in the subchart's extraEnvVars format. An entry with a name from podiumdEnvVars replaces podiumd's entry in place; the others follow podiumd's. Values may be templates, as in extraEnvVars.
+  extraEnvVarsAppend: []
   # Reference to an existing secret with the values needed for django-setup-configuration
   # existingConfigurationSecrets: nil
   # override: values-enable-observability.yaml sets disabled: false and configures the OTLP endpoint
@@ -2133,14 +2148,18 @@ openklant:
         memory: 200Mi
   nameOverride: openklant
   fullnameOverride: openklant
-  # -- UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it and the redis-ha password entries, see openzaak.extraEnvVars.
-  extraEnvVars:
+  # -- podiumd's entries of the app's env: UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); the redis-ha password, see openzaak.podiumdEnvVars. Own entries go in extraEnvVarsAppend.
+  podiumdEnvVars:
     - *uwsgiGracefulStop
     - *redisHaPassword
     - *redisHaCacheDefault
     - *redisHaCacheAxes
     - *redisHaCeleryBroker
     - *redisHaCeleryResult
+  # -- Do not set: podiumd's template. It renders podiumdEnvVars merged with extraEnvVarsAppend.
+  extraEnvVars: '{{ include "podiumd.appExtraEnv" . }}'
+  # -- This environment's own environment variables of the app, in the subchart's extraEnvVars format. An entry with a name from podiumdEnvVars replaces podiumd's entry in place; the others follow podiumd's. Values may be templates, as in extraEnvVars.
+  extraEnvVarsAppend: []
   flower:
     # chart default is true; must stay explicit false to match current behavior
     enabled: false
@@ -2483,8 +2502,8 @@ openformulieren:
         memory: 1536Mi
   nameOverride: openformulieren
   fullnameOverride: openformulieren
-  # -- UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it and the redis-ha password entries, see openzaak.extraEnvVars.
-  extraEnvVars:
+  # -- podiumd's entries of the app's env: UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); the redis-ha password, see openzaak.podiumdEnvVars. Own entries go in extraEnvVarsAppend.
+  podiumdEnvVars:
     - *uwsgiGracefulStop
     - *redisHaPassword
     - *redisHaCacheDefault
@@ -2493,6 +2512,10 @@ openformulieren:
       value: '{{ include "podiumd.redisHa.withPassword" .Values.settings.cache.default }}'
     - *redisHaCeleryBroker
     - *redisHaCeleryResult
+  # -- Do not set: podiumd's template. It renders podiumdEnvVars merged with extraEnvVarsAppend.
+  extraEnvVars: '{{ include "podiumd.appExtraEnv" . }}'
+  # -- This environment's own environment variables of the app, in the subchart's extraEnvVars format. An entry with a name from podiumdEnvVars replaces podiumd's entry in place; the others follow podiumd's. Values may be templates, as in extraEnvVars.
+  extraEnvVarsAppend: []
   flower:
     enabled: false
   beat:
@@ -2843,14 +2866,18 @@ openinwoner:
         memory: 64Mi
   nameOverride: openinwoner
   fullnameOverride: openinwoner
-  # -- UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it and the redis-ha password entries, see openzaak.extraEnvVars.
-  extraEnvVars:
+  # -- podiumd's entries of the app's env: UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); the redis-ha password, see openzaak.podiumdEnvVars. Own entries go in extraEnvVarsAppend.
+  podiumdEnvVars:
     - *uwsgiGracefulStop
     - *redisHaPassword
     - *redisHaCacheDefault
     - *redisHaCacheAxes
     - *redisHaCeleryBroker
     - *redisHaCeleryResult
+  # -- Do not set: podiumd's template. It renders podiumdEnvVars merged with extraEnvVarsAppend.
+  extraEnvVars: '{{ include "podiumd.appExtraEnv" . }}'
+  # -- This environment's own environment variables of the app, in the subchart's extraEnvVars format. An entry with a name from podiumdEnvVars replaces podiumd's entry in place; the others follow podiumd's. Values may be templates, as in extraEnvVars.
+  extraEnvVarsAppend: []
   nginx:
     securityContext:
       allowPrivilegeEscalation: false
@@ -2961,12 +2988,16 @@ openinwoner:
 
 referentielijsten:
   fullnameOverride: referentielijsten
-  # -- UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it and the redis-ha password entries, see openzaak.extraEnvVars.
-  extraEnvVars:
+  # -- podiumd's entries of the app's env: UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); the redis-ha password, see openzaak.podiumdEnvVars. Own entries go in extraEnvVarsAppend.
+  podiumdEnvVars:
     - *uwsgiGracefulStop
     - *redisHaPassword
     - *redisHaCacheDefault
     - *redisHaCacheAxes
+  # -- Do not set: podiumd's template. It renders podiumdEnvVars merged with extraEnvVarsAppend.
+  extraEnvVars: '{{ include "podiumd.appExtraEnv" . }}'
+  # -- This environment's own environment variables of the app, in the subchart's extraEnvVars format. An entry with a name from podiumdEnvVars replaces podiumd's entry in place; the others follow podiumd's. Values may be templates, as in extraEnvVars.
+  extraEnvVarsAppend: []
   enabled: false
   configuration:
     enabled: true
@@ -3222,12 +3253,16 @@ openbeheer:
     tag: "0.9.1@sha256:7c1dfaff1d069afe5d45e421f813078d8112b13c3cf65b5f547e866f6aad4e31"
   nameOverride: openbeheer
   fullnameOverride: openbeheer
-  # -- UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it and the redis-ha password entries, see openzaak.extraEnvVars.
-  extraEnvVars:
+  # -- podiumd's entries of the app's env: UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); the redis-ha password, see openzaak.podiumdEnvVars. Own entries go in extraEnvVarsAppend.
+  podiumdEnvVars:
     - *uwsgiGracefulStop
     - *redisHaPassword
     - *redisHaCacheDefault
     - *redisHaCacheAxes
+  # -- Do not set: podiumd's template. It renders podiumdEnvVars merged with extraEnvVarsAppend.
+  extraEnvVars: '{{ include "podiumd.appExtraEnv" . }}'
+  # -- This environment's own environment variables of the app, in the subchart's extraEnvVars format. An entry with a name from podiumdEnvVars replaces podiumd's entry in place; the others follow podiumd's. Values may be templates, as in extraEnvVars.
+  extraEnvVarsAppend: []
   securityContext:
     capabilities:
       drop:
@@ -3399,7 +3434,7 @@ openvtb:
   # Service named openvtb makes Kubernetes inject OPENVTB_PORT=tcp://<ip>:80
   # into the pod. uWSGI then binds to that address instead of :8000 and every
   # probe fails. Pin the port the chart's containerPort and probes use.
-  extraEnvVars:
+  podiumdEnvVars:
     - name: OPENVTB_PORT
       value: "8000"
     # Open VTB sends no CloudEvent while this is empty (its default), and the
@@ -3407,13 +3442,17 @@ openvtb:
     # and beat (templates/openvtb-celery.yaml).
     - name: NOTIFICATIONS_SOURCE
       value: "openvtb"
-    # podiumd-chart-56: graceful uWSGI stop, see openzaak.extraEnvVars.
+    # podiumd-chart-56: graceful uWSGI stop, see openzaak.podiumdEnvVars.
     - *uwsgiGracefulStop
     - *redisHaPassword
     - *redisHaCacheDefault
     - *redisHaCacheAxes
     - *redisHaCeleryBroker
     - *redisHaCeleryResult
+  # -- Do not set: podiumd's template. It renders podiumdEnvVars merged with extraEnvVarsAppend.
+  extraEnvVars: '{{ include "podiumd.appExtraEnv" . }}'
+  # -- This environment's own environment variables of the app, in the subchart's extraEnvVars format. An entry with a name from podiumdEnvVars replaces podiumd's entry in place; the others follow podiumd's. Values may be templates, as in extraEnvVars.
+  extraEnvVarsAppend: []
   # The three emptyDir volumes are the only paths Open VTB writes outside its
   # media volume, so the root filesystem can be read-only (securityContext
   # below): /tmp, the worker's probe files in /app/tmp and the beat's
@@ -3535,7 +3574,7 @@ openvtb:
     worker:
       # -- Number of Celery worker pods.
       replicaCount: 1
-      # -- Extra environment variables of the worker, after openvtb.extraEnvVars, e.g. CELERY_WORKER_CONCURRENCY (default 1).
+      # -- Extra environment variables of the worker, after openvtb's web env (podiumdEnvVars and extraEnvVarsAppend), e.g. CELERY_WORKER_CONCURRENCY (default 1).
       extraEnvVars: []
       # -- Liveness probe command of the worker: the one of openinwoner.worker.livenessProbe (maykin-common-1).
       livenessProbe:
@@ -3549,7 +3588,7 @@ openvtb:
           cpu: 500m
           memory: 512Mi
     beat:
-      # -- Extra environment variables of the beat, after openvtb.extraEnvVars, e.g. EVENTS_BERICHTEN_JOB_HOUR and EVENTS_BERICHTEN_JOB_MINUTE: bericht-gepubliceerd is sent once per that many hours (default every hour, at minute 0, UTC).
+      # -- Extra environment variables of the beat, after openvtb's web env (podiumdEnvVars and extraEnvVarsAppend), e.g. EVENTS_BERICHTEN_JOB_HOUR and EVENTS_BERICHTEN_JOB_MINUTE: bericht-gepubliceerd is sent once per that many hours (default every hour, at minute 0, UTC).
       extraEnvVars: []
       # -- Resources of the Celery beat (one process; always one replica). Measured on minikube: 224 MiB.
       resources:
