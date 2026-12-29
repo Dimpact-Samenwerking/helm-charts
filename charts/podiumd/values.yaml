@@ -2661,6 +2661,15 @@ openinwoner:
     #         auth_type: zgw
     #         client_id: openinwoner
     #         secret: {value_from: {env: openklant_openinwoner_token}}
+    #       # Used by openinwoner.zakenWebhookJob (its serviceIdentifier). One
+    #       # service per api_root: zgw_consumers refuses a second one.
+    #       - identifier: notificaties-api
+    #         label: Open Notificaties - Notificaties API
+    #         api_root: https://opennotificaties.example.nl/api/v1/
+    #         api_type: nrc
+    #         auth_type: zgw
+    #         client_id: notificaties
+    #         secret: {value_from: {env: <the client's secret>}}
     #   openzaak_config_enable: true
     #   openzaak_config:
     #     zaak_max_confidentiality: openbaar
@@ -2696,10 +2705,9 @@ openinwoner:
     # on every run, the default where site_config sets none, and those
     # include enable_virus_scan and clamav_host/port/timeout. It would reset
     # the Job's values on each run.
-    # Notificaties API and the webhook on kanaal zaken (podiumd-chart-69): Open
-    # Inwoner 2.5 has no setup-configuration step for them, so they are set up
-    # in its admin (docs/_UPGRADE_PATHS/4.10.5-to-4.11.0-upgrade.md, C8).
-    # Without the webhook it sends no mail on a zaak's status or document.
+    # Notificaties API and the webhook on kanaal zaken (podiumd-chart-69):
+    # declare the nrc service under zgw_consumers.services; the Job
+    # openinwoner.zakenWebhookJob creates the rest.
     secrets:
       keycloak_client_secret: ""
       # openzaak_openinwoner_secret: "<openzaak_openinwoner_secret>"
@@ -2768,6 +2776,31 @@ openinwoner:
         limits:
           cpu: 200m
           memory: 256Mi
+  # Open Inwoner's webhook on kanaal zaken (podiumd-chart-69): without it Open
+  # Inwoner sends no mail on a new status or document of a zaak. Open Inwoner
+  # 2.5 has no setup-configuration step for it, so a Job of this chart creates
+  # the Notificatiescomponentenconfiguratie and the Webhook-abonnement in
+  # Group Zaken, and registers the abonnement in Open Notificaties.
+  zakenWebhookJob:
+    # -- Runs when Open Inwoner and Open Notificaties are both enabled.
+    enabled: true
+    # -- Identifier (Service.slug) of Open Inwoner's existing Notificaties API service in configuration.data zgw_consumers.services (api_type `nrc`); the environments name it `notificaties-api`, with client `notificaties`. Its client needs scope `notificaties.consumeren` in Open Zaak's Autorisaties. The render fails when zgw_consumers.services exists without it.
+    serviceIdentifier: notificaties-api
+    # -- Client ID that Open Notificaties sends back with every notification. The Job generates the secret and keeps it in Open Inwoner's database only.
+    clientId: open-notificaties-openinwoner
+    # -- Callback URL that Open Notificaties calls. Empty: openinwoner.configuration.oidcUrl followed by `/api/openzaak/notifications/webhook/zaken`.
+    callbackUrl: ""
+    # -- Retries until Open Inwoner's setup configuration has created the service, like clamavConfigJob.
+    backoffLimit: 15
+    activeDeadlineSeconds: 1200
+    ttlSecondsAfterFinished: 600
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        cpu: 200m
+        memory: 256Mi
   settings:
     database:
       # NW-09: never fall back to plaintext (the chart default is prefer).
