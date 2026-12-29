@@ -68,6 +68,12 @@ mirroren"), never "spiegelen", "triaged" (the known-issue group), never "getriee
    (access: the PodiumD team). Read it with
    `gh api repos/Dimpact-Samenwerking/PodiumD-Known-Issues/contents/README.md -H 'Accept: application/vnd.github.raw'`,
    or clone it.
+   - **First the security re-check:** count the security rows (the security
+     review, chart re-check, hardening and CVE review sources) only after
+     `security` has re-checked every open security item against this
+     release's branch and the known-issues PR with the state changes is
+     merged. When that round has not been done for this release, ask
+     `security` for it and wait; never count from older states.
    - **The index:** `README.md`, one section per state (needs triage, to do,
      in a PR, fixed not released, fixed upstream, waiting on upstream,
      mitigated, fixed, won't fix), each a table with the same columns:
@@ -111,6 +117,21 @@ mirroren"), never "spiegelen", "triaged" (the known-issue group), never "getriee
      which component holds a reachable flaw is not public.
      Never link the private repository from the notes; call it "het interne
      overzicht van bekende problemen".
+   - **Accepted risks:** a report can have the header line
+     `accepted: <who>, <YYYY-MM-DD>, <release>: <reason>`. It records the
+     decision to release with that Critical or High issue open, and it holds
+     for the named release only (SEVERITY.md of the known-issues repository).
+     `issue_counts.py` (source 10) lists the open ones for this release under
+     `known_issues.accepted_risks`.
+     - List each one under "Geaccepteerde risico's", with its severity, the
+       one-line description, who accepted it, when and why.
+     - It stays in the main table and in every count: an accepted risk is
+       still a known problem.
+     - `accepted_other_release` holds `accepted:` lines for another release,
+       or lines that do not match the format. Those are no accepted risk for
+       this release; report a line that does not match to podiumd-tests.
+     - An accepted security finding gets only a count in the heading's
+       intro ("en {n} beveiligingsbevinding(en)"), as in "Security findings".
    - **Date:** put the date of the verification round and of the Fix column
      in the section.
 6. **Review statistics** for "Review en kwaliteit": run
@@ -224,6 +245,8 @@ mirroren"), never "spiegelen", "triaged" (the known-issue group), never "getriee
     - `null` for new or fixed means that the index at the start of the period
       could not be read: write "niet gemeten". The same goes for a part with
       an `error`.
+    - It also lists the accepted risks for this release (`accepted_risks`),
+      for "Geaccepteerde risico's" under "Bekende problemen" (source 5).
     - **Disclosure:** counts only, no component, image, package or CVE. Call
       the index "het interne overzicht van bekende problemen".
 
