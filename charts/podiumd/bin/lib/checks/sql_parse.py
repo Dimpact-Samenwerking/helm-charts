@@ -36,7 +36,7 @@ _FUNCTION_RE = re.compile(r"^\s*([A-Za-z_]\w*)\s*\(\)\s*\{(.*)$")
 _PSQL_WORD_RE = re.compile(rf"\b{PSQL}\b")
 # psql runs meta-commands (\echo, \set, ...) itself; the server never sees them.
 _META_COMMAND_RE = re.compile(r"^\s*\\")
-# :name, :'name' and :"name"; not a ::cast, nor a colon inside a word or URL.
+# psql variables (:name, :'name' and :"name"); not a ::cast, nor a colon inside a word or URL.
 _PSQL_VARIABLE_RE = re.compile(r"(?<![:\w]):(?:'(\w+)'|\"(\w+)\"|([A-Za-z_]\w*))")
 # DO's body is a string to the SQL parser; PL/pgSQL parses it as a function body.
 _PLPGSQL_WRAPPER = "CREATE FUNCTION sql_parse() RETURNS void LANGUAGE plpgsql AS {body};"
