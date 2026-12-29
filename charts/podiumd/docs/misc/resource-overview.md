@@ -49,7 +49,7 @@ A node drain or a cluster-autoscaler scale-down evicts a single-replica pod, and
 | Open Zaak, Open Notificaties, Objecten, Open Klant, Open Formulieren, Open Inwoner | 2 web replicas, PDB | as today | nothing; Celery beat has its own `beat.replicaCount` and stays at 1 |
 | Open Beheer, Open VTB | 2 web replicas, PDB | as today | nothing |
 | Open Archiefbeheer, Referentielijsten | 1 replica, PDB | 2 replicas | nothing known; the PDB protects from the second replica on |
-| Keycloak | 2 instances, no PDB | `keycloak.podDisruptionBudget.enabled: true` | agreement with SSC (podiumd-chart-7) |
+| Keycloak | 2 instances, PDB | as today | nothing |
 | PABC | 1 replica, no PDB | 2 replicas, PDB | shared ASP.NET Data Protection keys (the pabc chart has no setting for them); the chart's PDB selector also matches its migrations Job pod |
 | ITA | 1 replica, no PDB | 2 replicas, PDB | shared ASP.NET Data Protection keys; no PDB template in the ITA chart |
 | ZAC | 1 replica, no PDB | 2 replicas, PDB | ZAC session handling: no session affinity or shared sessions; the zac chart in this release has no PDB template (a later zac chart has one) |
