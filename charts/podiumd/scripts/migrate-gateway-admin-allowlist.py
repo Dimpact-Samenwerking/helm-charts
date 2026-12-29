@@ -54,9 +54,11 @@ from migrate_common import dump_block
 from migrate_common import last_line
 from migrate_common import load_rt_all
 from migrate_common import load_safe_all
+from migrate_common import refers_to_snippets_filter
 from migrate_common import run
 from migrate_common import seq_offset
 from migrate_common import serves_backend
+from migrate_common import snippets_filter_ref
 from ruamel.yaml.comments import CommentedMap
 
 DEFAULT_ALLOWLIST = "keycloak-admin-allowlist"
@@ -83,15 +85,6 @@ EXTRA_PATHS = {
     "openinwoner": ("/mail-editor", "/prosemirror"),
     "openzaak": ("/view-config",),
 }
-
-
-def _ref(name: str) -> dict:
-    return {"type": "ExtensionRef", "extensionRef": {"group": "gateway.nginx.org", "kind": "SnippetsFilter", "name": name}}
-
-
-def _has_ref(rule, name: str) -> bool:
-    return any(isinstance(f, dict) and f.get("type") == "ExtensionRef"
-               and (f.get("extensionRef") or {}).get("name") == name for f in rule.get("filters") or [])
 
 
 def _path(match) -> tuple[str, str]:
@@ -141,7 +134,7 @@ def _guarded_rule(root_rule: dict, path_value: str, allowlist: str) -> dict:
     match = next((m for m in root_rule.get("matches") or [] if _path(m) == ("PathPrefix", ROOT_PATH)), {})
     match = {**copy.deepcopy(match), "path": {"type": "PathPrefix", "value": path_value}}
     rest = {k: copy.deepcopy(v) for k, v in root_rule.items() if k not in ("matches", "filters", "name")}
-    return {"matches": [match], "filters": [_ref(allowlist), *copy.deepcopy(root_rule.get("filters") or [])], **rest}
+    return {"matches": [match], "filters": [snippets_filter_ref(allowlist), *copy.deepcopy(root_rule.get("filters") or [])], **rest}
 
 
 def _missing_paths(name: str, rules, app: str, allowlist: str) -> list[str]:
@@ -153,7 +146,7 @@ def _missing_paths(name: str, rules, app: str, allowlist: str) -> list[str]:
             for kind, value in _paths(rule):
                 if not _under(value, path_value):
                     continue
-                if not _has_ref(rule, allowlist):
+                if not refers_to_snippets_filter(rule.get("filters"), allowlist):
                     raise MigrationError(f"HTTPRoute {name} has a {kind} {value} rule without {allowlist}; "
                                          f"fix it by hand")
                 covered = covered or (kind, value) == ("PathPrefix", path_value)
@@ -179,7 +172,7 @@ def migrate_text(text: str, allowlist: str = DEFAULT_ALLOWLIST) -> tuple[str, li
             raise MigrationError(f"HTTPRoute {name} has a {sorted(other)[0]} match; guard its admin paths by hand")
         root = [i for i, rule in enumerate(rules) if ("PathPrefix", ROOT_PATH) in _paths(rule)]
         missing = _missing_paths(name, rules, app, allowlist)
-        if not missing or (root and all(_has_ref(rules[i], allowlist) for i in root)):
+        if not missing or (root and all(refers_to_snippets_filter(rules[i].get("filters"), allowlist) for i in root)):
             continue
         if len(root) != 1:
             raise MigrationError(f"HTTPRoute {name} has no single PathPrefix / rule; add the {missing[0]} rule "
