@@ -4774,8 +4774,8 @@ pabc:
   # vendor fix; these merge into the main container defaults.
   securityContext:
     allowPrivilegeEscalation: false
-  # Pod level, so it also covers the pabc-wait-for-migrations init container, whose
-  # k8s-wait-for image runs as root by default; 1000 as the chart's main container.
+  # Pod level, so it also covers the pabc-wait-for-migrations init container;
+  # 1000 as the chart's main container.
   podSecurityContext:
     runAsNonRoot: true
     runAsUser: 1000
@@ -4867,9 +4867,11 @@ pabc:
           memory: "512Mi"
   initContainers:
     waitFor:
+      # ReportPortal's fork of groundnuty/k8s-wait-for (podiumd-chart-63): the same
+      # wait_for.sh on a supported Alpine; groundnuty's last release v2.0 is on Alpine 3.16.
       image:
-        repository: ghcr.io/groundnuty/k8s-wait-for
-        tag: "v2.0@sha256:c14d7271e4013b24b34ef0d7144c4610577d0e9110ccc26b163fa28089fa1f4e"
+        repository: docker.io/reportportal/k8s-wait-for
+        tag: "2.1.7@sha256:21394b3462857f17b6cbfa12bd89d70feace9c663507866fde0428cceadf3d1e"
         pullPolicy: IfNotPresent
 
   settings:
