@@ -209,6 +209,10 @@ deploying Keycloak again. Standing up Keycloak in a fresh environment:
    (keycloak-config-cli, authenticating as the `keycloak-operator` client).
    Realm imports re-run automatically when the realm config or client-secret
    inputs change (checksum-suffixed job names).
+   To rerun `ensure-keycloak-operator-sa-*` by hand, rerun
+   `ensure-podiumd-admin-user-*` first: the operator SA Job disables
+   `podiumd-admin` when it is done, so on its own it cannot log in (HTTP 400
+   on every attempt).
    The import jobs talk to Keycloak via the in-cluster service
    (`http://keycloak-service:8080`) by default — NOT the public admin host,
    which may sit behind a gateway IP-allowlist that does not include the

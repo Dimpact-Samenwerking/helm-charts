@@ -178,6 +178,26 @@ sa_ready() {
 {{- end -}}
 
 {{/*
+Init container script of the realm import Jobs: waits until sa_ready holds,
+the condition ensure-keycloak-operator-sa repairs. A token alone is not
+enough: Keycloak 26.8.2+ answers 401 to admin calls whose token lacks client
+scope kc-admin-api, and keycloak-config-cli then fails without saying why.
+*/}}
+{{- define "podiumd.keycloak.waitForOperatorSaScript" -}}
+{{ include "podiumd.keycloak.saReadyFunction" . }}
+echo "Waiting for client keycloak-operator to use the admin API..."
+for i in $(seq 1 60); do
+  if sa_ready; then echo "keycloak-operator SA can use the admin API."; exit 0; fi
+  if [ -n "$SA_TOKEN" ]; then STATE="logs in, but GET /admin/realms is not 200"; else STATE="cannot log in"; fi
+  echo "Attempt $i/60: keycloak-operator SA $STATE, retrying in 10s..."
+  sleep 10
+done
+echo "Timed out: keycloak-operator SA $STATE."
+echo "Job ensure-keycloak-operator-sa repairs this client (admin role, client scope kc-admin-api): see its log."
+exit 1
+{{- end -}}
+
+{{/*
 Renders a container image from a string or a dict with optional registry,
 repository, tag, and sha. `sha` is a separate digest field (rather than
 embedded in `tag` as "tag@sha256:digest") for an image object that needs
