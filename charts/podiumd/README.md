@@ -1130,7 +1130,7 @@ PodiumD Helm chart
 | openinwoner.zakenWebhookJob.resources.limits.memory | string | `"256Mi"` |  |
 | openinwoner.zakenWebhookJob.resources.requests.cpu | string | `"50m"` |  |
 | openinwoner.zakenWebhookJob.resources.requests.memory | string | `"128Mi"` |  |
-| openinwoner.zakenWebhookJob.serviceIdentifier | string | `"notifications-api"` | Identifier (Service.slug) of Open Inwoner's Notificaties API service, with api_type `nrc`, auth_type `zgw` and Open Inwoner's client in Open Zaak; that client needs component Notificaties API with scope `notificaties.consumeren`. Declare it in configuration.data under zgw_consumers.services; the render fails when that list exists without it. |
+| openinwoner.zakenWebhookJob.serviceIdentifier | string | `"notificaties-api"` | Identifier (Service.slug) of Open Inwoner's existing Notificaties API service in configuration.data zgw_consumers.services (api_type `nrc`); the environments name it `notificaties-api`, with client `notificaties`. Its client needs scope `notificaties.consumeren` in Open Zaak's Autorisaties. The render fails when zgw_consumers.services exists without it. |
 | openinwoner.zakenWebhookJob.ttlSecondsAfterFinished | int | `600` |  |
 | openklant.configuration.data | string | `""` |  |
 | openklant.configuration.enabled | bool | `true` |  |

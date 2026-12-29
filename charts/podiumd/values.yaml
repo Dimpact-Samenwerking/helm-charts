@@ -2638,14 +2638,15 @@ openinwoner:
     #         auth_type: zgw
     #         client_id: openinwoner
     #         secret: {value_from: {env: openklant_openinwoner_token}}
-    #       # Used by openinwoner.zakenWebhookJob (its serviceIdentifier).
-    #       - identifier: notifications-api
+    #       # Used by openinwoner.zakenWebhookJob (its serviceIdentifier). One
+    #       # service per api_root: zgw_consumers refuses a second one.
+    #       - identifier: notificaties-api
     #         label: Open Notificaties - Notificaties API
     #         api_root: https://opennotificaties.example.nl/api/v1/
     #         api_type: nrc
     #         auth_type: zgw
-    #         client_id: openinwoner
-    #         secret: {value_from: {env: openzaak_openinwoner_secret}}
+    #         client_id: notificaties
+    #         secret: {value_from: {env: <the client's secret>}}
     #   openzaak_config_enable: true
     #   openzaak_config:
     #     zaak_max_confidentiality: openbaar
@@ -2760,8 +2761,8 @@ openinwoner:
   zakenWebhookJob:
     # -- Runs when Open Inwoner and Open Notificaties are both enabled.
     enabled: true
-    # -- Identifier (Service.slug) of Open Inwoner's Notificaties API service, with api_type `nrc`, auth_type `zgw` and Open Inwoner's client in Open Zaak; that client needs component Notificaties API with scope `notificaties.consumeren`. Declare it in configuration.data under zgw_consumers.services; the render fails when that list exists without it.
-    serviceIdentifier: notifications-api
+    # -- Identifier (Service.slug) of Open Inwoner's existing Notificaties API service in configuration.data zgw_consumers.services (api_type `nrc`); the environments name it `notificaties-api`, with client `notificaties`. Its client needs scope `notificaties.consumeren` in Open Zaak's Autorisaties. The render fails when zgw_consumers.services exists without it.
+    serviceIdentifier: notificaties-api
     # -- Client ID that Open Notificaties sends back with every notification. The Job generates the secret and keeps it in Open Inwoner's database only.
     clientId: open-notificaties-openinwoner
     # -- Callback URL that Open Notificaties calls. Empty: openinwoner.configuration.oidcUrl followed by `/api/openzaak/notifications/webhook/zaken`.
