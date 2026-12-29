@@ -1,0 +1,211 @@
+{{/*
+Open Inwoner's webhook on kanaal zaken (podiumd-chart-69). Open Inwoner learns
+of a new status or document of a zaak only through a notification from Open
+Notificaties; without an abonnement it sends no mail about it. Open Inwoner 2.5
+has no setup-configuration step for its NotificationsAPIConfig or Subscription
+(notifications.models), so this Job writes them through `manage.py shell` in
+the app's own image, like openinwoner-configure-clamav.yaml.
+
+The Notificaties API service itself is declarative (configuration.data,
+zgw_consumers.services, identifier = Service.slug). Open Inwoner's
+setup_configuration runs as a plain Job (podiumd.maykinConfigJobApps), so this
+Job retries until that service exists.
+
+Each run converges on one Subscription for the callback URL and kanaal zaken,
+registered in Open Notificaties:
+- a Subscription whose abonnement still exists is left alone;
+- an abonnement with the same callback URL that no Subscription refers to is
+  deleted, or Open Notificaties would send every notification twice (Open
+  Inwoner refuses those: their JWT matches no Subscription's secret);
+- otherwise the Subscription is created (with a new secret) or kept, and
+  registered.
+Open Inwoner checks only the JWT's signature and client_id, not its age, so
+the token in the abonnement stays valid.
+
+The pod template is rendered separately and its checksum goes into the Job
+name, because spec.template on a batch/v1 Job is immutable.
+*/}}
+{{- define "podiumd.openinwoner.zakenWebhookCallback" -}}
+{{- $job := .Values.openinwoner.zakenWebhookJob -}}
+{{- $base := trimSuffix "/" ((.Values.openinwoner.configuration | default dict).oidcUrl | default "") -}}
+{{- $job.callbackUrl | default (ternary (printf "%s/api/openzaak/notifications/webhook/zaken" $base) "" (ne $base "")) -}}
+{{- end }}
+
+{{- define "podiumd.openinwonerZakenWebhookJob.podTemplate" -}}
+{{- $job := .Values.openinwoner.zakenWebhookJob }}
+metadata:
+  labels:
+    {{- include "podiumd.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: openinwoner
+spec:
+  serviceAccountName: {{ include "podiumd.serviceAccountName" . }}
+  restartPolicy: OnFailure
+  {{- if .Values.openinwoner.nodeSelector }}
+  nodeSelector:
+    {{- toYaml .Values.openinwoner.nodeSelector | nindent 4 }}
+  {{- else if .Values.nodeSelector }}
+  nodeSelector:
+    {{- toYaml .Values.nodeSelector | nindent 4 }}
+  {{- end }}
+  automountServiceAccountToken: false
+  containers:
+    - name: configure-zaken-webhook
+      image: {{ include "podiumd.image" .Values.openinwoner.image }}
+      imagePullPolicy: {{ .Values.openinwoner.image.pullPolicy | default "IfNotPresent" }}
+      command: ["/app/src/manage.py"]
+      args:
+        - shell
+        - -c
+        - |
+          import secrets
+
+          from requests import HTTPError
+          from zgw_consumers.constants import APITypes
+          from zgw_consumers.models import Service
+
+          from notifications.models import NotificationsAPIConfig, Subscription
+
+          SERVICE = {{ $job.serviceIdentifier | quote }}
+          CALLBACK = {{ include "podiumd.openinwoner.zakenWebhookCallback" . | quote }}
+          CLIENT_ID = {{ $job.clientId | quote }}
+          CHANNEL = "zaken"
+
+
+          def fail(message, response=None):
+              if response is not None:
+                  message = f"{message}: HTTP {response.status_code} {response.text[:300]}"
+              raise SystemExit(message)
+
+
+          def abonnementen(client):
+              # Open Notificaties lists abonnementen as a plain array or, paginated, as results.
+              response = client.get("abonnement")
+              while True:
+                  if response.status_code != 200:
+                      fail("Cannot list the abonnementen in Open Notificaties", response)
+                  body = response.json()
+                  if isinstance(body, list):
+                      yield from body
+                      return
+                  yield from body.get("results", [])
+                  if not body.get("next"):
+                      return
+                  response = client.get(body["next"])
+
+
+          service = Service.objects.filter(slug=SERVICE).first()
+          if service is None:
+              fail(f"No service {SERVICE!r} yet; Open Inwoner's setup configuration creates it")
+          if service.api_type != APITypes.nrc:
+              fail(f"Service {SERVICE!r} has api_type {service.api_type!r}, not 'nrc'")
+
+          config = (
+              NotificationsAPIConfig.objects.filter(notifications_api_service=service)
+              .order_by("pk")
+              .first()
+          )
+          if config is None:
+              config = NotificationsAPIConfig.objects.create(notifications_api_service=service)
+              print(f"Created the Notificatiescomponentenconfiguratie for {service.api_root}.")
+          client = config.get_client()
+
+          # A registered one first: registering another would duplicate the abonnement.
+          candidates = Subscription.objects.filter(
+              callback_url=CALLBACK, channels__contains=[CHANNEL]
+          )
+          subscription = (
+              candidates.exclude(_subscription="").order_by("pk").first()
+              or candidates.order_by("pk").first()
+          )
+          if subscription is not None and subscription._subscription:
+              response = client.get(subscription._subscription)
+              if response.status_code == 200:
+                  print(f"The webhook on kanaal {CHANNEL} is registered: {subscription._subscription}")
+                  raise SystemExit(0)
+              if response.status_code != 404:
+                  fail("Cannot read the abonnement in Open Notificaties", response)
+              print(f"Abonnement {subscription._subscription} is gone; registering again.")
+              subscription._subscription = ""
+              subscription.save(update_fields=["_subscription"])
+
+          known = set(
+              Subscription.objects.exclude(_subscription="").values_list("_subscription", flat=True)
+          )
+          for abonnement in list(abonnementen(client)):
+              if abonnement.get("callbackUrl") == CALLBACK and abonnement["url"] not in known:
+                  response = client.delete(abonnement["url"])
+                  if response.status_code not in (204, 404):
+                      fail(f"Cannot delete abonnement {abonnement['url']}", response)
+                  print(f"Deleted abonnement {abonnement['url']}: no Webhook-abonnement refers to it.")
+
+          if subscription is None:
+              subscription = Subscription.objects.create(
+                  notifications_api_config=config,
+                  callback_url=CALLBACK,
+                  client_id=CLIENT_ID,
+                  secret=secrets.token_urlsafe(48)[:50],
+                  channels=[CHANNEL],
+              )
+              print(f"Created the Webhook-abonnement for kanaal {CHANNEL}.")
+          elif subscription.notifications_api_config_id != config.pk:
+              subscription.notifications_api_config = config
+              subscription.save(update_fields=["notifications_api_config"])
+
+          try:
+              subscription.register()
+          except HTTPError as exc:
+              fail("Open Notificaties refused the abonnement", exc.response)
+          print(f"Registered the webhook on kanaal {CHANNEL}: {subscription._subscription}")
+      env:
+        {{- include "podiumd.otelServiceNameEnv" "openinwoner-configure-zaken-webhook" | nindent 8 }}
+        {{- include "podiumd.maykinWebEnv" (dict "root" $ "alias" "openinwoner" "skip" (list "OTEL_SERVICE_NAME")) | nindent 8 }}
+      envFrom:
+        - secretRef:
+            name: openinwoner
+        - configMapRef:
+            name: openinwoner
+      resources:
+        {{- toYaml $job.resources | nindent 8 }}
+      securityContext:
+        {{- toYaml .Values.openinwoner.securityContext | nindent 8 }}
+      volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+  volumes:
+    - name: tmp
+      emptyDir:
+        sizeLimit: 64Mi
+{{- end }}
+
+{{- $job := .Values.openinwoner.zakenWebhookJob | default dict }}
+{{- if and (include "podiumd.dependencyEnabled" .Values.openinwoner) (include "podiumd.dependencyEnabled" .Values.opennotificaties) $job.enabled }}
+{{- if not (include "podiumd.openinwoner.zakenWebhookCallback" .) }}
+{{- fail "openinwoner.zakenWebhookJob needs openinwoner.zakenWebhookJob.callbackUrl or openinwoner.configuration.oidcUrl" }}
+{{- end }}
+{{- $data := include "podiumd.configurationData" (dict "root" $ "component" "openinwoner") | fromYaml }}
+{{- $services := ((($data | default dict).zgw_consumers | default dict).services) }}
+{{- if $services }}
+{{- $found := false }}
+{{- range $s := $services }}
+{{- if and (kindIs "map" $s) (eq (toString $s.identifier) $job.serviceIdentifier) (eq (toString $s.api_type) "nrc") }}{{- $found = true }}{{- end }}
+{{- end }}
+{{- if not $found }}
+{{- fail (printf "openinwoner.zakenWebhookJob: openinwoner.configuration.data zgw_consumers.services has no service %q with api_type nrc. Add it (see the example in values.yaml), or set openinwoner.zakenWebhookJob.enabled: false" $job.serviceIdentifier) }}
+{{- end }}
+{{- end }}
+{{- $podTemplate := include "podiumd.openinwonerZakenWebhookJob.podTemplate" . }}
+{{- $jobSuffix := $podTemplate | sha256sum | trunc 10 }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: openinwoner-configure-zaken-webhook-{{ $jobSuffix }}
+  labels:
+    {{- include "podiumd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: openinwoner
+spec:
+  backoffLimit: {{ $job.backoffLimit }}
+  activeDeadlineSeconds: {{ $job.activeDeadlineSeconds }}
+  ttlSecondsAfterFinished: {{ $job.ttlSecondsAfterFinished }}
+  template:
+    {{- $podTemplate | nindent 4 }}
+{{- end }}
