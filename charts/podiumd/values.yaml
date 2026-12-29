@@ -1827,6 +1827,12 @@ openarchiefbeheer:
         memory: 16Mi
 
   replicaCount: 1
+  # podiumd-chart-8, as WH-10: maxUnavailable, not the chart default minAvailable 1, so a
+  # single-replica environment can still drain its nodes.
+  pdb:
+    create: true
+    minAvailable: ""
+    maxUnavailable: 1
 
   # maykinmedia/open-archiefbeheer:2.2.0
   image:
@@ -2970,6 +2976,12 @@ referentielijsten:
     # -- Enable PKCE (S256) on the Keycloak client. Keep false: the app cannot send PKCE yet (mozilla-django-oidc-db has no OIDC_USE_PKCE setting, and oidc_use_pkce in configuration.data is not read), so with this on the login fails. See docs/apps/keycloak/keycloak-security-updates.md, PKCE Enforcement.
     pkceEnabled: false
   replicaCount: 1
+  # podiumd-chart-8, as WH-10: maxUnavailable, not the chart default minAvailable 1, so a
+  # single-replica environment can still drain its nodes.
+  pdb:
+    create: true
+    minAvailable: ""
+    maxUnavailable: 1
   persistence:
     enabled: true
     size: 10Gi
@@ -3129,6 +3141,12 @@ openbeheer:
     # -- Enable PKCE (S256) on the Keycloak client. Keep false: the app cannot send PKCE yet (mozilla-django-oidc-db has no OIDC_USE_PKCE setting, and oidc_use_pkce in configuration.data is not read), so with this on the login fails. See docs/apps/keycloak/keycloak-security-updates.md, PKCE Enforcement.
     pkceEnabled: false
   replicaCount: 2
+  # podiumd-chart-8, as WH-10: maxUnavailable, not the chart default minAvailable 1, so a
+  # single-replica environment can still drain its nodes.
+  pdb:
+    create: true
+    minAvailable: ""
+    maxUnavailable: 1
   image:
     repository: maykinmedia/open-beheer
     pullPolicy: IfNotPresent
@@ -3293,6 +3311,12 @@ openvtb:
     # -- Enable PKCE (S256) on the Keycloak client. Keep false: the app cannot send PKCE yet (mozilla-django-oidc-db has no OIDC_USE_PKCE setting, and oidc_use_pkce in configuration.data is not read), so with this on the login fails. See docs/apps/keycloak/keycloak-security-updates.md, PKCE Enforcement.
     pkceEnabled: false
   replicaCount: 2
+  # podiumd-chart-8, as WH-10: maxUnavailable, not the chart default minAvailable 1, so a
+  # single-replica environment can still drain its nodes.
+  pdb:
+    create: true
+    minAvailable: ""
+    maxUnavailable: 1
   image:
     repository: maykinmedia/open-vtb
     pullPolicy: IfNotPresent

@@ -26,7 +26,7 @@ PDBs prevent all pods of a workload from being evicted simultaneously during nod
 
 | Component | PDB | Values |
 |-----------|-----|--------|
-| openzaak, opennotificaties, objecten, openklant, openformulieren, openinwoner | `maxUnavailable: 1` | `<component>.pdb` (on by default) |
+| openzaak, opennotificaties, objecten, openklant, openformulieren, openinwoner, openarchiefbeheer, openbeheer, openvtb, referentielijsten | `maxUnavailable: 1` | `<component>.pdb` (on by default; with one replica it allows the eviction, so a drain is never blocked) |
 | Frank!Gateway gateway, dashboard, shim, oauth2-proxy (per instance) | `maxUnavailable: 1` | `frankgateway.podDisruptionBudget` (on by default; only for a workload with more than one replica) |
 | Frank!Gateway etcd | `maxUnavailable: 1` | `frankgateway.etcd.podDisruptionBudget` (on by default, 3 replicas; only with more than one etcd replica) |
 | OpenBao | `maxUnavailable: 1` | OpenBao chart, HA mode |
@@ -35,9 +35,26 @@ PDBs prevent all pods of a workload from being evicted simultaneously during nod
 **No PDB:**
 
 - contact-web (KISS). The kiss chart's PDB selector also matches the contact-*-sync CronJob pods, which makes it block node drains; it needs a vendor fix (see `kiss` in `values.yaml`).
-- Open VTB and Open Beheer (both off by default) run 2 web replicas without a budget: their charts default `pdb.create: false` and podiumd does not set it.
+- PABC. The pabc chart's PDB selector also matches the pod of its migrations Job, as with KISS; PABC runs one replica anyway (see the proposal below).
+- ZAC, ITA and OMC: their charts in this release have no PDB template.
 
-> Components with a single replica (ClamAV, ZAC, workers, beats, nginx sidecars, operators) should **not** have a PDB — it would block node drains entirely.
+> Components with a single replica (ClamAV, ZAC, workers, beats, nginx sidecars, operators) should **not** have a PDB with `minAvailable: 1` — it would block node drains entirely. `maxUnavailable: 1` never blocks a drain, but protects only a workload with 2 or more replicas.
+
+### Proposal for production (podiumd-chart-8)
+
+A node drain or a cluster-autoscaler scale-down evicts a single-replica pod, and the component is down until the new pod is Ready. Production should run each user-facing component with 2 replicas and `maxUnavailable: 1`. The table lists what blocks it per component.
+
+| Component | Today (chart defaults) | Production proposal | Blocked by |
+|-----------|------------------------|---------------------|------------|
+| Open Zaak, Open Notificaties, Objecten, Open Klant, Open Formulieren, Open Inwoner | 2 web replicas, PDB | as today | nothing; Celery beat has its own `beat.replicaCount` and stays at 1 |
+| Open Beheer, Open VTB | 2 web replicas, PDB | as today | nothing |
+| Open Archiefbeheer, Referentielijsten | 1 replica, PDB | 2 replicas | nothing known; the PDB protects from the second replica on |
+| Keycloak | 2 instances, no PDB | `keycloak.podDisruptionBudget.enabled: true` | agreement with SSC (podiumd-chart-7) |
+| PABC | 1 replica, no PDB | 2 replicas, PDB | shared ASP.NET Data Protection keys (the pabc chart has no setting for them); the chart's PDB selector also matches its migrations Job pod |
+| ITA | 1 replica, no PDB | 2 replicas, PDB | shared ASP.NET Data Protection keys; no PDB template in the ITA chart |
+| ZAC | 1 replica, no PDB | 2 replicas, PDB | ZAC session handling: no session affinity or shared sessions; the zac chart in this release has no PDB template (a later zac chart has one) |
+| KISS contact-web | 2 replicas, no PDB | PDB | vendor fix of the kiss chart's PDB selector (see above) |
+| OMC | 1 replica, no PDB | 2 replicas, PDB | no PDB template in the OMC chart |
 
 ---
 
