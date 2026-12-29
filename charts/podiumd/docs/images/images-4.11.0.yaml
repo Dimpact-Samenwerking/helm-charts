@@ -14,6 +14,7 @@
 #   9. zac - opentelemetry-collector-contrib 0.161.0 -> 0.166.0.
 #   10. pabc - k8s-wait-for v2.0 -> 2.1.7.
 #   11. omc 2.3.1 -> 2.4.3 (chart 0.17.4 -> 0.18.3).
+#   12. brppersonenmock 2.7.0-202606230850 -> 2.7.0-202612090850 (chart 1.2.9 -> 1.2.10).
 #
 # See docs/_UPGRADE_PATHS/4.10.5-to-4.11.0-upgrade.md for the operator upgrade notes.
 #
@@ -82,3 +83,9 @@
   url: docker.io/worthnl/notifynl-omc
   version: "2.4.3"
   digest: "sha256:c5cf317953db6d3f89af50c9bd0ce8d2c30cd4e55876f657bf9e92da2b6a83ee"
+
+# brppersonenmock 2.7.0-202606230850 -> 2.7.0-202612090850
+- name: brp-api/personen-mock
+  url: ghcr.io/brp-api/personen-mock
+  version: "2.7.0-202612090850"
+  digest: "sha256:d81235fbaa42b77b00d52011c570321e5def8f45d563000b99e398c220bd6dbb"

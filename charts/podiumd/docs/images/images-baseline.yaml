@@ -294,8 +294,8 @@
 
 - name: brp-api/personen-mock
   url: ghcr.io/brp-api/personen-mock
-  version: "2.7.0-202606230850"
-  digest: "sha256:024308250beab8a6327d8f4ce91e630b4bcbd650015a4e86df6db437dc8bb4d7"
+  version: "2.7.0-202612090850"
+  digest: "sha256:d81235fbaa42b77b00d52011c570321e5def8f45d563000b99e398c220bd6dbb"
 
 - name: azure-cli
   url: mcr.microsoft.com/azure-cli
