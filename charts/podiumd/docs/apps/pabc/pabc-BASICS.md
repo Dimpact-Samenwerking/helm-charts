@@ -22,7 +22,7 @@ hostname for the management UI. Footprint is tiny: a single small pod.
   version behind the chart).
 - Images — chart default points at the public upstream repos
   (`ghcr.io/platform-autorisatie-beheer-component/pabc-{api,migrations}`,
-  `ghcr.io/groundnuty/k8s-wait-for`). The pabc 1.1.1 subchart templates image
+  `docker.io/reportportal/k8s-wait-for`). The pabc 1.1.1 subchart templates image
   references literally (no `global.imageRegistry` support), so any
   environment behind AKS Gatekeeper (which only allows
   `acrprodmgmt.azurecr.io/*`, see `docs/images/images-4.8.0.yaml`) **must**
