@@ -211,6 +211,19 @@ def test_a_removed_component_and_image(writer_then_checker, capsys: pytest.Captu
     assert "review by hand" not in capsys.readouterr().out
 
 
+def test_a_removed_image_of_a_native_component(writer_then_checker):
+    """The removed image keeps its own row: it is not the native component it belonged to."""
+    gateway = {"image": image("ghcr.io/wearefrank/frank-gateway", "1.3.1")}
+    etcd = {"image": image("quay.io/coreos/etcd", "v3.6.15")}
+    docs = writer_then_checker(
+        {"version": "4.8.5", "deps": [ZAC], "values": {"zac": zac("5.4.4"), "frankgateway": {**gateway, "etcd": etcd}}},
+        {"version": "4.9.0", "deps": [ZAC], "values": {"zac": zac("5.4.5"), "frankgateway": gateway}},
+    )
+
+    assert "| frankgateway - etcd | v3.6.15 (removed) | - | - |" in docs[UPGRADE]
+    assert docs[UPGRADE].count("### frankgateway") == 1
+
+
 def test_a_component_bumped_then_removed_leaves_no_manifest_entry_or_key_lines(writer_then_checker):
     """An earlier bump documented kiss and a renamed key; then kiss was dropped from Chart.yaml."""
     docs = writer_then_checker(

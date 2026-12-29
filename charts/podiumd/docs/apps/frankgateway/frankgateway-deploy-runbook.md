@@ -298,13 +298,15 @@ Check each of these:
    valid certificate; an uploader can log in through Keycloak and write. The
    full list is
    [§6 Verification](frankgateway-openbao.md#6-verification).
-2. **Seed Jobs:** `kubectl --context <ctx> -n <ns> get jobs` — every
-   `frankgateway-<class>-seed` completed; its log names each route it applied.
-3. **Gateways:** `kubectl --context <ctx> -n <ns> get pods -l
-   app.kubernetes.io/component=frankgateway` — all Running, on every class.
-4. **A real call** through a key-bearing route (BAG or KVK on the outway)
-   reaches its upstream instead of answering 503.
-5. **The negative cases**, before the environment goes live: an inway route
+2. **Gateways:** `kubectl --context <ctx> -n <ns> get pods -l
+   app.kubernetes.io/component=frankgateway` — all Ready, on every class. A pod
+   is only Ready when every route of its class is loaded; if one stays not
+   Ready, see
+   [How a route reaches the gateway](frankgateway-routes.md#how-a-route-reaches-the-gateway).
+3. **A real call** through a key-bearing route (BAG or KVK on the outway)
+   reaches its upstream instead of answering 503, and one through every route
+   with a client certificate: a missing certificate shows only then.
+4. **The negative cases**, before the environment goes live: an inway route
    with consumer checks answers 401 to a caller without a registered
    certificate, and with OpenBao stopped a key-bearing route answers 503, not
    401. Test every class, not one. Why these matter:
@@ -357,7 +359,7 @@ is what the script uses.
    Render with the same chart version and values as the deploy. The Job is
    kept for 10 minutes after it finishes; once it is gone, skip the first
    `logs` and just run it.
-3. **Seed Jobs completed**, as in step 7.
+3. **Gateway pods Ready**, on every class, as in step 7.
 
 With Shamir, a pod that restarts **between** deploys — node drain, eviction,
 OOMKill — stays sealed until someone unseals it. The pipeline only unseals
@@ -393,7 +395,7 @@ recorded in the Kubernetes audit log.
 ## Related documents
 
 - [`frankgateway-BASICS.md`](frankgateway-BASICS.md) — what Frank!Gateway is,
-  what it needs, and what changes in the next release.
+  what it needs, and what changed in 4.11.0.
 - [`frankgateway-openbao.md`](frankgateway-openbao.md) — the OpenBao
   reference: requirements, seal model, Keycloak wiring, security notes.
 - [`frankgateway-traffic-classes.md`](frankgateway-traffic-classes.md) — the

@@ -49,7 +49,7 @@ existing one. (Folder-level layout of `docs/` itself: see
 ```
 
 Keep every heading even when a section is empty — write "None." with a
-one-line reason (e.g. "Database: none — configuration lives in etcd"). That
+one-line reason (e.g. "Database: none — configuration comes from the values"). That
 tells the reader the question was considered, not forgotten.
 
 ## What goes in each section

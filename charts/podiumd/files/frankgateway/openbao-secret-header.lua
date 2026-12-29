@@ -1,9 +1,7 @@
 -- openbao-secret-header.lua
 --
--- TEMPORARY — a bridge from Frank!Gateway 1.1.0 (APISIX 3.16), where
--- $secret:// references do not cover this use. Frank!Gateway 1.3.1 runs APISIX
--- 3.21, which does; this file is deleted once native references are tested on
--- a cluster, not maintained. Do not build on its interface.
+-- APISIX resolves $secret:// references in certificates and plugin credentials,
+-- not in a header a route sets, so the fetch happens here.
 --
 -- APISIX serverless-pre-function (phase: rewrite) that fetches a secret from
 -- OpenBao at request time and sets it as an upstream header, so the value lives

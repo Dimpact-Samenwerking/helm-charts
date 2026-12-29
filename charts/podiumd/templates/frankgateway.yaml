@@ -1,32 +1,30 @@
 {{- if .Values.frankgateway.enabled }}
 {{- /*
   Frank!Gateway (Apache APISIX 3.21 + WeAreFrank patches) — gateway Deployment
-  + Service, one pair per enabled instance in frankgateway.instances. etcd-backed
-  traditional mode so the Admin API + dashboard work. Data plane on 9080, Admin
-  API on 9180, both ClusterIP-only; external exposure (HTTPRoute/Ingress + cert
-  SANs) is deploy-side.
+  + Service, one pair per enabled instance in frankgateway.instances. The data
+  plane listens on 9080 and is ClusterIP-only; external exposure
+  (HTTPRoute/Ingress + cert SANs) is deploy-side.
 
-  Instances share the single etcd StatefulSet and are isolated by etcd prefix.
-  Every instance is named after its key (`frankgateway-<key>`); there is no
-  single-instance shape.
+  APISIX runs without etcd and without an Admin API: it loads conf/apisix.json
+  from the instance's ConfigMap once, at start-up. A change in the values is
+  therefore a rolling restart of that instance, and the checksum annotations
+  are computed from THIS instance's files only, so a change to one traffic
+  class does not restart the others.
 
-  External-API keys (BAG/KVK) are read from OpenBao at request time by the Lua
-  mounted from the frankgateway-lua ConfigMap; the pod carries only a scoped
-  reader token. Key values never reach etcd, git, a ConfigMap or a Secret.
+  APISIX skips a route it finds invalid and logs why; it does not stop. The
+  startup probe turns that into a failed rollout: it asks the loopback-only
+  Control API for every route in this render, so a pod that did not load all of
+  them never becomes ready and the old pods keep serving.
 
-  The checksum/config annotation is computed from THIS instance's config only
-  (via the podiumd.frankgateway.config helper) rather than from the whole
-  rendered config template: a range over instances in one file would give every
-  Deployment the same file-wide checksum, so a route or plugin change on one
-  traffic class would needlessly restart the others.
+  External-API keys (BAG/KVK) and client certificates are read from OpenBao by
+  the Lua mounted from the frankgateway-lua ConfigMap; the pod carries only a
+  scoped reader token.
 */ -}}
 {{- $root := . }}
 {{- range $key, $override := .Values.frankgateway.instances }}
 {{- $fg := include "podiumd.frankgateway.instanceValues" (dict "root" $root "key" $key "override" $override) | fromYaml }}
 {{- if $fg.enabled }}
 {{- $name := include "podiumd.frankgateway.instanceName" (dict "key" $key "instance" $fg) }}
-{{- $prefix := include "podiumd.frankgateway.etcdPrefix" (dict "key" $key "instance" $fg) }}
-{{- $creds := include "podiumd.frankgateway.adminCreds" (dict "root" $root "instance" $fg "name" $name) | fromYaml }}
 ---
 apiVersion: v1
 kind: Service
@@ -43,9 +41,6 @@ spec:
     - name: gateway
       port: 9080
       targetPort: 9080
-    - name: admin
-      port: 9180
-      targetPort: 9180
     {{- if $fg.tls.enabled }}
     - name: gateway-tls
       port: {{ $fg.tls.port }}
@@ -76,11 +71,11 @@ spec:
         {{- include "podiumd.labelsNamed" (dict "context" $root "name" $name) | nindent 8 }}
         app.kubernetes.io/component: frankgateway
       annotations:
-        # Roll the pod when the rendered APISIX config changes.
-        checksum/config: {{ include "podiumd.frankgateway.config" (dict "root" $root "instance" $fg "name" $name "prefix" $prefix "admin" $creds.admin "viewer" $creds.viewer) | sha256sum }}
+        # APISIX reads both files at start-up only, so a change needs a roll.
+        checksum/config: {{ printf "%s\n%s" (include "podiumd.frankgateway.config" (dict "instance" $fg "name" $name)) (include "podiumd.frankgateway.apisixConf" (dict "root" $root "instance" $fg "name" $name)) | sha256sum }}
         # Lua is loaded once per worker at startup, so a changed function only
         # takes effect on a roll.
-        checksum/lua: {{ ($root.Files.Glob "files/frankgateway/*.lua").AsConfig | sha256sum }}
+        checksum/lua: {{ ($root.Files.Glob "files/frankgateway/**.lua").AsConfig | sha256sum }}
     spec:
       {{- include "podiumd.frankgateway.podSecurity" (dict "instance" $fg "user" "gateway") | nindent 6 }}
       topologySpreadConstraints:
@@ -89,7 +84,7 @@ spec:
         # APISIX writes conf/nginx.conf at start-up, so conf/ must be writable
         # while the root filesystem is not: copy the image's conf/ (mime.types,
         # debug.yaml, cert/) into an emptyDir that the gateway mounts as conf/.
-        # config.yaml and lua/ are mounted on top of it as before.
+        # config.yaml, apisix.json and lua/ are mounted on top of it.
         - name: copy-conf
           image: {{ include "podiumd.image" $fg.image }}
           imagePullPolicy: IfNotPresent
@@ -107,85 +102,16 @@ spec:
           volumeMounts:
             - name: conf
               mountPath: /conf-rw
-        # Wait for the etcd cluster to be usable before starting APISIX.
-        #
-        # APISIX reads etcd's /version once, at startup, and exits if it does
-        # not like the answer. On a fresh three-member cluster it gets two
-        # answers it does not like, both of which resolve themselves within a
-        # minute or so:
-        #
-        #   etcdcluster: "3.0.0"   until every member has joined and the
-        #                          cluster version has been agreed. APISIX
-        #                          reads this as "your etcd is too old" and
-        #                          exits: "etcd cluster version 3.0.0 is less
-        #                          than the required version 3.4.0".
-        #   NXDOMAIN               a per-member headless name does not resolve
-        #                          until that member's pod is Ready.
-        #
-        # Neither happened with a single-member etcd — one member agrees its
-        # version instantly and its name appears at once — so this is a
-        # consequence of moving to three, and it recurs on every fresh install
-        # and every full etcd rebuild. The pod is not slow to become healthy;
-        # it is being started before its dependency exists, so this orders the
-        # start rather than hiding the failure behind a longer probe.
-        - name: wait-for-etcd
-          image: {{ include "podiumd.image" $fg.seed.job.image }}
-          imagePullPolicy: IfNotPresent
-          {{- include "podiumd.frankgateway.containerSecurity" (dict "instance" $fg "user" "jobs") | nindent 10 }}
-          command: ["sh", "-c"]
-          args:
-            - |
-              set -eu
-              # Wait for a QUORUM of members to answer with an agreed cluster
-              # version — not for all of them.
-              #
-              # Demanding every endpoint would mean a single member being down
-              # blocks new gateway pods in init, even though a 3-member cluster
-              # still has quorum and APISIX fails over across the remaining
-              # endpoints by itself. That turns one lost node into an inability
-              # to schedule replacements, which is the opposite of what
-              # three members are for. A quorum is also enough to rule out the
-              # half-formed state this exists to wait out: the cluster version
-              # is only agreed once a majority has joined.
-              ENDPOINTS="{{ include "podiumd.frankgateway.etcdEndpoints" (dict "root" $root) | fromYamlArray | join " " }}"
-              TOTAL=0
-              for e in ${ENDPOINTS}; do TOTAL=$((TOTAL+1)); done
-              QUORUM=$((TOTAL/2+1))
-              i=0
-              while [ "${i}" -lt 60 ]; do
-                ready=0
-                version=""
-                for e in ${ENDPOINTS}; do
-                  v=$(curl -s --max-time 3 "${e}/version" 2>/dev/null \
-                    | sed -n 's/.*"etcdcluster"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
-                  case "${v}" in
-                    3.[4-9]*|3.[1-9][0-9]*|[4-9].*) ready=$((ready+1)); version="${v}" ;;
-                  esac
-                done
-                if [ "${ready}" -ge "${QUORUM}" ]; then
-                  echo "etcd quorum ready (${ready}/${TOTAL} members at version ${version})"
-                  exit 0
-                fi
-                i=$((i+1))
-                echo "waiting for etcd quorum: ${ready}/${TOTAL} members ready, need ${QUORUM} (attempt ${i}/60)"
-                sleep 5
-              done
-              echo "etcd did not reach quorum within 5 minutes" >&2
-              exit 1
-          resources:
-            requests:
-              cpu: 10m
-              memory: 16Mi
-            limits:
-              cpu: 100m
-              memory: 64Mi
       containers:
         - name: frankgateway
           image: {{ include "podiumd.image" $fg.image }}
           imagePullPolicy: IfNotPresent
           {{- include "podiumd.frankgateway.containerSecurity" (dict "instance" $fg "user" "gateway") | nindent 10 }}
           env:
-            # Read at request time by files/frankgateway/openbao-secret-header.lua.
+            # The image's entrypoint contacts etcd at start-up unless this is set.
+            - name: APISIX_STAND_ALONE
+              value: "true"
+            # Read at request time by files/frankgateway/openbao-client.lua.
             # The token is mounted optionally so a class that reads no secrets
             # (inway, internal) still starts without it; a route that does need
             # one answers 503 rather than the pod failing to schedule.
@@ -193,8 +119,6 @@ spec:
           ports:
             - name: gateway
               containerPort: 9080
-            - name: admin
-              containerPort: 9180
             {{- if $fg.tls.enabled }}
             - name: gateway-tls
               containerPort: {{ $fg.tls.port }}
@@ -203,6 +127,30 @@ spec:
             - name: metrics
               containerPort: 9091
             {{- end }}
+          {{- with $fg.routes }}
+          # Every route in this render must be loaded; a rejected one is named
+          # here and explained in the gateway log.
+          startupProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - |
+                  for id in "$@"; do
+                    wget -q -T 3 -t 1 -O /dev/null "http://127.0.0.1:9092/v1/route/${id}" || {
+                      echo "route ${id} is not loaded, see the gateway log"
+                      exit 1
+                    }
+                  done
+                - sh
+                {{- range keys . | sortAlpha }}
+                - {{ . | quote }}
+                {{- end }}
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 10
+            failureThreshold: 12
+          {{- end }}
           readinessProbe:
             tcpSocket:
               port: 9080
@@ -221,6 +169,18 @@ spec:
             - name: config
               mountPath: /usr/local/apisix/conf/config.yaml
               subPath: config.yaml
+              readOnly: true
+            - name: config
+              mountPath: /usr/local/apisix/conf/apisix.json
+              subPath: apisix.json
+              readOnly: true
+            {{- if $fg.tls.enabled }}
+            # A directory, not subPath: the kubelet only updates a renewed
+            # certificate in a directory mount.
+            - name: tls
+              mountPath: /tls
+              readOnly: true
+            {{- end }}
             - name: lua
               mountPath: /usr/local/apisix/conf/lua
               readOnly: true
@@ -239,11 +199,28 @@ spec:
           emptyDir:
             sizeLimit: {{ $fg.buffering.tmpSizeLimit }}
         - name: config
+          configMap:
+            name: {{ $name }}-config
+        {{- if $fg.tls.enabled }}
+        # Optional: on a first install cert-manager may not have issued yet.
+        # Port 9080 serves meanwhile, and TLS starts once the files are there.
+        - name: tls
           secret:
-            secretName: {{ $name }}-config
+            secretName: {{ include "podiumd.frankgateway.tlsSecretName" (dict "instance" $fg "name" $name) }}
+            optional: true
+        {{- end }}
         - name: lua
           configMap:
             name: frankgateway-lua
+            items:
+              {{- range $path, $_ := $root.Files.Glob "files/frankgateway/*.lua" }}
+              - key: {{ base $path }}
+                path: {{ base $path }}
+              {{- end }}
+              {{- range $path, $_ := $root.Files.Glob "files/frankgateway/secret/*.lua" }}
+              - key: secret-{{ base $path }}
+                path: apisix/secret/{{ base $path }}
+              {{- end }}
       {{- with $fg.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

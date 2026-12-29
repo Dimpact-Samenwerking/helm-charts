@@ -153,7 +153,7 @@ A `helm upgrade` is not affected.
   clients for openzaak, opennotificaties, objecten,
   openarchiefbeheer, openklant, openformulieren, openinwoner,
   referentielijsten, openbeheer, openvtb (when enabled), kiss, zac (+ zac-admin), ita, pabc
-  (+ pabc-admin), apisix-dashboard, plus the extra clients under
+  (+ pabc-admin), plus the extra clients under
   `keycloak.config.clients` (monitoring/Grafana, datamigratie, zaakbrug).
   Client secrets live in Secret `keycloak-podiumd-realm-secrets` and are
   substituted into the realm import by keycloak-config-cli.

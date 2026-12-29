@@ -12,10 +12,9 @@
     internal  ingress: podiumd app pods          egress: in-cluster only
     inway     ingress: the ingress gateway ns    egress: in-cluster backends only
 
-  Every class additionally needs etcd (its own config store) and, where the
-  request-time secret fetch is used, OpenBao — both in this namespace, so they
-  are covered by the in-namespace egress rule. Metrics scraping is allowed from
-  the monitoring namespace.
+  Every class that reads a key, a consumer list or a client certificate also
+  needs OpenBao. It runs in this namespace, so the in-namespace egress rule
+  covers it. Metrics scraping is allowed from the monitoring namespace.
 
   An instance is classified by `class`, defaulting to the instance key when that
   key is one of inway/outway/internal. Instances with no class (including the
@@ -87,21 +86,6 @@ spec:
           port: {{ $fg.tls.port }}
         {{- end }}
     {{- end }}
-    # Admin API: only the pods that call it, the seed hook Job and the two
-    # sync CronJobs (NW-05). The dashboard reads and writes etcd directly and
-    # never calls the Admin API.
-    - from:
-        - podSelector:
-            matchExpressions:
-              - key: app.kubernetes.io/component
-                operator: In
-                values:
-                  - frankgateway-seed
-                  - frankgateway-ssl-sync
-                  - frankgateway-client-cert-sync
-      ports:
-        - protocol: TCP
-          port: 9180
     {{- if $fg.metrics.enabled }}
     # Prometheus scrape.
     - from:
@@ -123,13 +107,13 @@ spec:
           port: 53
         - protocol: TCP
           port: 53
-    # This namespace: etcd (config store), OpenBao (request-time secrets) and,
-    # for the inway and internal classes, the backend application Services.
+    # This namespace: OpenBao and, for the inway and internal classes, the backend application Services.
     - to:
         - podSelector: {}
     {{- if eq $class "outway" }}
     # The whole point of the outway: reach the national registries. HTTPS only,
-    # and only to addresses outside the cluster's private ranges.
+    # and not to private, carrier-grade NAT (100.64/10) or link-local
+    # (169.254/16, the cloud metadata service) addresses.
     - to:
         - ipBlock:
             cidr: 0.0.0.0/0
@@ -137,6 +121,8 @@ spec:
               - 10.0.0.0/8
               - 172.16.0.0/12
               - 192.168.0.0/16
+              - 100.64.0.0/10
+              - 169.254.0.0/16
       ports:
         - protocol: TCP
           port: 443

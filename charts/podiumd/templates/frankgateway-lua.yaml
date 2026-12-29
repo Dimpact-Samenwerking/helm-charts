@@ -6,9 +6,13 @@
   One ConfigMap for all instances rather than one each: the code is identical,
   it carries no instance-specific values, and a route referring to
   `require("openbao-secret-header")` or `require("openbao-consumer-auth")` must
-  resolve to the same implementation on whichever class seeds it. Both are thin
+  resolve to the same implementation on whichever class serves it. Both are thin
   wrappers over `openbao-client`, which owns the fetch, the cache and the
   environment.
+
+  The files in secret/ are APISIX secret managers ($secret://<manager>/...).
+  APISIX loads them as `apisix.secret.<manager>`, so the Deployment mounts them
+  under apisix/secret/. ConfigMap keys cannot hold a path, hence the prefix.
 
   Contains no secret material — only the fetch logic. The token reaches the
   container from a Secret, and the credential itself never leaves OpenBao's
@@ -24,4 +28,8 @@ metadata:
     app.kubernetes.io/component: frankgateway
 data:
 {{ (.Files.Glob "files/frankgateway/*.lua").AsConfig | indent 2 }}
+{{- range $path, $_ := .Files.Glob "files/frankgateway/secret/*.lua" }}
+  secret-{{ base $path }}: |
+{{ $.Files.Get $path | indent 4 }}
+{{- end }}
 {{- end }}

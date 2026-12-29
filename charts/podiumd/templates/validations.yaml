@@ -326,11 +326,9 @@
 {{- end -}}
 
 {{- /* Frank!Gateway: `gateway` was the reserved single-instance key before the
-     traffic-class split became the only shape. It no longer resolves to
-     anything — the bare `frankgateway` object names and the `/apisix` etcd
-     prefix are gone — so a values file still setting it would quietly render a
-     fourth instance named `frankgateway-gateway` on prefix `/frankgateway-gateway`,
-     seeding no routes and serving nothing. Fail instead. */ -}}
+     traffic-class split became the only shape. A values file still setting it
+     would quietly render a fourth instance named `frankgateway-gateway` that
+     has no routes and serves nothing. Fail instead. */ -}}
 {{- /* Frank!Gateway reads every external-API credential from OpenBao at request
      time (files/frankgateway/openbao-secret-header.lua). There is no env-var
      fallback any more, so a gateway without OpenBao cannot authenticate to
@@ -390,12 +388,12 @@
 {{- end -}}
 {{- /* Routes, consumers and client certificates are PER INSTANCE. The shared
      frankgateway block deep-merges into every class, so a map placed there
-     would seed the same routes into inway, outway and internal alike. The
+     would give inway, outway and internal the same routes. The
      chart also ships no route any more: an environment's values are the
      complete list, so there is nothing for a shared key to add to. */ -}}
 {{- range $k := list "routes" "consumers" "clientCertificates" -}}
 {{- if hasKey $.Values.frankgateway $k -}}
-{{- fail (printf "frankgateway.%s is not a shared key: it would merge into every traffic class. Define it per instance, under frankgateway.instances.<class>.%s. (The former routes.seed / routes.job settings moved to frankgateway.seed.enabled / seed.job, and the chart ships no route files any more — see docs/apps/frankgateway/frankgateway-routes.md.)" $k $k) -}}
+{{- fail (printf "frankgateway.%s is not a shared key: it would merge into every traffic class. Define it per instance, under frankgateway.instances.<class>.%s. See docs/apps/frankgateway/frankgateway-routes.md." $k $k) -}}
 {{- end -}}
 {{- end -}}
 {{- /* The env-var key path (4.9.0 frankgateway.apiKeys -> envFrom -> os.getenv
@@ -415,6 +413,20 @@
 {{- range $key, $override := .Values.frankgateway.instances -}}
 {{- $fg := include "podiumd.frankgateway.instanceValues" (dict "root" $ "key" $key "override" $override) | fromYaml -}}
 {{- $class := include "podiumd.frankgateway.class" (dict "key" $key "instance" $fg) -}}
+{{- /* etcd, the Admin API, everything that wrote through it and the dashboard
+     are gone (IN-3458). The chart has no default for these keys any more, so
+     one that is still there comes from the environment's values and would be
+     ignored without a word. $fg holds the shared block too. */ -}}
+{{- if $fg.enabled -}}
+{{- $old := list -}}
+{{- range $k := list "etcd" "etcdPrefix" "admin" "seed" "clientCertSync" "dashboard" -}}
+{{- if not (kindIs "invalid" (get $fg $k)) -}}{{- if ne (toString (get $fg $k)) "" -}}{{- $old = append $old $k -}}{{- end -}}{{- end -}}
+{{- end -}}
+{{- if $fg.tls.sslSync -}}{{- $old = append $old "tls.sslSync" -}}{{- end -}}
+{{- if $old -}}
+{{- fail (printf "frankgateway.%s no longer exist(s) (found for instance %s): Frank!Gateway runs without etcd, Admin API and dashboard, and reads its routes from the values at start-up. Remove the key(s) from the shared frankgateway block and from frankgateway.instances. tls.sslSync.secretName is now tls.secretName, tls.sslSync.snis is now tls.snis. First compare the routes in etcd with the values: see docs/_UPGRADE_PATHS/4.10.5-to-4.11.0-upgrade.md" (join ", frankgateway." $old) $key) -}}
+{{- end -}}
+{{- end -}}
 {{- if and $fg.enabled (not $class) $.Values.frankgateway.networkPolicies.enabled -}}
 {{- fail (printf "frankgateway.instances.%s has no traffic class, so no NetworkPolicy can be written for it, yet frankgateway.networkPolicies.enabled is true. Silently leaving one instance unrestricted while every other is locked down is worse than refusing to render. Set `class` on it to one of inway/outway/internal, or name the instance after its class." $key) -}}
 {{- end -}}
@@ -424,9 +436,9 @@
 {{- if and $fg.enabled $fg.tls.enabled $fg.tls.certManager.enabled (not $fg.tls.certManager.issuerRef.name) (not $fg.tls.certManager.issuer.create) -}}
 {{- fail (printf "frankgateway.instances.%s: tls.certManager.enabled needs an issuer — either name one in tls.certManager.issuerRef.name, or set tls.certManager.issuer.create=true to have the chart render an OpenBao-backed Issuer (see frankgateway-BASICS.md for the OpenBao-side setup)" $key) -}}
 {{- end -}}
-{{- /* Route ids become APISIX route ids AND ConfigMap keys, so both charsets
-     apply; a body whose own `id` disagrees with the key would be PUT under the
-     key and rejected by APISIX with a message about the body, not the values. */ -}}
+{{- /* The key a route is filed under becomes its APISIX id and is used in the
+     startup probe's URL, so the charset is checked here. A body with another
+     `id` would be served under the key, not under the id its author wrote. */ -}}
 {{- $certs := $fg.clientCertificates | default dict -}}
 {{- if not (kindIs "map" $certs) -}}
 {{- fail (printf "frankgateway.instances.%s.clientCertificates must be a map of name -> { openbaoPath: <path within the mount> }" $key) -}}
@@ -445,10 +457,10 @@
 {{- end -}}
 {{- range $id, $route := $routes -}}
 {{- if has $id (list "extra" "seed" "job" "dirs") -}}
-{{- fail (printf "frankgateway.instances.%s.routes.%s: `%s` is not a route id. routes.extra / routes.seed / routes.job / routes.dirs no longer exist — `routes` is now the map of routes itself, and the hook Job settings live under frankgateway.seed. See docs/apps/frankgateway/frankgateway-routes.md" $key $id $id) -}}
+{{- fail (printf "frankgateway.instances.%s.routes.%s: `%s` is not a route id. routes.extra / routes.seed / routes.job / routes.dirs no longer exist — `routes` is now the map of routes itself, and the gateway reads it at start-up. See docs/apps/frankgateway/frankgateway-routes.md" $key $id $id) -}}
 {{- end -}}
 {{- if not (regexMatch "^[a-zA-Z0-9._-]+$" $id) -}}
-{{- fail (printf "frankgateway.instances.%s.routes: route id %q must match ^[a-zA-Z0-9._-]+$ — it becomes the APISIX route id and a ConfigMap key" $key $id) -}}
+{{- fail (printf "frankgateway.instances.%s.routes: route id %q must match ^[a-zA-Z0-9._-]+$ — it becomes the APISIX route id" $key $id) -}}
 {{- end -}}
 {{- if not (kindIs "map" $route) -}}
 {{- fail (printf "frankgateway.instances.%s.routes.%s must be an APISIX route body (a map)" $key $id) -}}
@@ -456,8 +468,16 @@
 {{- if and (hasKey $route "id") (ne (toString $route.id) $id) -}}
 {{- fail (printf "frankgateway.instances.%s.routes.%s: the body's `id` (%v) differs from the key it is filed under; drop it or make them equal" $key $id $route.id) -}}
 {{- end -}}
-{{- /* A client_cert_id APISIX cannot find is rejected at seed time, per
-     route, with a message about the SSL object; a typo is cheaper here. */ -}}
+{{- /* apisix.json holds routes and the chart's own objects, nothing else. A
+     reference to a separate upstream, service, plugin config or consumer group
+     would load fine and then fail on every request. */ -}}
+{{- range $ref := list "upstream_id" "service_id" "plugin_config_id" "consumer_group_id" -}}
+{{- if hasKey $route $ref -}}
+{{- fail (printf "frankgateway.instances.%s.routes.%s: `%s` refers to an APISIX object that cannot exist: the gateway only loads routes from the values. Write the upstream and the plugins in the route itself." $key $id $ref) -}}
+{{- end -}}
+{{- end -}}
+{{- /* A client_cert_id APISIX cannot find fails on every request; a typo is
+     cheaper here. */ -}}
 {{- $ccid := dig "upstream" "tls" "client_cert_id" "" $route -}}
 {{- if and $ccid (not (and (hasPrefix "client-" $ccid) (hasKey $certs (trimPrefix "client-" $ccid)))) -}}
 {{- fail (printf "frankgateway.instances.%s.routes.%s: upstream.tls.client_cert_id %q names no client certificate of this instance. Declare it under frankgateway.instances.%s.clientCertificates.<name> (the SSL object id is then client-<name>)" $key $id $ccid $key) -}}

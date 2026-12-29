@@ -22,10 +22,8 @@ one off.
 
 ## Architecture
 
-Each traffic class gets its own gateway pods (two of them); the three share one
-3-member etcd cluster and are kept apart by prefix. The next release retires
-etcd and the sync workaround — see
-[Changing in the next release](frankgateway-BASICS.md#changing-in-the-next-release).
+Each traffic class gets its own gateway pods (two of them) and its own
+configuration file, made from the values. The three share only OpenBao.
 
 ```mermaid
 flowchart TB
@@ -36,16 +34,16 @@ flowchart TB
     ngf["NGINX Gateway Fabric <b>data plane</b><br/>runs in the Gateway namespace<br/>control plane runs in ns nginx-gateway"]
 
     subgraph podiumd["namespace podiumd"]
-      inway["<b>frankgateway-inway</b><br/>TLS 9443 · /frankgateway-inway"]
-      internal["<b>frankgateway-internal</b><br/>9080 · /frankgateway-internal"]
-      outway["<b>frankgateway-outway</b><br/>9080 · /frankgateway-outway"]
+      inway["<b>frankgateway-inway</b><br/>TLS 9443"]
+      internal["<b>frankgateway-internal</b><br/>9080"]
+      outway["<b>frankgateway-outway</b><br/>9080"]
 
       apps["PodiumD ZGW APIs<br/>OpenZaak · OpenKlant · Objecten<br/>Objecttypen · Notificaties"]
       brpmock["brp-personen-mock"]
       zac["ZAC"]
       inwoner["OpenInwoner"]
 
-      shared["frankgateway-etcd — 3-member cluster, three prefixes<br/>OpenBao — API keys · consumer keys · certificates"]
+      shared["OpenBao — API keys · consumer list · client certificates"]
     end
   end
 
@@ -82,27 +80,6 @@ another one through its public hostname, so the request leaves the cluster,
 crosses the load balancer and the ingress gateway, and comes back. Replacing it
 with the `internal` instance is what removes that round trip.
 
-## Why one etcd and three prefixes
-
-APISIX in traditional mode loads exactly the objects stored beneath its
-configured etcd prefix. Giving each instance its own prefix
-(`/frankgateway-inway`, `/frankgateway-outway`, `/frankgateway-internal`)
-isolates routes, consumers and SSL objects completely, without the cost of
-three etcd clusters. The blast-radius concern
-is the gateway pods, not the config store.
-
-That store is still shared, so it is made to survive on its own terms: the one
-StatefulSet runs **three members** (raft quorum two), spread across nodes, each
-with its own PVC. Clients address the members individually rather than through
-the load-balanced Service, so a client whose member dies fails over instead of
-erroring. What remains shared is the *blast radius of a bad etcd*, not of a
-dead pod: three classes still depend on one cluster, and a corrupted or full
-etcd affects all of them.
-
-This section describes 4.9.3 and earlier. In the next release Frank!Gateway no
-longer uses etcd, so the shared store, its prefixes and this blast radius go
-away.
-
 ## What the split buys
 
 - **NetworkPolicies per class.** The real gain. One gateway carrying all three
@@ -113,7 +90,7 @@ away.
   | Class | Ingress | Egress |
   |---|---|---|
   | `inway` | the ingress gateway namespace only | in-namespace backends + DNS |
-  | `outway` | PodiumD app pods | DNS + `:443` to non-private addresses |
+  | `outway` | PodiumD app pods | DNS + `:443` to public addresses (not private, `100.64.0.0/10` or `169.254.0.0/16`) |
   | `internal` | PodiumD app pods | in-cluster only |
 
 - **Independent scaling.** Every class starts at two replicas so nothing is one
@@ -121,7 +98,8 @@ away.
   outway is bursty against national registries, the internal instance is
   steady, and the inway sits in the path of every inbound request.
 - **Blast-radius isolation.** A bad route or plugin on one class cannot take the
-  others down, and per-instance config checksums roll pods independently.
+  others down, and per-instance config checksums roll pods independently: a
+  changed route restarts only its own class.
 - **Clean per-class metrics**, one Service and ServiceMonitor per instance.
 
 ## Enabling the gateway
@@ -168,15 +146,11 @@ Deployment — so anything addressing the gateway must name the class it means:
 
 | Object | Name |
 |---|---|
-| Service (data plane :9080, Admin API :9180) | `frankgateway-<class>` |
-| Admin API credentials | `frankgateway-<class>-admin-credentials` |
-| Gateway config (`config.yaml`) | `frankgateway-<class>-config` |
-| Seed hook Job + ConfigMap | `frankgateway-<class>-seed`, `-seed` |
-| etcd prefix | `/frankgateway-<class>` |
+| Service (data plane :9080, with TLS also :9443) | `frankgateway-<class>` |
+| ConfigMap with the gateway config and the routes (`config.yaml`, `apisix.json`) | `frankgateway-<class>-config` |
+| Server certificate Secret (with TLS) | `frankgateway-<class>-tls` |
 
-The shared etcd StatefulSet (`frankgateway-etcd`) is the one object that is not
-per class. It and the etcd prefixes go when etcd is retired in the next
-release.
+The ConfigMap `frankgateway-lua` is the one object the classes share.
 
 **Deploy tooling reading any of these by name must name the class.** This is
 the single most common way a change appears to work and does not — see the
@@ -192,16 +166,12 @@ where the next hour of debugging then goes.
 This is why a scripted post-deploy check matters more here than in most
 components: "all pods Running" is true in every row of this table.
 
-The rows that mention etcd or a sync CronJob describe 4.9.3 and earlier; the
-next release retires etcd and the sync workaround.
-
 | Fault | Why it is invisible | What detects it |
 |---|---|---|
-| A `key-auth` route seeded before its consumer exists | Rejects every caller until the next seeding run, then fixes itself — so it reads as flakiness, which is worse than a hard failure | Auth matrix probe: no key → 401, valid key → 200 |
 | `networkPolicies.ingressNamespace` naming the NGF **control** plane namespace | Fails closed with no log line on either side, because the packet never arrives. Presents as a TLS or connectivity fault | `kubectl get pods -A \| grep gateway-nginx`, compared against the value `NOTES.txt` prints on every deploy |
 | OpenBao unreachable while the fetch is **fail-open** | The header is silently not set and the upstream answers 401 — identical to a wrong key. Fixed by `openbao.failMode: closed` (the default), which answers 503 and logs the path | Call an outway route with OpenBao deliberately stopped; expect 503, not 401 |
-| An OpenBao reader policy scoped to the wrong path, or a secret backend registered under one etcd prefix | Same 401, same reasoning — and the prefix case only affects the classes that were not registered, so two of three work | Auth matrix per class, not on one class only |
-| A renewed certificate that never reaches etcd | APISIX serves per-SNI certificates from etcd, so a valid Secret and an expired gateway coexist happily. This is the failure the ssl-sync CronJob exists to prevent | The CronJob's retained failed runs, plus `certmanager_certificate_expiration_timestamp_seconds` |
+| An OpenBao reader policy scoped to the wrong path | The pods are Ready; only the routes that read that path fail, with a 503 or without the client certificate | A real call through every key-bearing and mTLS route; the gateway log names the path |
+| A client certificate that is missing in OpenBao | The deploy succeeds: the gateway reads it only when a call needs it | A real call through the mTLS route after the deploy |
 | An internal CA the front door does not trust | Switching the issuer to OpenBao PKI changes who signed the certificate; NGF then rejects it with nothing wrong in the gateway's own logs | Add the root to the `BackendTLSPolicy` **before** switching, and probe the hop afterwards |
 | An `ExternalName` retarget the ingress controller ignores until restart | A rollback appears to succeed while changing nothing — and it is performed under incident pressure, when nobody re-checks | Resolve the name from inside a pod after the change (no longer applicable in-chart: the alias Service is gone) |
 | Deploy tooling that acts on one instance out of three | The other two keep the old token, key or route until something unrelated restarts them | Select by `app.kubernetes.io/component=frankgateway`, never by name |
@@ -227,7 +197,6 @@ surfaced somewhere other than the change that caused it:
 | Assumed one gateway | How it failed |
 |---|---|
 | Restarting `deploy/frankgateway` after a token rotation | other instances kept the old token until something unrelated restarted them |
-| Registering the OpenBao secret backend | a secret backend is an etcd object, so it lives under one prefix; `$secret://` then fails **at request time as an auth rejection**, looking exactly like a wrong key |
 | Expecting consumers to come from values | there is no `consumers` key: inbound identity is the consumer list in OpenBao, read at request time by `openbao-consumer-auth` — see [`frankgateway-routes.md`](frankgateway-routes.md) |
 
 Select instances by `app.kubernetes.io/component=frankgateway` rather than
@@ -302,25 +271,16 @@ radius. Measure before claiming a latency benefit anywhere else.
 
 ## Footprint
 
-Everything runs at **two replicas**, and etcd at **three**, so that no single
+Everything runs at **two replicas**, so that no single
 pod event — crash, eviction, node image upgrade, autoscaler consolidation —
 takes anything down. That sets the floor:
 
 | | Pods |
 |---|---|
 | Three gateways | 6 |
-| etcd | 3 |
-| **Total** | **9** |
-
-Retiring etcd in the next release removes its three members from that total.
-
-etcd is three because it is raft — quorum of three is two, so it survives
-losing one member. **Two would be worse than one**: quorum of two is also two,
-so any single loss stops writes.
 
 Every workload also carries a **PodDisruptionBudget** of `maxUnavailable: 1`
-(`frankgateway.podDisruptionBudget`, and `etcd.podDisruptionBudget` for the
-store). Replicas alone survive a pod crash; they survive a `kubectl drain`, an
+(`frankgateway.podDisruptionBudget`). Replicas alone survive a pod crash; they survive a `kubectl drain`, an
 AKS node image upgrade or an autoscaler consolidation only because the budget
 forbids evicting them all at once. `maxUnavailable` rather than `minAvailable`
 so the guarantee does not weaken as a class is scaled up — `minAvailable: 1` on
@@ -330,7 +290,7 @@ evicted and never makes a node undrainable.
 
 Replicas are held on separate nodes as a **hard** requirement
 (`whenUnsatisfiable: DoNotSchedule`), so the cluster needs at least two
-schedulable nodes for the gateways and three for etcd. A replica that cannot
+schedulable nodes. A replica that cannot
 get its own node stays **Pending** — deliberately: that is visible, whereas two
 replicas quietly sharing a node is a deployment that looks highly available and
 is not. With the autoscaler enabled the Pending pod is what triggers a new

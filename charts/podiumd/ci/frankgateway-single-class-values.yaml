@@ -1,9 +1,8 @@
 # Frank!Gateway single-class shape — layered on top of ci/lint-values.yaml.
 #
 # lint-values.yaml renders all three traffic classes with every optional
-# surface on (TLS, dashboards + SSO, NetworkPolicies, metrics). This file
-# renders the opposite corner: one class, no dashboard, no policies — which is
-# also the chart's own default shape, since dashboards ship off. An environment
+# surface on (TLS, client certificates, NetworkPolicies, metrics). This file
+# renders the opposite corner: one class, no routes, no policies. An environment
 # that makes no external calls runs no outway, one that fronts nothing runs no
 # inway, and neither should be able to break on a render the three-class
 # default never exercises.
@@ -17,12 +16,7 @@ frankgateway:
       enabled: false
     outway:
       enabled: true
-      # No dashboard at all: no shim, no oauth2-proxy, no Keycloak client, no
-      # hostname requirement. Proves the whole SSO chain is genuinely optional.
-      dashboard:
-        enabled: false
-      # No routes either (null removes the key lint-values.yaml set): the seed
-      # ConfigMap then holds only seed.sh, and the Job must still succeed —
-      # this is exactly the state a freshly onboarded environment is in.
+      # No routes (null removes the key lint-values.yaml set): the gateway must
+      # still start — this is the state of a freshly onboarded environment.
       routes: null
       clientCertificates: null

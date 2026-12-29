@@ -171,6 +171,11 @@ def test_match_component_skips_dependencies_for_sidecar_names(libupgradedocbasic
     assert libupgradedocbasics.match_component("redis-operator - redis", deps, set()) is None
 
 
+def test_match_component_skips_native_components_for_sidecar_names(libupgradedocbasics: ModuleType):
+    """A removed "frankgateway - etcd" has no canonical name left, and is not the gateway itself."""
+    assert libupgradedocbasics.match_component("frankgateway - etcd", [], {"frankgateway"}) is None
+
+
 # --- changes_heading_identities ---
 
 

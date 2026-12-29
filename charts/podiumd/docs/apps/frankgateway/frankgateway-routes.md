@@ -25,48 +25,49 @@ frankgateway:
 ```
 
 - `frankgateway.instances.<class>.routes` is a map of **route id → route
-  body**. The body is the APISIX Admin API route object, verbatim, written as
-  YAML; the seed Job renders it to JSON and `PUT`s it to
-  `/apisix/admin/routes/<id>` on that class. Anything APISIX accepts there is
-  valid here — plugins, `hosts`, `methods`, `upstream_id`, and so on.
-- The id must match `^[a-zA-Z0-9._-]+$` (it is also a ConfigMap key). A body
-  that carries its own `id` must agree with the key.
+  body**. The body is the APISIX route object, written as YAML; the chart
+  writes it as JSON into that class's `apisix.json`. Everything APISIX accepts
+  in a route is valid here — plugins, `hosts`, `methods` and so on — except a
+  reference to another APISIX object (`upstream_id`, `service_id`,
+  `plugin_config_id`, a `consumer_group_id`): those objects cannot exist, so the
+  render fails. Write the upstream and the plugins in the route itself.
+- The id must match `^[a-zA-Z0-9._-]+$`. A body that carries its own `id` must
+  agree with the key.
 - **Routes are per instance.** `frankgateway.routes` at the shared level is
   rejected: the shared block deep-merges into every class, so a route placed
-  there would be seeded into inway, outway and internal alike.
-- Put `labels: { managed-by: iac }` on every route you write. It is what
-  `seed.prune` uses to tell your routes from ones made by hand through the
-  Admin API.
+  there would be served by inway, outway and internal alike.
+- `labels: { managed-by: iac }` in the examples is optional. The seed Job used
+  it up to 4.10.x; nothing reads it now, and leaving it in does no harm.
 
-## How a route reaches etcd
+## How a route reaches the gateway
 
-This describes 4.9.3 and earlier. The next release retires etcd — see
-[Changing in the next release](frankgateway-BASICS.md#changing-in-the-next-release).
+The render writes the routes of a class to `apisix.json` in the ConfigMap
+`frankgateway-<class>-config`, together with the global rules (`lvbag-accept-crs`,
+`clear-consumer-username` and, with metrics on, `prometheus-metrics`) and the
+certificates. The gateway reads that file when it starts. A checksum of it on
+the Deployment rolls the pods when it changes, one class at a time and only the
+class that changed.
 
-APISIX runs in traditional (etcd) mode and reads no route files; the only way
-in is the Admin API. The chart's **seed hook** does that: one
-post-install/post-upgrade Job per class, `frankgateway-<class>-seed`, with the
-rendered bodies in the ConfigMap of the same name. It runs after the gateway
-pods are up (it waits for the class's Admin API), and it does, in order:
+APISIX skips a route it cannot accept, writes an error to its log and serves the
+rest. The startup probe therefore asks APISIX for every route by id. When one is
+missing the new pod never becomes ready, the rollout stops and the old pods keep
+serving the previous routes. To find the cause:
 
-1. the routes — one idempotent `PUT` per id; zero routes is a valid state and
-   the Job still succeeds,
-2. **prune** (only when `frankgateway.seed.prune: true`) — every route in etcd
-   that carries `managed-by: iac` but is not in this render is deleted; routes
-   without the label are never touched,
-3. the prometheus `global_rule`, so per-route metrics exist for every route,
-4. the data-plane certificate sync, when `tls.sslSync` is on.
+```bash
+kubectl --context <ctx> -n <ns> get pods -l app.kubernetes.io/name=frankgateway-<class>
+kubectl --context <ctx> -n <ns> describe pod <new pod>     # route <id> is not loaded
+kubectl --context <ctx> -n <ns> logs <new pod> | grep 'failed to check'
+```
 
-`PUT`s overwrite, so every deploy re-applies the full set and a hand-edited
-route is put back to what values say. Settings live under `frankgateway.seed`
-(`enabled`, `prune`, `job.image`, `job.nodeSelector`, `job.backoffLimit`,
-`job.ttlSecondsAfterFinished`), and can be overridden per instance like every
-shared key.
+To see what a running gateway serves:
 
-Check a run with `kubectl -n podiumd logs job/frankgateway-<class>-seed`: it
-prints one `seed: routes/<id> -> 2xx` line per route, and the Admin API's answer
-when one is rejected. The chart's NOTES also list any enabled class that has no
-routes at all — such a class answers 404 to everything.
+```bash
+kubectl --context <ctx> -n <ns> exec deploy/frankgateway-<class> -- \
+  wget -qO- http://127.0.0.1:9092/v1/routes
+```
+
+The chart's NOTES also list any enabled class that has no routes at all — such a
+class answers 404 to everything.
 
 ## Adding, changing, removing
 
@@ -75,10 +76,9 @@ Helm layers values files key by key, so with `-f base.yaml -f env.yaml`:
 - **add or override** a route: define the id in the later file;
 - **change one field** of a route from an earlier file: only that field —
   maps merge key by key;
-- **remove** a route from the render: set `routes.<id>: null` in the later file;
-- **remove it from etcd too**: that needs `seed.prune: true` — off by default,
-  so a route dropped from values lingers in etcd until you turn it on or delete
-  it by hand.
+- **remove** a route: delete it from the file that defines it. After the deploy
+  the gateway answers 404 on it. `routes.<id>: null` in a later file does not
+  work, the render refuses it.
 
 ## Reference bodies
 
@@ -89,9 +89,9 @@ environment needs; nothing here is applied unless you do.
 
 The key is fetched **at request time** from OpenBao by
 `openbao-secret-header.lua` and set as an upstream header; the value never
-appears in the route, in etcd or in git — see
+appears in the route or in git — see
 [`frankgateway-BASICS.md`](frankgateway-BASICS.md). The route needs no
-`Accept-Crs`: the seed Job's global rule `lvbag-accept-crs` sets
+`Accept-Crs`: the global rule `lvbag-accept-crs` sets
 `epsg:28992` on every request under `/lvbag/` that has none (open-zaak-23).
 The KVK routes use the
 KvK **test** dataset (`/test/` prefix); drop the `proxy-rewrite` for production.
@@ -202,37 +202,18 @@ frankgateway:
 
 ## Coming from 4.9.0 or earlier
 
-- `frankgateway.routes.extra` → `frankgateway.instances.<class>.routes`;
-  `frankgateway.routes.seed` / `routes.job` → `frankgateway.seed.enabled` /
-  `seed.job`. The render fails, naming the key, if the old ones are still set.
+- `frankgateway.routes.extra` → `frankgateway.instances.<class>.routes`. The
+  render fails, naming the key, if the old one is still set.
 - The five routes the chart used to ship (BAG, KVK×3, BRP) are **no longer
   applied by the chart**. Copy them from this page into your values, or the
-  next deploy leaves them as they are in etcd (unlabelled from the chart's point
-  of view they are not, so `seed.prune` would remove them — turn it on only
-  once values are complete).
-- The hook objects were renamed from `frankgateway-<class>-apply-routes` /
-  `-routes` to `-seed`. Hook ConfigMaps are not release-tracked, so the old
-  ones stay behind once: `kubectl -n podiumd delete configmap -l app.kubernetes.io/component=frankgateway-routes`.
+  gateway answers 404 on them.
 
 ## Client certificates from OpenBao (outbound mTLS)
 
-> **Temporary by design — a bridge.**
-> Everything in this section and the next (the `client-cert-sync` CronJob,
-> `openbao-client.lua`, `openbao-consumer-auth.lua`, and the request-time
-> header function for API keys) exists because Frank!Gateway 1.1.0 ran
-> APISIX 3.16, where a `$secret://` reference cannot carry an upstream client
-> certificate and is unsafe for consumer credentials. Frank!Gateway 1.3.1 runs
-> APISIX 3.21, which supports OpenBao references for both certificates and API
-> keys; once that is tested on a cluster the sync workaround stops: the
-> CronJob and the Lua go, the OpenBao layout
-> (`<mount>/frankgateway/…`) and the reader token stay. Do not build on the Lua
-> modules' interfaces; treat them as a bridge. See
-> [Changing in the next release](frankgateway-BASICS.md#changing-in-the-next-release).
-
 Some external APIs want the gateway to present a client certificate (BRP / Haal
 Centraal with a PKIoverheid certificate, an ESB, KvK production). The
-certificate and key live in **OpenBao and nowhere else**; the chart pulls them
-into an APISIX SSL object that the route references.
+certificate and key live in **OpenBao and nowhere else**; the gateway reads them
+itself, through a reference in the APISIX SSL object that the route names.
 
 ```yaml
 frankgateway:
@@ -258,41 +239,30 @@ frankgateway:
 
 - **OpenBao:** `bao kv put <mount>/frankgateway/client-certs/brp cert=@chain.pem key=@key.pem`
   — `cert` is the PEM leaf plus intermediates, `key` the PEM private key.
-- **Sync:** for every instance with `clientCertificates`, the chart renders a
-  CronJob `frankgateway-<class>-client-cert-sync` (schedule
-  `frankgateway.clientCertSync.schedule`, default every 5 minutes) that reads
-  each path with the gateway's reader token and `PUT`s
-  `/apisix/admin/ssls/client-<name>` (`type: client`) when the certificate
-  changed. The seed Job runs the same sync first, before the routes — APISIX
-  rejects a route whose `client_cert_id` does not exist yet.
-- **Rotation:** `bao kv put` the new material; it is live within one schedule
-  tick, no deploy. Check `kubectl -n podiumd get jobs | grep client-cert-sync`
-  and the latest one's log (`unchanged`, or `ssls/client-brp -> 200`).
-- **Failure:** if OpenBao cannot be read and an SSL object already exists, the
-  sync keeps it and exits 2 — a retained failed CronJob run, and at deploy time
-  a warning rather than a failed install. No object to fall back on is a hard
-  failure, and the dependent route is rejected: nothing is served with a
-  missing certificate.
+- **Reading:** the SSL object `client-<name>` holds two references,
+  `$secret://openbao/gateway/<path>/cert` and `…/key`. The gateway resolves them
+  with its reader token when it opens a connection to the upstream.
+- **Rotation:** `bao kv put` the new material; it is live within about
+  10 minutes (two caches of 5 minutes each), no deploy and no restart. Until
+  then the old and the new certificate are used side by side.
+- **Failure:** while OpenBao cannot be read, a pod that has read the certificate
+  before keeps using it, for as long as it runs. A pod that never read it, for
+  example one that started during the outage, cannot present a certificate: the
+  route answers an error and the log names the path. The other routes keep
+  working, and the deploy does not fail on it.
 - **Validation:** a route whose `client_cert_id` names no `clientCertificates`
   entry of its instance fails the render.
 
-### Why a sync job and not `$secret://`
+### Why the chart ships its own secret readers
 
-On APISIX 3.16 (Frank!Gateway 1.1.0), a `$secret://` reference cannot carry
-a certificate the gateway presents to an upstream — it is not resolved in
-`upstream.tls.client_cert`/`client_key` or through `client_cert_id`. The exact
-coverage is in
-[`frankgateway-BASICS.md`](frankgateway-BASICS.md#why-the-certificate-is-not-fetched-from-openbao-like-the-api-keys-are).
+APISIX's built-in `vault` reader expects the answer of a kv **v1** engine. The
+OpenBao this chart configures uses kv **v2**, where the values sit one level
+deeper, so the built-in reader finds nothing. APISIX loads a reader by name, and
+the chart adds two in `files/frankgateway/secret/`: `openbao` (kv v1 and v2,
+through `openbao-client.lua`) for client certificates, and `file` for the
+mounted server certificate.
 
 ## Consumer identities from OpenBao (inbound)
-
-> **Temporary by design** — see the note at the top of the previous section.
-> `openbao-consumer-auth.lua` is retired in the next release, along with the
-> rest of the workaround. One behaviour of it must survive the replacement:
-> the validity-period check on the client certificate (`validity`, IN-3445,
-> decided on IN-3411). The front door does not check it, so the replacement
-> Frank!Gateway OpenBao integration has to, or an expired certificate keeps
-> its access until someone removes the fingerprint.
 
 External parties authenticate to the inway with a **client certificate**. The
 front door terminates TLS, which proves the caller holds the certificate's
@@ -353,7 +323,7 @@ frankgateway:
   unreadable or not the one the fingerprint names (`error` in the body says
   which), 503 when OpenBao is unreachable and no last-good list is within
   `stale_ttl`. On success the upstream receives `X-Consumer-Username`, and
-  the JSON access log carries it as `consumer`. The seed Job's global rule
+  the JSON access log carries it as `consumer`. The global rule
   `clear-consumer-username` removes a caller's own `X-Consumer-Username` on
   every route first, so the header and the log field only ever name a
   consumer the gateway authenticated; without an auth plugin `consumer` is
@@ -413,13 +383,10 @@ changes for mTLS traffic; only the headers are new. Because the gateway sets
 them on every request, a caller cannot forge one — provided the inway is not
 reachable by any other path.
 
-### Why not APISIX consumers with `$secret://` keys
+### Why not APISIX consumers with `key-auth`
 
-It would be the idiomatic way, and it is the way to go now that Frank!Gateway
-1.3.1 runs APISIX 3.21 (from 3.18 on), once it is tested on a cluster. On 3.16
-the consumer path caches a resolved key for up to an hour,
-and a failed OpenBao read leaves the literal `$secret://…` string as the key —
-silently. `key-auth` on the fingerprint header would also accept the same value
-from the `?apikey=` query string, which cannot be disabled, and a fingerprint is
-public. The request-time Lua fails closed, refreshes in 300 s, and reads only
-the header it is told to.
+`key-auth` on the fingerprint header would also accept the same value from the
+`?apikey=` query string, and a fingerprint is public. It has no check on the
+certificate's validity period, and adding a consumer would need a deploy. The
+request-time Lua reads only the header it is told to, fails closed, and picks up
+a change in OpenBao within 300 s.
