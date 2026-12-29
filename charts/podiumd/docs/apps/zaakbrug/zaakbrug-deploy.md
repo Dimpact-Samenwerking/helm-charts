@@ -31,6 +31,31 @@ required before the console comes up cleanly and redirects to Keycloak.
 
 ---
 
+## Exposure (since 4.11.0)
+
+ZaakBrug's console and Frank!Framework's management servlets have no login,
+so ZaakBrug is never reachable from outside:
+
+- The render fails when `zaakbrug.ingress.enabled` is `true`.
+- Other systems reach ZaakBrug's SOAP endpoints through Frank!Gateway. The
+  render fails when a Frank!Gateway route to ZaakBrug's Service has a `uri` or
+  `uris` entry with `*`; give each SOAP endpoint its exact path.
+- With `networkPolicies.enabled`, the policy `podiumd-zaakbrug` lets only
+  Frank!Gateway pods reach port 8080. Add other callers under
+  `networkPolicies.protectBackends.extraFrom.zaakbrug`.
+- Open the console with `kubectl port-forward`:
+
+  ```bash
+  kubectl --context "$CTX" -n "$NS" port-forward svc/podiumd-zaakbrug 8080:80
+  ```
+
+  Then browse to `http://localhost:8080/iaf/gui`.
+
+The console SSO steps below (3a, 5c, 7 and
+[Console login and access](#console-login-and-access)) describe a console with
+a public hostname. Neither check above can see a route that the cluster
+ingress serves outside this chart, so do not add one for ZaakBrug.
+
 ## 1. Create the database
 
 Create a PostgreSQL database and user on the shared PG server (same pattern as
