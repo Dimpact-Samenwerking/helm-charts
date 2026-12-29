@@ -402,6 +402,12 @@ def render_chart_docs(chart_dir: Path, extra_args: list[str]) -> tuple[RenderedD
     return RenderedDocs(build_resource_locations(result.stdout), split_rendered_by_source(result.stdout)), None
 
 
+def split_own_docs(docs: list[RenderedDoc]) -> tuple[list[RenderedDoc], list[RenderedDoc]]:
+    """(own templates' docs, vendored sub-charts' docs) of a render."""
+    own = [doc for doc in docs if doc[0].startswith(OWN_TEMPLATES_PREFIX)]
+    return own, [doc for doc in docs if not doc[0].startswith(OWN_TEMPLATES_PREFIX)]
+
+
 # (findings or None, error) of a check tool run over own docs.
 type OwnFindingsResult[ResultT] = tuple[list[ResultT] | None, str | None]
 # (friendly, other or None, error) of a check tool run over vendored docs.
@@ -426,8 +432,7 @@ def scan_rendered_chart[OwnFindingT, VendoredFindingT](
     rendered, error = render_chart_docs(chart_dir, extra_args)
     if rendered is None:
         return None, error
-    own_docs = [doc for doc in rendered.docs if doc[0].startswith(OWN_TEMPLATES_PREFIX)]
-    vendored_docs = [doc for doc in rendered.docs if not doc[0].startswith(OWN_TEMPLATES_PREFIX)]
+    own_docs, vendored_docs = split_own_docs(rendered.docs)
     own_real, error = own_findings(own_docs)
     if own_real is None:
         return None, error
