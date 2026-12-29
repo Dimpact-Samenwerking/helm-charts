@@ -128,6 +128,11 @@ spec:
               value: redis-ha
             - name: CR
               value: redis-ha
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "podiumd.redisHa.authSecretName" . }}
+                  key: password
             - name: SENTINELS
               value: {{ $s.size | quote }}
             - name: INTERVAL

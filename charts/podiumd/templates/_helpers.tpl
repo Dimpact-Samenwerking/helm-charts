@@ -1460,22 +1460,21 @@ Usage: {{- $missing := include "podiumd.allowedHostsWithoutClusterName" . | from
 {{- end -}}
 
 {{/*
-podiumd-chart-56: the enabled Maykin apps whose extraEnvVars lacks
-UWSGI_HOOK_MASTER_START. The chart sets it in every app's extraEnvVars, and an
-environment's own list replaces that list, so uWSGI again cuts requests in
-progress on SIGTERM. A string is a template the subchart renders with tpl.
-Usage: {{- $apps := include "podiumd.withoutUwsgiGracefulStop" . | fromYamlArray }}
+The enabled Maykin apps whose extraEnvVars lacks the entry named `name`. The
+chart sets such entries in every app's extraEnvVars, and an environment's own
+list replaces that list. A string is a template the subchart renders with tpl.
+Usage: {{- $apps := include "podiumd.appsWithoutExtraEnv" (dict "root" . "name" "UWSGI_HOOK_MASTER_START") | fromYamlArray }}
 */}}
-{{- define "podiumd.withoutUwsgiGracefulStop" -}}
+{{- define "podiumd.appsWithoutExtraEnv" -}}
 {{- $out := list -}}
-{{- range $comp := include "podiumd.setupConfigurationComponents" . | fromYamlArray -}}
-{{- if include "podiumd.dependencyEnabled" (index $.Values $comp | default dict) -}}
-{{- $envs := (index $.Subcharts $comp).Values.extraEnvVars | default list -}}
+{{- range $comp := include "podiumd.setupConfigurationComponents" .root | fromYamlArray -}}
+{{- if include "podiumd.dependencyEnabled" (index $.root.Values $comp | default dict) -}}
+{{- $envs := (index $.root.Subcharts $comp).Values.extraEnvVars | default list -}}
 {{- $found := false -}}
 {{- if kindIs "string" $envs -}}
-{{- $found = contains "UWSGI_HOOK_MASTER_START" $envs -}}
+{{- $found = contains $.name $envs -}}
 {{- else -}}
-{{- range $envs -}}{{- if eq (toString .name) "UWSGI_HOOK_MASTER_START" -}}{{- $found = true -}}{{- end -}}{{- end -}}
+{{- range $envs -}}{{- if eq (toString .name) $.name -}}{{- $found = true -}}{{- end -}}{{- end -}}
 {{- end -}}
 {{- if not $found -}}{{- $out = append $out $comp -}}{{- end -}}
 {{- end -}}
@@ -1610,6 +1609,42 @@ Usage: {{ include "podiumd.maykinConfigJob" (dict "root" $ "alias" "openzaak") }
 {{- end -}}
 
 {{/*
+The pod spec of one Maykin app's web Deployment, from the sub-chart's own
+templates/deployment.yaml rendered with its own context, as YAML. Fails when the
+sub-chart renders no Deployment named after its ConfigMap.
+
+Usage: {{ include "podiumd.maykinWebPod" (dict "root" $ "alias" "openzaak") | fromYaml }}
+*/}}
+{{- define "podiumd.maykinWebPod" -}}
+{{- $sub := index .root.Subcharts .alias -}}
+{{- $name := (include (printf "%s/configmap.yaml" $sub.Template.BasePath) $sub | fromYaml).metadata.name -}}
+{{- $web := dict -}}
+{{- range $doc := regexSplit "(?m)^---\\s*$" (include (printf "%s/deployment.yaml" $sub.Template.BasePath) $sub) -1 -}}
+{{- $d := fromYaml $doc -}}
+{{- if and (eq (toString $d.kind) "Deployment") (eq (toString ($d.metadata | default dict).name) $name) -}}{{- $web = $d -}}{{- end -}}
+{{- end -}}
+{{- if not $web.spec -}}
+{{- fail (printf "no web Deployment %q in the %s sub-chart; update podiumd.maykinWebPod in templates/_helpers.tpl" $name .alias) -}}
+{{- end -}}
+{{- toYaml $web.spec.template.spec -}}
+{{- end -}}
+
+{{/*
+The env of one Maykin app's web container (podiumd.maykinWebPod) without the
+names in "skip", as a YAML list: a Job that runs manage.py in the app's image
+then gets the app's settings, Redis password included, as the web pods do.
+
+Usage: {{ include "podiumd.maykinWebEnv" (dict "root" $ "alias" "openforms" "skip" (list "OTEL_SERVICE_NAME")) | nindent 8 }}
+*/}}
+{{- define "podiumd.maykinWebEnv" -}}
+{{- $env := list -}}
+{{- range (index (include "podiumd.maykinWebPod" . | fromYaml).containers 0).env | default list -}}
+{{- if not (has (toString .name) $.skip) -}}{{- $env = append $env . -}}{{- end -}}
+{{- end -}}
+{{- with $env -}}{{- toYaml . -}}{{- end -}}
+{{- end -}}
+
+{{/*
 Whether the Job that imports the podiumd realm is rendered, and its name. The name ends in a
 short checksum of the realm ConfigMap, the Job's pod template (it cannot change while the
 previous run's Job exists) plus every resolved client secret
@@ -1645,6 +1680,35 @@ Usage: {{ if include "podiumd.redisHa.sentinel" . }}
 {{- $redisHa := index $redisOperator "redis-ha" | default dict -}}
 {{- if and $redisOperator.enabled $redisHa.enabled (gt (int $redisHa.replicaCount) 1) ($redisHa.sentinel | default dict).enabled -}}
 true
+{{- end -}}
+{{- end -}}
+
+{{/*
+Name of the Secret with the redis-ha password (key `password`). The Maykin
+apps' extraEnvVars in values.yaml name it literally, as a subchart's values
+cannot call a template.
+*/}}
+{{- define "podiumd.redisHa.authSecretName" -}}
+redis-ha-auth
+{{- end -}}
+
+{{/*
+A Redis address from a Maykin app's settings with the redis-ha password in it,
+through the REDIS_PASSWORD variable that the same extraEnvVars list sets first
+(Kubernetes expands $(VAR) in env values). Both forms the apps use:
+host:port/db (CACHE_*, which the app prefixes with redis://) and
+redis://host:port/db (Celery). An address of another Redis, or with
+credentials already, is returned as it is. The subcharts call this from their
+extraEnvVars through tpl.
+Usage: '{{ include "podiumd.redisHa.withPassword" .Values.settings.cache.default }}'
+*/}}
+{{- define "podiumd.redisHa.withPassword" -}}
+{{- $v := toString . -}}
+{{- $bare := trimPrefix "redis://" $v -}}
+{{- if and (hasPrefix "redis-ha-master" $bare) (not (contains "@" $bare)) -}}
+{{- if hasPrefix "redis://" $v }}redis://{{ end }}:$(REDIS_PASSWORD)@{{ $bare }}
+{{- else -}}
+{{- $v -}}
 {{- end -}}
 {{- end -}}
 
