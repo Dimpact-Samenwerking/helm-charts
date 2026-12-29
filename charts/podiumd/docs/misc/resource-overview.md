@@ -30,7 +30,7 @@ PDBs prevent all pods of a workload from being evicted simultaneously during nod
 | Frank!Gateway gateway, dashboard, shim, oauth2-proxy (per instance) | `maxUnavailable: 1` | `frankgateway.podDisruptionBudget` (on by default; only for a workload with more than one replica) |
 | Frank!Gateway etcd | `maxUnavailable: 1` | `frankgateway.etcd.podDisruptionBudget` (on by default, 3 replicas; only with more than one etcd replica) |
 | OpenBao | `maxUnavailable: 1` | OpenBao chart, HA mode |
-| keycloak | `maxUnavailable: 1` | `keycloak.podDisruptionBudget.enabled` (off by default; only with more than one instance) |
+| keycloak | `maxUnavailable: 1` | `keycloak.podDisruptionBudget.enabled` (on by default; only with more than one instance) |
 
 **No PDB:**
 
@@ -49,7 +49,7 @@ A node drain or a cluster-autoscaler scale-down evicts a single-replica pod, and
 | Open Zaak, Open Notificaties, Objecten, Open Klant, Open Formulieren, Open Inwoner | 2 web replicas, PDB | as today | nothing; Celery beat has its own `beat.replicaCount` and stays at 1 |
 | Open Beheer, Open VTB | 2 web replicas, PDB | as today | nothing |
 | Open Archiefbeheer, Referentielijsten | 1 replica, PDB | 2 replicas | nothing known; the PDB protects from the second replica on |
-| Keycloak | 2 instances, no PDB | `keycloak.podDisruptionBudget.enabled: true` | agreement with SSC (podiumd-chart-7) |
+| Keycloak | 2 instances, PDB | as today | nothing |
 | PABC | 1 replica, no PDB | 2 replicas, PDB | shared ASP.NET Data Protection keys (the pabc chart has no setting for them); the chart's PDB selector also matches its migrations Job pod |
 | ITA | 1 replica, no PDB | 2 replicas, PDB | shared ASP.NET Data Protection keys; no PDB template in the ITA chart |
 | ZAC | 1 replica, no PDB | 2 replicas, PDB | ZAC session handling: no session affinity or shared sessions; the zac chart in this release has no PDB template (a later zac chart has one) |
@@ -70,7 +70,7 @@ Resources for the main Keycloak container are set via `spec.resources` in the Ke
 
 > ⚠️ **Increase for production**: Suggested memory request `2Gi`, limit `3Gi` for environments with many realms or high SSO load. CPU limit intentionally not set (burstable).
 
-**PDB**: `maxUnavailable: 1` with `keycloak.podDisruptionBudget.enabled: true` (off by default; only with more than one instance). See [PodDisruptionBudget](#poddisruptionbudget-pdb).
+**PDB**: `maxUnavailable: 1` (`keycloak.podDisruptionBudget.enabled`, on by default; only with more than one instance). See [PodDisruptionBudget](#poddisruptionbudget-pdb).
 
 ### Keycloak Operator
 
