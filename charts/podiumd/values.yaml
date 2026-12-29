@@ -721,9 +721,10 @@ openzaak:
   # replicas, set here so an environment that lowers it does so on purpose
   # (until now 2 came only from the openzaak chart default).
   replicaCount: 2
-  # Spread the web pods over nodes. The openzaak chart uses this affinity for
-  # all its Deployments, so nginx, worker and beat also prefer a node without
-  # a web pod; preferred only, so a single node still schedules everything.
+  # Spread the web pods, and the workers, over nodes. The openzaak chart uses
+  # this affinity for all its Deployments, so every pod, nginx and beat
+  # included, prefers a node without a web pod or a worker; preferred only, so
+  # a single node still schedules everything.
   affinity:
     podAntiAffinity:
       preferredDuringSchedulingIgnoredDuringExecution:
@@ -733,6 +734,12 @@ openzaak:
             labelSelector:
               matchLabels:
                 app.kubernetes.io/name: openzaak
+        - weight: 100
+          podAffinityTerm:
+            topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: openzaak-worker
   configuration:
     enabled: true
     notificatiesAuthorization:
@@ -1049,6 +1056,22 @@ opennotificaties:
   podSecurityContext:
     seccompProfile:
       type: RuntimeDefault
+  # IN-1425: spread the web pods, and the workers, over nodes; see openzaak.affinity.
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: opennotificaties
+        - weight: 100
+          podAffinityTerm:
+            topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: opennotificaties-worker
   # WH-10: maxUnavailable, not the chart default minAvailable 1, so a
   # single-replica environment can still drain its nodes.
   pdb:
@@ -1371,6 +1394,22 @@ objecten:
   podSecurityContext:
     seccompProfile:
       type: RuntimeDefault
+  # IN-1425: spread the web pods, and the workers, over nodes; see openzaak.affinity.
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: objecten
+        - weight: 100
+          podAffinityTerm:
+            topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: objecten-worker
   # WH-10: maxUnavailable, not the chart default minAvailable 1, so a
   # single-replica environment can still drain its nodes.
   pdb:
@@ -1925,6 +1964,22 @@ openklant:
   podSecurityContext:
     seccompProfile:
       type: RuntimeDefault
+  # IN-1425: spread the web pods, and the workers, over nodes; see openzaak.affinity.
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: openklant
+        - weight: 100
+          podAffinityTerm:
+            topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: openklant-worker
   # WH-10: maxUnavailable, not the chart default minAvailable 1, so a
   # single-replica environment can still drain its nodes.
   pdb:
@@ -2111,6 +2166,22 @@ openformulieren:
   podSecurityContext:
     seccompProfile:
       type: RuntimeDefault
+  # IN-1425: spread the web pods, and the workers, over nodes; see openzaak.affinity.
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: openformulieren
+        - weight: 100
+          podAffinityTerm:
+            topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: openformulieren-worker
   # WH-10: maxUnavailable, not the chart default minAvailable 1, so a
   # single-replica environment can still drain its nodes.
   pdb:
@@ -2459,6 +2530,29 @@ openinwoner:
   podSecurityContext:
     seccompProfile:
       type: RuntimeDefault
+  # IN-1425: spread the web pods, and both kinds of worker, over nodes; see
+  # openzaak.affinity.
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: openinwoner
+        - weight: 100
+          podAffinityTerm:
+            topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: openinwoner-worker
+        - weight: 100
+          podAffinityTerm:
+            topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: openinwoner-low-latency-worker
   # WH-10: maxUnavailable, not the chart default minAvailable 1, so a
   # single-replica environment can still drain its nodes.
   pdb:
@@ -3128,6 +3222,16 @@ openbeheer:
     oidcUrl: ""
     # -- Enable PKCE (S256) on the Keycloak client. Keep false: the app cannot send PKCE yet (mozilla-django-oidc-db has no OIDC_USE_PKCE setting, and oidc_use_pkce in configuration.data is not read), so with this on the login fails. See docs/apps/keycloak/keycloak-security-updates.md, PKCE Enforcement.
     pkceEnabled: false
+  # IN-1425: spread the web pods over nodes; see openzaak.affinity.
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: openbeheer
   replicaCount: 2
   image:
     repository: maykinmedia/open-beheer
@@ -3356,8 +3460,9 @@ openvtb:
   podSecurityContext:
     seccompProfile:
       type: RuntimeDefault
-  # Spread the web pods over nodes (hosting standard COMP014.3); preferred
-  # only, so a single node still schedules both.
+  # Spread the web pods, and the workers, over nodes (hosting standard
+  # COMP014.3). The Celery worker and beat get it too; preferred only, so a
+  # single node still schedules everything.
   affinity:
     podAntiAffinity:
       preferredDuringSchedulingIgnoredDuringExecution:
@@ -3367,6 +3472,12 @@ openvtb:
             labelSelector:
               matchLabels:
                 app.kubernetes.io/name: openvtb
+        - weight: 100
+          podAffinityTerm:
+            topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: openvtb-worker
   # -- Measured on johnb00: about 260Mi per pod idle (uWSGI 2 processes x 2 threads); the limit leaves room for load.
   resources:
     requests:
@@ -3619,6 +3730,18 @@ kiss:
   podSecurityContext:
     seccompProfile:
       type: RuntimeDefault
+  # IN-1425: spread the web pods over nodes; preferred only. The component label
+  # leaves out the contact-*-sync CronJob pods, which have the same name label.
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/name: contact
+                app.kubernetes.io/component: web
   image:
     #   repository: "ghcr.io/klantinteractie-servicesysteem/kiss-frontend"
     pullPolicy: IfNotPresent
