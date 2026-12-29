@@ -757,6 +757,9 @@ PodiumD Helm chart
 | openarchiefbeheer.nginx.resources.requests.cpu | string | `"10m"` |  |
 | openarchiefbeheer.nginx.resources.requests.memory | string | `"16Mi"` |  |
 | openarchiefbeheer.otel.disabled | bool | `true` |  |
+| openarchiefbeheer.pdb.create | bool | `true` |  |
+| openarchiefbeheer.pdb.maxUnavailable | int | `1` |  |
+| openarchiefbeheer.pdb.minAvailable | string | `""` |  |
 | openarchiefbeheer.persistence.existingClaim | string | `"openarchiefbeheer"` |  |
 | openarchiefbeheer.persistence.size | string | `"10Gi"` |  |
 | openarchiefbeheer.persistence.storageClassName | string | `"podiumd-standard"` |  |
@@ -907,6 +910,9 @@ PodiumD Helm chart
 | openbeheer.nginx.image.tag | string | `"1.31.11@sha256:5eaa31d10e7c17074c2d5ab0fe71e7a232682ed896e5f909905343b9a3a1ea64"` |  |
 | openbeheer.nginx.resources.requests.cpu | string | `"10m"` |  |
 | openbeheer.nginx.resources.requests.memory | string | `"16Mi"` |  |
+| openbeheer.pdb.create | bool | `true` |  |
+| openbeheer.pdb.maxUnavailable | int | `1` |  |
+| openbeheer.pdb.minAvailable | string | `""` |  |
 | openbeheer.persistence.enabled | bool | `true` |  |
 | openbeheer.persistence.existingClaim | string | `"openbeheer"` |  |
 | openbeheer.persistence.mediaMountSubpath | string | `"openbeheer/media"` |  |
@@ -1267,6 +1273,9 @@ PodiumD Helm chart
 | openvtb.image.repository | string | `"maykinmedia/open-vtb"` |  |
 | openvtb.image.tag | string | `"0.2.0@sha256:b382b2fdeb052994d6a785864f1277bffb2490e61de2a0222ad74379dede2f01"` |  |
 | openvtb.nameOverride | string | `"openvtb"` |  |
+| openvtb.pdb.create | bool | `true` |  |
+| openvtb.pdb.maxUnavailable | int | `1` |  |
+| openvtb.pdb.minAvailable | string | `""` |  |
 | openvtb.persistence.enabled | bool | `true` |  |
 | openvtb.persistence.existingClaim | string | `"openvtb"` |  |
 | openvtb.persistence.mediaMountSubpath | string | `"openvtb/media"` |  |
@@ -1493,6 +1502,9 @@ PodiumD Helm chart
 | referentielijsten.image.pullPolicy | string | `"IfNotPresent"` |  |
 | referentielijsten.image.repository | string | `"maykinmedia/referentielijsten-api"` |  |
 | referentielijsten.image.tag | string | `"0.7.5@sha256:d4d86ff802eec5272724e7f9ad7db3cb32ed667bd268e9b92c07630d8a3325f1"` |  |
+| referentielijsten.pdb.create | bool | `true` |  |
+| referentielijsten.pdb.maxUnavailable | int | `1` |  |
+| referentielijsten.pdb.minAvailable | string | `""` |  |
 | referentielijsten.persistence.enabled | bool | `true` |  |
 | referentielijsten.persistence.existingClaim | string | `"referentielijsten"` |  |
 | referentielijsten.persistence.size | string | `"10Gi"` |  |
