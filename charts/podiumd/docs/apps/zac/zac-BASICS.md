@@ -39,6 +39,19 @@ peak load.
     call to the Solr API or admin UI needs it.
     An external Solr (`zac.solr.url`) needs `zac.solr.username` and
     `zac.solr.password` instead; the render fails without them.
+    Since 4.11.0 the ZooKeeper operator is the infonl chart, podiumd's own
+    dependency `zookeeper-operator`.
+    To restart the ZooKeeper ensemble, roll its StatefulSet
+    (`kubectl --context "$CTX" -n "$NS" rollout restart statefulset/zac-solr-solrcloud-zookeeper`)
+    or delete its pods one at a time, waiting for each to be Ready. The
+    ZookeeperCluster's `spec.triggerRollingRestart` does not work here: the
+    Solr operator owns that resource and reverts the restart annotation the
+    ZooKeeper operator writes, so only one pod is replaced.
+    The ensemble keeps its size in the znode
+    `/zookeeper-operator/zac-solr-solrcloud-zookeeper` (`CLUSTER_SIZE=<n>`) on
+    its volumes. After a reinstall on the old volumes with another replica
+    count, that value is stale, and a pod that stops removes itself from the
+    ensemble. Set the znode to the new replica count before the pods restart.
 
 ## Required resources
 
