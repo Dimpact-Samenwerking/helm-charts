@@ -4309,67 +4309,19 @@ zac:
     # Empty ("") watches ALL namespaces and needs cluster-scoped RBAC — avoided by design.
     # See docs/misc/deploying-to-a-custom-namespace.md.
     watchNamespaces: "podiumd"
-    # -- install crds using https://github.com/pravega/zookeeper-operator/blob/master/charts/zookeeper-operator/templates/zookeeper.pravega.io_zookeeperclusters_crd.yaml
+    # The ZooKeeper operator is podiumd's own dependency since 4.11.0 (top-level
+    # `zookeeper-operator`, the infonl chart); solr-operator's pravega sub-chart is
+    # not rendered (install: false). use: true keeps solr-operator on
+    # ZookeeperCluster objects. ZAC's SolrCloud reads `zookeeper` below for the
+    # ZookeeperCluster that solr-operator creates.
     zookeeper-operator:
-      # podiumd renders the operator itself (templates/zookeeper-operator.yaml),
-      # without the sub-chart's post-install/post-upgrade hook that waits 30 s on
-      # every upgrade (zac-49). use: true keeps solr-operator on ZookeeperCluster.
       install: false
       use: true
-      crd:
-        create: false
-      hooks:
-        # The post-install/upgrade and pre-delete hooks only run sh, kubectl and
-        # grep. global.images.alpineK8s, shared with the redis-ha Jobs, instead of
-        # the sub-chart default lachlanevenson/k8s-kubectl (unofficial, Kubernetes
-        # 1.25, end of life). Environments point hooks.image.repository at their
-        # ACR mirror of alpine/k8s.
-        image: *alpineK8sImage
-        # alpine/k8s has no USER in the image, so run the hooks as nobody. kubectl
-        # cannot write its cache under $HOME=/root then; it works without it and
-        # only skips its discovery cache.
-        securityContext:
-          runAsNonRoot: true
-          runAsUser: 65534
-          runAsGroup: 65534
-          allowPrivilegeEscalation: false
-          capabilities:
-            drop:
-              - ALL
-          seccompProfile:
-            type: RuntimeDefault
-        # Read by podiumd's pre-delete hook Job (templates/zookeeper-operator.yaml);
-        # the sub-chart's own hooks had no resources.
-        resources:
-          requests:
-            cpu: 10m
-            memory: 32Mi
-          limits:
-            cpu: 100m
-            memory: 64Mi
-      # pravega/zookeeper-operator:0.2.15@sha256:b2bc4042fdd8fea6613b04f2f602ba4aff1201e79ba35cd0e2df9f3327111b0e
-      image:
-        #repository:
-        tag: 0.2.15@sha256:b2bc4042fdd8fea6613b04f2f602ba4aff1201e79ba35cd0e2df9f3327111b0e
-      resources:
-        requests:
-          cpu: 50m
-          memory: 64Mi
-        limits:
-          cpu: 200m
-          memory: 128Mi
-      # -- Namespaces to watch for zookeeper-operator. MUST equal the namespace the chart is
-      # deployed into (Helm cannot template values.yaml with `.Release.Namespace`). Default
-      # assumes `podiumd`; override when deploying elsewhere (e.g.
-      # `--set zac.solr-operator.zookeeper-operator.watchNamespace=<namespace>` or
-      # ci/values-namespace-scope.example.yaml). Empty ("") watches ALL namespaces and needs
-      # cluster-scoped RBAC — avoided by design. See docs/misc/deploying-to-a-custom-namespace.md.
-      watchNamespace: "podiumd"
       zookeeper:
-        # pravega/zookeeper:0.2.15@sha256:c498ebfb76a66f038075e2fa6148528d74d31ca1664f3257fdf82ee779eec9c8
+        # ghcr.io/infonl/zookeeper:0.2.17-rc.3@sha256:acd0d930caa0708a59c9ed24c299253d8fc292ce95e21f6f418e82e2486cee11
         image:
-          #repository:
-          tag: 0.2.15@sha256:c498ebfb76a66f038075e2fa6148528d74d31ca1664f3257fdf82ee779eec9c8
+          repository: ghcr.io/infonl/zookeeper
+          tag: 0.2.17-rc.3@sha256:acd0d930caa0708a59c9ed24c299253d8fc292ce95e21f6f418e82e2486cee11
         resources:
           requests:
             cpu: 100m
@@ -4388,6 +4340,51 @@ zac:
     urlExtern: https://open-zaak.example.nl
     clientId: zac
     secret: changeme
+
+# -- ZooKeeper operator for ZAC's Solr: the infonl chart
+# (https://github.com/infonl/zookeeper-operator), a maintained fork of
+# pravega/zookeeper-operator. Rendered when zac.enabled; set
+# zookeeper-operator.enabled to override. It takes over the Deployment
+# `zookeeper-operator` that podiumd rendered itself before 4.11.0 (same name and
+# selector).
+zookeeper-operator:
+  # Same names as before 4.11.0: the Deployment's selector is immutable.
+  fullnameOverride: zookeeper-operator
+  serviceAccount:
+    name: zookeeper-operator
+  # The ZookeeperCluster CRD is cluster-wide and installed by the cluster
+  # administrator together with the Solr CRDs (ZAC chart README), not by Helm.
+  crd:
+    create: false
+  # ghcr.io/infonl/zookeeper-operator:0.2.17-rc.3@sha256:aa0ad530c6e38a5f61e1b61a455e18e6a11b2cebd7e411dd493b631a76eac7db
+  image:
+    repository: ghcr.io/infonl/zookeeper-operator
+    tag: 0.2.17-rc.3@sha256:aa0ad530c6e38a5f61e1b61a455e18e6a11b2cebd7e411dd493b631a76eac7db
+  # -- Namespaces to watch. MUST equal the namespace the chart is deployed into
+  # (Helm cannot template values.yaml with `.Release.Namespace`). Default assumes
+  # `podiumd`; override when deploying elsewhere (e.g.
+  # `--set zookeeper-operator.watchNamespace=<namespace>` or
+  # ci/values-namespace-scope.example.yaml). Empty ("") watches ALL namespaces.
+  # See docs/misc/deploying-to-a-custom-namespace.md.
+  watchNamespace: "podiumd"
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 128Mi
+  hooks:
+    # No post-install/post-upgrade Job: it only checks that the ZookeeperCluster
+    # API answers, which the cluster administrator's CRD install already ensures,
+    # and Helm would wait for it on every upgrade (zac-49). The pre-delete guard
+    # (hooks.delete) stays.
+    postInstallUpgrade: false
+    # The hooks only run sh and kubectl: global.images.alpineK8s, shared with the
+    # redis-ha Jobs. Environments point hooks.image.repository at their ACR
+    # mirror of alpine/k8s. The chart runs them as nobody (65534) with a
+    # read-only root filesystem and sets their resources.
+    image: *alpineK8sImage
 
 zgw-office-addin:
   enabled: true

@@ -12,8 +12,10 @@
 #   7. zac - gotenberg 8.38.1 -> 9.10.2.
 #   8. zac - opa 1.21.3-static -> 1.23.0-static.
 #   9. zac - opentelemetry-collector-contrib 0.161.0 -> 0.166.0.
-#   10. pabc - k8s-wait-for v2.0 -> 2.1.7.
-#   11. omc 2.3.1 -> 2.4.3 (chart 0.17.4 -> 0.18.3).
+#   10. zac - zookeeper 0.2.15 -> 0.2.17-rc.3.
+#   11. zookeeper-operator 0.2.17-rc.3 (new).
+#   12. pabc - k8s-wait-for v2.0 -> 2.1.7.
+#   13. omc 2.3.1 -> 2.4.3 (chart 0.17.4 -> 0.18.3).
 #
 # See docs/_UPGRADE_PATHS/4.10.5-to-4.11.0-upgrade.md for the operator upgrade notes.
 #
@@ -70,6 +72,17 @@
   url: docker.io/otel/opentelemetry-collector-contrib
   version: "0.166.0"
   digest: "sha256:3e18fe04181de50bdd72e23ad4a4d6214b54351e63d496f1c58127cc4541ad7f"
+#   sidecar: zac - zookeeper 0.2.15 -> 0.2.17-rc.3
+- name: infonl/zookeeper
+  url: ghcr.io/infonl/zookeeper
+  version: "0.2.17-rc.3"
+  digest: "sha256:acd0d930caa0708a59c9ed24c299253d8fc292ce95e21f6f418e82e2486cee11"
+
+# zookeeper-operator 0.2.17-rc.3 (new)
+- name: infonl/zookeeper-operator
+  url: ghcr.io/infonl/zookeeper-operator
+  version: "0.2.17-rc.3"
+  digest: "sha256:aa0ad530c6e38a5f61e1b61a455e18e6a11b2cebd7e411dd493b631a76eac7db"
 
 #   sidecar: pabc - k8s-wait-for v2.0 -> 2.1.7
 - name: reportportal/k8s-wait-for

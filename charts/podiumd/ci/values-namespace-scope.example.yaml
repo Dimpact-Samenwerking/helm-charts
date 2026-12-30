@@ -30,7 +30,7 @@
 #   helm upgrade --install podiumd charts/podiumd -f <your-env-values>.yaml -n "$NS" \
 #     --set "eck-operator.managedNamespaces={$NS}" \
 #     --set "zac.solr-operator.watchNamespaces=$NS" \
-#     --set "zac.solr-operator.zookeeper-operator.watchNamespace=$NS"
+#     --set "zookeeper-operator.watchNamespace=$NS"
 #
 # If you deploy to the `podiumd` namespace you do NOT need this file — the defaults already match.
 
@@ -41,5 +41,6 @@ eck-operator:
 zac:
   solr-operator:
     watchNamespaces: "<namespace>"
-    zookeeper-operator:
-      watchNamespace: "<namespace>"
+
+zookeeper-operator:
+  watchNamespace: "<namespace>"

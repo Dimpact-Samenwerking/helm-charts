@@ -73,6 +73,13 @@ dependencies:
     condition: zac.enabled
     tags:
       - zaak
+  # ZooKeeper operator for ZAC's Solr (infonl fork of pravega/zookeeper-operator,
+  # which is unmaintained). Rendered when zac.enabled, unless an environment sets
+  # zookeeper-operator.enabled.
+  - name: zookeeper-operator
+    version: 0.2.17-rc.3
+    repository: "oci://ghcr.io/infonl/charts"
+    condition: zookeeper-operator.enabled,zac.enabled
   - name: zaakbrug
     version: 2.3.38
     repository: "https://wearefrank.github.io/charts"

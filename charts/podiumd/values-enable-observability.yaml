@@ -88,9 +88,9 @@ zac:
     annotations:
       prometheus.io/port: "8080"
       prometheus.io/path: /metrics
-    # Zookeeper Operator: no scrape annotations. infonl/zookeeper-operator binds
-    # its metrics to 127.0.0.1:6000 (--metrics-bind-address), so they are not
-    # reachable from outside the pod, and its chart cannot pass that flag.
+    # Zookeeper Operator (top-level zookeeper-operator since 4.11.0): no scrape
+    # annotations. The infonl chart binds its metrics to 127.0.0.1:6000
+    # (metricsBindAddress), so they are not reachable from outside the pod.
 
 # ---------------------------------------------------------------------------
 # Keycloak — two-part wiring:

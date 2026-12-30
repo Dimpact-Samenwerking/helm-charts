@@ -29,6 +29,7 @@ PodiumD Helm chart
 | https://helm.elastic.co | eck-operator | 3.5.0 |
 | https://openbao.github.io/openbao-helm | openbao | 0.30.9 |
 | https://wearefrank.github.io/charts | zaakbrug | 2.3.38 |
+| oci://ghcr.io/infonl/charts | zookeeper-operator | 0.2.17-rc.3 |
 | oci://ghcr.io/interne-taak-afhandeling | ita(internetaakafhandeling) | 3.3.4 |
 | oci://ghcr.io/klantinteractie-servicesysteem | kiss(kiss-chart) | 3.3.0 |
 | oci://ghcr.io/platform-autorisatie-beheer-component | pabc(pabc) | 2.1.0 |
@@ -1663,8 +1664,14 @@ PodiumD Helm chart
 | zac.solr-operator.solr.resources.requests.cpu | string | `"500m"` |  |
 | zac.solr-operator.solr.resources.requests.memory | string | `"512Mi"` |  |
 | zac.solr-operator.watchNamespaces | string | `"podiumd"` | Namespaces to watch for solr-operator. MUST equal the namespace the chart is deployed into (Helm cannot template values.yaml with `.Release.Namespace`). Default assumes `podiumd`; override when deploying elsewhere (e.g. `--set zac.solr-operator.watchNamespaces=<namespace>` or ci/values-namespace-scope.example.yaml). Empty ("") watches ALL namespaces and needs cluster-scoped RBAC — avoided by design. See docs/misc/deploying-to-a-custom-namespace.md. |
-| zac.solr-operator.zookeeper-operator | object | `{"crd":{"create":false},"hooks":{"image":{"repository":"docker.io/alpine/k8s","tag":"1.38.0@sha256:458c9a0c7d1d2b41405b932f03a55d0564b303d29ef65b6e7fbfdd0c989b47a9"},"resources":{"limits":{"cpu":"100m","memory":"64Mi"},"requests":{"cpu":"10m","memory":"32Mi"}},"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"runAsGroup":65534,"runAsNonRoot":true,"runAsUser":65534,"seccompProfile":{"type":"RuntimeDefault"}}},"image":{"tag":"0.2.15@sha256:b2bc4042fdd8fea6613b04f2f602ba4aff1201e79ba35cd0e2df9f3327111b0e"},"install":false,"resources":{"limits":{"cpu":"200m","memory":"128Mi"},"requests":{"cpu":"50m","memory":"64Mi"}},"use":true,"watchNamespace":"podiumd","zookeeper":{"image":{"tag":"0.2.15@sha256:c498ebfb76a66f038075e2fa6148528d74d31ca1664f3257fdf82ee779eec9c8"},"resources":{"limits":{"cpu":"500m","memory":"512Mi"},"requests":{"cpu":"100m","memory":"256Mi"}},"storage":{"reclaimPolicy":"Retain"}}}` | install crds using https://github.com/pravega/zookeeper-operator/blob/master/charts/zookeeper-operator/templates/zookeeper.pravega.io_zookeeperclusters_crd.yaml |
-| zac.solr-operator.zookeeper-operator.watchNamespace | string | `"podiumd"` | Namespaces to watch for zookeeper-operator. MUST equal the namespace the chart is deployed into (Helm cannot template values.yaml with `.Release.Namespace`). Default assumes `podiumd`; override when deploying elsewhere (e.g. `--set zac.solr-operator.zookeeper-operator.watchNamespace=<namespace>` or ci/values-namespace-scope.example.yaml). Empty ("") watches ALL namespaces and needs cluster-scoped RBAC — avoided by design. See docs/misc/deploying-to-a-custom-namespace.md. |
+| zac.solr-operator.zookeeper-operator.install | bool | `false` |  |
+| zac.solr-operator.zookeeper-operator.use | bool | `true` |  |
+| zac.solr-operator.zookeeper-operator.zookeeper.image.repository | string | `"ghcr.io/infonl/zookeeper"` |  |
+| zac.solr-operator.zookeeper-operator.zookeeper.image.tag | string | `"0.2.17-rc.3@sha256:acd0d930caa0708a59c9ed24c299253d8fc292ce95e21f6f418e82e2486cee11"` |  |
+| zac.solr-operator.zookeeper-operator.zookeeper.resources.limits.cpu | string | `"500m"` |  |
+| zac.solr-operator.zookeeper-operator.zookeeper.resources.limits.memory | string | `"512Mi"` |  |
+| zac.solr-operator.zookeeper-operator.zookeeper.resources.requests.cpu | string | `"100m"` |  |
+| zac.solr-operator.zookeeper-operator.zookeeper.resources.requests.memory | string | `"256Mi"` |  |
 | zac.solr-operator.zookeeper-operator.zookeeper.storage.reclaimPolicy | string | `"Retain"` | Retain PVCs when the operator scales down ZooKeeper (e.g. during node rotation). The default "Delete" causes the operator to destroy PVC data on scale-down, which prevents the cluster from recovering quorum after a node replacement event. |
 | zac.solr.password | string | `""` | Basic auth password of the external Solr; required when url is set. |
 | zac.solr.url | string | `""` | URL of an external Solr, instead of the solr-operator managed one. |
@@ -1691,3 +1698,5 @@ PodiumD Helm chart
 | zgw-office-addin.frontend.resources.requests.cpu | string | `"50m"` |  |
 | zgw-office-addin.frontend.resources.requests.memory | string | `"64Mi"` |  |
 | zgw-office-addin.fullnameOverride | string | `"zgw-office-addin"` |  |
+| zookeeper-operator | object | `{"crd":{"create":false},"fullnameOverride":"zookeeper-operator","hooks":{"image":{"repository":"docker.io/alpine/k8s","tag":"1.38.0@sha256:458c9a0c7d1d2b41405b932f03a55d0564b303d29ef65b6e7fbfdd0c989b47a9"},"postInstallUpgrade":false},"image":{"repository":"ghcr.io/infonl/zookeeper-operator","tag":"0.2.17-rc.3@sha256:aa0ad530c6e38a5f61e1b61a455e18e6a11b2cebd7e411dd493b631a76eac7db"},"resources":{"limits":{"cpu":"200m","memory":"128Mi"},"requests":{"cpu":"50m","memory":"64Mi"}},"serviceAccount":{"name":"zookeeper-operator"},"watchNamespace":"podiumd"}` | ZooKeeper operator for ZAC's Solr: the infonl chart (https://github.com/infonl/zookeeper-operator), a maintained fork of pravega/zookeeper-operator. Rendered when zac.enabled; set zookeeper-operator.enabled to override. It takes over the Deployment `zookeeper-operator` that podiumd rendered itself before 4.11.0 (same name and selector). |
+| zookeeper-operator.watchNamespace | string | `"podiumd"` | Namespaces to watch. MUST equal the namespace the chart is deployed into (Helm cannot template values.yaml with `.Release.Namespace`). Default assumes `podiumd`; override when deploying elsewhere (e.g. `--set zookeeper-operator.watchNamespace=<namespace>` or ci/values-namespace-scope.example.yaml). Empty ("") watches ALL namespaces. See docs/misc/deploying-to-a-custom-namespace.md. |

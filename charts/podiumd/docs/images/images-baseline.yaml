@@ -207,15 +207,25 @@
   version: "9.11.0-slim"
   digest: "sha256:ad318c4407aef2f1a860b5886026818ca86ade57f99536bb87c15564a0aa77de"
 
+- name: infonl/zookeeper
+  url: ghcr.io/infonl/zookeeper
+  version: "0.2.17-rc.3"
+  digest: "sha256:acd0d930caa0708a59c9ed24c299253d8fc292ce95e21f6f418e82e2486cee11"
+
 - name: pravega/zookeeper-operator
   url: docker.io/pravega/zookeeper-operator
   version: "0.2.15"
   digest: "sha256:b2bc4042fdd8fea6613b04f2f602ba4aff1201e79ba35cd0e2df9f3327111b0e"
 
-- name: pravega/zookeeper
-  url: docker.io/pravega/zookeeper
-  version: "0.2.15"
-  digest: "sha256:c498ebfb76a66f038075e2fa6148528d74d31ca1664f3257fdf82ee779eec9c8"
+- name: lachlanevenson/k8s-kubectl
+  url: docker.io/lachlanevenson/k8s-kubectl
+  version: "v1.25.4"
+  digest: "sha256:af5cea3f2e40138df90660c0c073d8b1506fb76c8602a9f48aceb5f4fb052ddc"
+
+- name: infonl/zookeeper-operator
+  url: ghcr.io/infonl/zookeeper-operator
+  version: "0.2.17-rc.3"
+  digest: "sha256:aa0ad530c6e38a5f61e1b61a455e18e6a11b2cebd7e411dd493b631a76eac7db"
 
 - name: infonl/zgw-office-addin-frontend
   url: ghcr.io/infonl/zgw-office-addin-frontend

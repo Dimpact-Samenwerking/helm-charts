@@ -547,13 +547,34 @@
 {{- fail (printf "%s is removed: PKCE (S256) is required on this Keycloak client since 4.11.0 and has no opt-out. Remove %s from the environment values. See \"Reference: PKCE for KISS, ITA and PABC\" in docs/_UPGRADE_PATHS/4.10.2-to-4.11.0-upgrade.md" $path $path) -}}
 {{- end -}}
 {{- end -}}
+{{- /* 4.11.0: the ZooKeeper operator is podiumd's own dependency (top-level
+     zookeeper-operator, the infonl chart). Its settings under
+     zac.solr-operator.zookeeper-operator are no longer read. Helm merges the
+     ZAC chart's defaults into that path, so fail only on a value that differs
+     from them: an environment's mirror, resources, scheduling or watchNamespace
+     would otherwise be dropped without a word. */ -}}
+{{- if .Values.zac.enabled -}}
+{{- $zkOld := dig "solr-operator" "zookeeper-operator" (dict) .Values.zac -}}
+{{- $zkMoved := list -}}
+{{- $zkImg := $zkOld.image | default dict -}}
+{{- if or (ne (toString ($zkImg.repository | default "pravega/zookeeper-operator")) "pravega/zookeeper-operator") (not (hasPrefix "0.2.15" (toString ($zkImg.tag | default "0.2.15")))) -}}{{- $zkMoved = append $zkMoved "image" -}}{{- end -}}
+{{- $zkHookImg := dig "hooks" "image" (dict) $zkOld -}}
+{{- if ne (toString ($zkHookImg.repository | default "lachlanevenson/k8s-kubectl")) "lachlanevenson/k8s-kubectl" -}}{{- $zkMoved = append $zkMoved "hooks" -}}{{- end -}}
+{{- if ne (toString ($zkOld.watchNamespace | default "default")) "default" -}}{{- $zkMoved = append $zkMoved "watchNamespace" -}}{{- end -}}
+{{- range $k := list "resources" "nodeSelector" "affinity" "tolerations" "labels" "annotations" -}}
+{{- if index $zkOld $k -}}{{- $zkMoved = append $zkMoved $k -}}{{- end -}}
+{{- end -}}
+{{- if $zkMoved -}}
+{{- fail (printf "zac.solr-operator.zookeeper-operator.{%s} is no longer read since 4.11.0: move it to zookeeper-operator.* (scripts/migrate-zookeeper-operator-values-4.11.0.py does that). See \"ZooKeeper operator from infonl\" in docs/_UPGRADE_PATHS/4.10.5-to-4.11.0-upgrade.md" (join ", " $zkMoved)) -}}
+{{- end -}}
+{{- end -}}
 {{- /* ZooKeeper operator hooks: 4.10.0 pins alpine/k8s 1.37.1 by tag. An
      environment that still overrides the repository with its mirror of the old
      lachlanevenson/k8s-kubectl gets <mirror>/k8s-kubectl:1.37.1@sha256:..., which
      does not exist: the hook Job fails to pull and the helm upgrade fails. */ -}}
-{{- $zkHooksImage := dig "solr-operator" "zookeeper-operator" "hooks" "image" (dict) (.Values.zac | default dict) -}}
+{{- $zkHooksImage := dig "hooks" "image" (dict) (index .Values "zookeeper-operator" | default dict) -}}
 {{- if and .Values.zac.enabled (regexMatch "(^|/)k8s-kubectl$" (toString ($zkHooksImage.repository | default ""))) (not (hasPrefix "v" (toString ($zkHooksImage.tag | default "")))) -}}
-{{- fail (printf "zac.solr-operator.zookeeper-operator.hooks.image.repository is %q, the old k8s-kubectl image, but 4.10.0 pins alpine/k8s %s. Point it at the same registry's alpine/k8s (scripts/migrate-zookeeper-hooks-image-4.10.0.py does that), and mirror alpine/k8s:1.37.1 by digest. See \"alpine/k8s: set the ACR mirror on all three image paths\" in docs/_UPGRADE_PATHS/4.9.5-to-4.10.0-upgrade.md" (toString $zkHooksImage.repository) (toString $zkHooksImage.tag)) -}}
+{{- fail (printf "zookeeper-operator.hooks.image.repository is %q, the old k8s-kubectl image, but 4.10.0 pins alpine/k8s %s. Point it at the same registry's alpine/k8s (scripts/migrate-zookeeper-hooks-image-4.10.0.py does that), and mirror alpine/k8s:1.37.1 by digest. See \"alpine/k8s: set the ACR mirror on all three image paths\" in docs/_UPGRADE_PATHS/4.9.5-to-4.10.0-upgrade.md" (toString $zkHooksImage.repository) (toString $zkHooksImage.tag)) -}}
 {{- end -}}
 {{- /* OMC's Berichtenbox (MOBB) scenario downloads a bericht's bijlagen from
      the Documenten API. Without the endpoint OMC sends the bericht without

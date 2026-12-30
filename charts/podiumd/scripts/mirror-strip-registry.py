@@ -108,8 +108,8 @@ LEGACY_UPSTREAM: dict[str, str] = {
     "python": "docker.io/library/python",
     "postgres": "docker.io/library/postgres",
     "alpine": "docker.io/library/alpine",
-    "zookeeper": "docker.io/pravega/zookeeper",
-    "zookeeper-operator": "docker.io/pravega/zookeeper-operator",
+    "zookeeper": "ghcr.io/infonl/zookeeper",
+    "zookeeper-operator": "ghcr.io/infonl/zookeeper-operator",
 }
 
 DEFAULT_REGISTRY = "acrprodmgmt.azurecr.io"
