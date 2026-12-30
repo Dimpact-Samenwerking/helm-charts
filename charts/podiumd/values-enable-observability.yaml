@@ -93,19 +93,12 @@ zac:
     # reachable from outside the pod, and its chart cannot pass that flag.
 
 # ---------------------------------------------------------------------------
-# Keycloak — two-part wiring:
-#   1. keycloak-operator.enableServiceMonitor (default true since 4.10.0) grants
-#      RBAC so the operator can create the ServiceMonitor (see
-#      templates/keycloak-operator-servicemonitor-rbac.yaml); set here explicitly.
-#   2. keycloak.serviceMonitor renders spec.serviceMonitor on the Keycloak CR,
-#      which the operator uses as its cue to generate the actual ServiceMonitor
-#      for the Keycloak pods (port 9000, /metrics, enabled via additionalOptions
-#      metrics-enabled: true in values.yaml).
-# Requires the keycloak-cr.yaml template to pass spec.serviceMonitor through.
+# Keycloak: keycloak.serviceMonitor renders spec.serviceMonitor on the
+# Keycloak CR, which the operator uses as its cue to generate the actual
+# ServiceMonitor for the Keycloak pods (port 9000, /metrics, enabled via
+# additionalOptions metrics-enabled: true in values.yaml). The operator's RBAC
+# for it is always there (charts/podiumd-keycloak-operator).
 # ---------------------------------------------------------------------------
-
-keycloak-operator:
-  enableServiceMonitor: true
 
 keycloak:
   serviceMonitor:

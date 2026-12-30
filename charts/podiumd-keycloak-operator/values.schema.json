@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "description": "Unknown keys fail the render: they include the keys of the adfinis keycloak-operator chart that PodiumD 4.11.0 replaced (fullnameOverride, nameOverride, serviceAccount, keycloak, operator.enabled, operator.serviceAccount, operator.roles, enableServiceMonitor).",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "global": {"type": "object"},
+    "enabled": {"type": "boolean"},
+    "jobs": {"type": "object"},
+    "imagePullSecrets": {"type": "array"},
+    "operator": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "replicaCount": {"type": "integer"},
+        "image": {"$ref": "#/definitions/image"},
+        "config": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {"keycloakImage": {"$ref": "#/definitions/image"}}
+        },
+        "deploymentAnnotations": {"type": "object"},
+        "podAnnotations": {"type": "object"},
+        "podSecurityContext": {"type": "object"},
+        "securityContext": {"type": "object"},
+        "resources": {"type": "object"},
+        "nodeSelector": {"type": "object"},
+        "podTopologySpreadConstraints": {"type": "array"},
+        "tolerations": {"type": "array"},
+        "affinity": {"type": "object"},
+        "service": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "type": {"type": "string"},
+            "port": {"type": "integer"}
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repository": {"type": "string"},
+        "pullPolicy": {"type": "string"},
+        "tag": {"type": "string"},
+        "sha": {"type": "string", "pattern": "^([0-9a-f]{64})?$"}
+      }
+    }
+  }
+}

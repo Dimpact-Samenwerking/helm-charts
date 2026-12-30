@@ -203,10 +203,10 @@ repository, tag, and sha. `sha` is a separate digest field (rather than
 embedded in `tag` as "tag@sha256:digest") for an image object that needs
 to share its repository/tag/digest with another image object of a
 DIFFERENT shape via YAML anchor/alias (e.g. keycloak.image aliasing
-keycloak-operator's own operator.config.keycloakImage, which the adfinis
-chart's own template already renders as "tag@sha256:{{ .sha }}" using a
-split field — embedding the digest in .tag there too would produce an
-invalid double digest). Absent/empty for every other image object in
+keycloak-operator's operator.config.keycloakImage, which the
+podiumd-keycloak-operator chart renders as "tag@sha256:<sha>" from a split
+field — embedding the digest in .tag there too would produce an invalid
+double digest). Absent/empty for every other image object in
 this chart, so this branch is a no-op everywhere else.
 Usage: {{ include "podiumd.image" .Values.path.to.image }}
 */}}

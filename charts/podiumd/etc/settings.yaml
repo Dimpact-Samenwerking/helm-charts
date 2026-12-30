@@ -81,6 +81,7 @@ vendor_classification:
 helm_repos:
   # URLs for Chart.yaml "@alias" repository references.
   urls_by_alias:
+    # Only in upgrade baselines before 4.11.0 (keycloak-operator).
     "adfinis": "https://charts.adfinis.com"
     "wiremind": "https://wiremind.github.io/wiremind-helm-charts"
     "dimpact": "https://Dimpact-Samenwerking.github.io/helm-charts/"
@@ -121,6 +122,9 @@ component_resolution:
     "zgw-office-addin": ["frontend.image", "backend.image"]
     # The operator only; the server is native keycloak's keycloak.image and
     # moves independently. Uses the split "tag:" + "sha:" convention.
+    "podiumd-keycloak-operator": ["operator.image"]
+    # The adfinis chart, by its dependency name, for upgrade baselines before
+    # 4.11.0, which podiumd-keycloak-operator replaced under the same alias.
     "keycloak-operator": ["operator.image"]
     # The bao-config Job runs the same binary and must match the server.
     "openbao": ["server.image", "configuration.job.image"]
