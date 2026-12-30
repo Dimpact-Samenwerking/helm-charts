@@ -319,5 +319,5 @@
 
 - name: openbao/openbao-snapshot-agent
   url: ghcr.io/openbao/openbao-snapshot-agent
-  version: "0.4.5"
-  digest: "sha256:ef2c80770e30bba3fcf4d7911cb829607efcea7e7c1a917210c9fa1ba55a8249"
+  version: "0.5.0"
+  digest: "sha256:2e46a7a265c321dde2988c7e2df8573ad76ed76ca55439caa134dfeda63fdb06"
