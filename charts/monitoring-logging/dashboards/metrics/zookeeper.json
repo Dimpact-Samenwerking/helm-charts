@@ -141,7 +141,7 @@
       "id": 2,
       "type": "stat",
       "title": "Leaders",
-      "description": "Pods that report synced_followers, which only the leader does. Exactly 1 in a healthy ensemble; a single standalone pod reports none.",
+      "description": "Pods that report synced_followers, which only the leader does. Exactly 1 in a healthy ensemble; a single standalone pod reports none. Right after a re-election it can show 2 for up to one scrape interval, until the old leader's series goes stale.",
       "gridPos": {
         "x": 6,
         "y": 0,
@@ -811,7 +811,7 @@
       "id": 14,
       "type": "timeseries",
       "title": "Server uptime",
-      "description": "Time since each ZooKeeper server started; a drop to 0 is a restart. From ZooKeeper's own metrics, so it needs no kube-state-metrics.",
+      "description": "Time since each ZooKeeper server started; a drop to 0 is a pod restart or a leader re-election (ZooKeeper restarts its server in the same process then). From ZooKeeper's own metrics, so it needs no kube-state-metrics.",
       "gridPos": {
         "x": 12,
         "y": 36,
