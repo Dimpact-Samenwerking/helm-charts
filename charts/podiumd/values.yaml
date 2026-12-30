@@ -164,9 +164,9 @@ keycloak:
   # config.keycloakImage aliases below, so the operator's default server
   # image is always this same repository/version/digest; this block
   # therefore stays above keycloak-operator (an alias must follow its
-  # anchor). sha is a separate field, not embedded in tag: the adfinis
-  # template appends it as @sha256:{{ .sha }}, and templates/_helpers.tpl's
-  # "podiumd.image" helper renders it the same way.
+  # anchor). sha is a separate field, not embedded in tag: the
+  # podiumd-keycloak-operator chart appends it as @sha256:<sha>, and
+  # templates/_helpers.tpl's "podiumd.image" helper renders it the same way.
   image:
     registry: ""
     repository: &keycloakImageRepo quay.io/keycloak/keycloak
@@ -331,51 +331,20 @@ keycloak:
 
 keycloak-operator:
   enabled: true
-  # Adfinis Helm chart wrapping the official Keycloak Operator manifests.
-  # Chart: https://charts.adfinis.com / adfinis/keycloak-operator (chart 1.13.1, appVersion 26.7.4)
-  # Note: it appears that the podname automatically appends -operator.
-  # Official operator image: quay.io/keycloak/keycloak-operator:26.8.4
-  # Note: images are deliberately AHEAD of the chart line here — the chart is
-  # 1.13.1 (appVersion 26.7.4). adfinis has published chart 2.0.x (appVersion
-  # 26.8.2), but 2.0 is a breaking restructure (operator templates moved to a
-  # subchart, values and CRDs changed), so it is left out of the 4.10.x line
-  # (IN-3973). Operator + server image pinned to 26.8.4 below for the security
-  # fixes in 26.7.5 to 26.8.4; the operator CRDs come from upstream 26.8.4
-  # (scripts/install-keycloak-operator-crds.sh), not from the chart.
-  # -- Render the write Role and RoleBinding the Keycloak operator needs to manage the
-  # ServiceMonitor for Keycloak metrics (templates/keycloak-operator-servicemonitor-rbac.yaml).
-  # On by default. Set false on a cluster without Prometheus (no monitoring.coreos.com
-  # ServiceMonitor CRD) to leave out that Role. With the CRD installed the Role is rendered
-  # anyway: the operator then manages a ServiceMonitor whatever this value says, and
-  # without the Role the Keycloak CR stays InProgress.
-  enableServiceMonitor: true
-  fullnameOverride: keycloak
+  # The operator comes from charts/podiumd-keycloak-operator (alias
+  # keycloak-operator): upstream's Deployment, RBAC and Service of the pinned
+  # Keycloak version, with PodiumD's hardening. Its other defaults are in that
+  # chart's values.yaml. The operator CRDs come from upstream as well
+  # (scripts/install-keycloak-operator-crds.sh).
   operator:
     # -- Pod-level seccomp for the operator (WH-03).
     podSecurityContext:
       seccompProfile:
         type: RuntimeDefault
-    # -- The operator image runs as uid 1000; enforce non-root (runAsNonRoot audit 2026-10-21).
-    securityContext:
-      runAsNonRoot: true
-      runAsUser: 1000
-      allowPrivilegeEscalation: false
-      capabilities:
-        drop: [ALL]
     image:
       repository: quay.io/keycloak/keycloak-operator
-      # IMPORTANT: do NOT embed @sha256 in this tag. Unlike podiumd's own
-      # `keycloak.image` (which uses the podiumd.image helper, repository:tag),
-      # the adfinis subchart appends its own digest from a SEPARATE `operator.image.sha`
-      # field: `repository:tag@sha256:{{ .sha }}`. Putting @sha256 in the tag
-      # produces an invalid DOUBLE digest (…:26.8.4@sha256:xxx@sha256:xxx).
-      # The chart's bundled default operator.image.sha for 1.13.1 is stale
-      # (doesn't match any manifest under the 26.8.4 tag — it doesn't even
-      # know this tag exists yet), so it's overridden explicitly below with
-      # the real registry digest. To DISABLE digest pinning (e.g. on aks-blue
-      # / ACR-mirror envs where the mirrored digest differs), set
-      # `operator.image.sha: ""`. See
-      # docs/_UPGRADE_PATHS/4.7.3-to-4.7.4-upgrade.md.
+      # No digest in the tag: the digest goes in the separate `sha` field. To
+      # leave the digest out (an ACR mirror with another digest), set `sha: ""`.
       tag: "26.8.4"
       sha: "d3b4c5060e2d654075e078fcfcba27c27e9dfd04e6462a39f5d3b00ae64fdf1f"
     resources:
@@ -386,21 +355,14 @@ keycloak-operator:
         cpu: 500m
         # IN-2233: operator OOMKilled at 256Mi limit (excessive restarts across clusters); raised to 768Mi.
         memory: 768Mi
-    # Default Keycloak SERVER image the operator stamps onto Keycloak CRs it
-    # provisions (RELATED_IMAGE_KEYCLOAK env on the operator Deployment) —
-    # aliases the anchors on podiumd's own `keycloak.image` above, so it is
-    # always the identical repository/tag/sha. Bump keycloak.image, never
-    # this block. The alias also replaces the adfinis subchart's stale
-    # bundled default digest.
-    # NOTE: sha is a SEPARATE field; the template appends it as @sha256:{{ .sha }},
-    # so do NOT embed @sha256 in tag (would produce a double digest).
+    # The Keycloak server image the operator uses for a Keycloak CR without its
+    # own image (RELATED_IMAGE_KEYCLOAK): aliases the anchors on `keycloak.image`
+    # above, so it is always the same image. Bump keycloak.image, never this block.
     config:
       keycloakImage:
         repository: *keycloakImageRepo
         tag: *keycloakImageVersion
         sha: *keycloakImageDigest
-  serviceAccount:
-    create: false
   jobs:
     # -- Keycloak URL used by the realm-import jobs (keycloak-config-cli).
     # Empty = in-cluster service (http://keycloak-service:8080). Set only when

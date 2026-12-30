@@ -8,7 +8,6 @@ PodiumD Helm chart
 
 | Repository | Name | Version |
 |------------|------|---------|
-| @adfinis | keycloak-operator | 1.13.1 |
 | @maykinmedia | openarchiefbeheer | 2.1.0 |
 | @maykinmedia | openbeheer | 0.1.3 |
 | @maykinmedia | openformulieren(openforms) | 2.0.0 |
@@ -26,6 +25,7 @@ PodiumD Helm chart
 | @zgw-office-addin | zgw-office-addin | 0.0.93 |
 | file://../brp-personen-mock | brppersonenmock(brp-personen-mock) | 1.2.10 |
 | file://../mi-data | mi(mi-data) | 1.1.0 |
+| file://../podiumd-keycloak-operator | keycloak-operator(podiumd-keycloak-operator) | 1.0.0 |
 | https://helm.elastic.co | eck-operator | 3.6.0 |
 | https://openbao.github.io/openbao-helm | openbao | 0.30.9 |
 | https://wearefrank.github.io/charts | zaakbrug | 2.3.38 |
@@ -257,9 +257,7 @@ PodiumD Helm chart
 | ita.web.resources.requests.memory | string | `"128Mi"` |  |
 | ita.web.service.port | int | `80` |  |
 | ita.web.service.type | string | `"ClusterIP"` |  |
-| keycloak-operator.enableServiceMonitor | bool | `true` | Render the write Role and RoleBinding the Keycloak operator needs to manage the ServiceMonitor for Keycloak metrics (templates/keycloak-operator-servicemonitor-rbac.yaml). On by default. Set false on a cluster without Prometheus (no monitoring.coreos.com ServiceMonitor CRD) to leave out that Role. With the CRD installed the Role is rendered anyway: the operator then manages a ServiceMonitor whatever this value says, and without the Role the Keycloak CR stays InProgress. |
 | keycloak-operator.enabled | bool | `true` |  |
-| keycloak-operator.fullnameOverride | string | `"keycloak"` |  |
 | keycloak-operator.jobs.configCliResources | object | `{"limits":{"cpu":"2","memory":"512Mi"},"requests":{"cpu":"50m","memory":"256Mi"}}` | Resources for the kc-config-cli containers (Spring Boot JVM app) in import-podiumd-realm and import-master-realm jobs. |
 | keycloak-operator.jobs.ensureOperatorSa.clientSecret | string | `""` |  |
 | keycloak-operator.jobs.ensureOperatorSa.enabled | bool | `true` |  |
@@ -291,8 +289,6 @@ PodiumD Helm chart
 | keycloak-operator.operator.resources.limits.memory | string | `"768Mi"` |  |
 | keycloak-operator.operator.resources.requests.cpu | string | `"100m"` |  |
 | keycloak-operator.operator.resources.requests.memory | string | `"128Mi"` |  |
-| keycloak-operator.operator.securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"runAsNonRoot":true,"runAsUser":1000}` | The operator image runs as uid 1000; enforce non-root (runAsNonRoot audit 2026-10-21). |
-| keycloak-operator.serviceAccount.create | bool | `false` |  |
 | keycloak.additionalOptions[0].name | string | `"health-enabled"` |  |
 | keycloak.additionalOptions[0].value | string | `"true"` |  |
 | keycloak.additionalOptions[1].name | string | `"metrics-enabled"` |  |

@@ -152,6 +152,7 @@ ACCESSOR_CASES = [
         "resolution_image_paths",
         {
             "zgw-office-addin": ["frontend.image", "backend.image"],
+            "podiumd-keycloak-operator": ["operator.image"],
             "keycloak-operator": ["operator.image"],
             "openbao": ["server.image", "configuration.job.image"],
             "internetaakafhandeling": ["web.image", "poller.image"],

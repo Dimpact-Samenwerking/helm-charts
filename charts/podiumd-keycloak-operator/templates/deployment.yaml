@@ -1,0 +1,100 @@
+{{- /*
+Upstream's operator Deployment for the pinned Keycloak version (environment,
+probes, port), with PodiumD's pod settings from values: image with a separate
+digest, security context, resources, node placement. The environment variables
+are upstream's: the default Keycloak image and the namespaces the controllers
+watch (only this one).
+*/ -}}
+{{- $op := .Values.operator }}
+{{- $keycloakImage := include "podiumd-keycloak-operator.image" (dict "image" $op.config.keycloakImage "appVersion" .Chart.AppVersion) }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak-operator
+  labels:
+    {{- include "podiumd-keycloak-operator.labels" . | nindent 4 }}
+  {{- with $op.deploymentAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  replicas: {{ $op.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "podiumd-keycloak-operator.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      {{- with $op.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "podiumd-keycloak-operator.selectorLabels" . | nindent 8 }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "podiumd-keycloak-operator.serviceAccountName" . }}
+      {{- with $op.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      terminationGracePeriodSeconds: 10
+      containers:
+        - name: keycloak-operator
+          image: {{ include "podiumd-keycloak-operator.image" (dict "image" $op.image "appVersion" .Chart.AppVersion) | quote }}
+          imagePullPolicy: {{ $op.image.pullPolicy }}
+          {{- with $op.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          env:
+            - name: KUBERNETES_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: kc.operator.keycloak.image
+              value: {{ $keycloakImage | quote }}
+            - name: RELATED_IMAGE_KEYCLOAK
+              value: {{ $keycloakImage | quote }}
+            {{- range list "KEYCLOAKREALMIMPORTCONTROLLER" "KEYCLOAKSAMLCLIENTCONTROLLER" "KEYCLOAKCONTROLLER" "KEYCLOAKOIDCCLIENTCONTROLLER" }}
+            - name: QUARKUS_OPERATOR_SDK_CONTROLLERS_{{ . }}_NAMESPACES
+              value: JOSDK_WATCH_CURRENT
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          {{- range $probe, $path := dict "livenessProbe" "/q/health/live" "readinessProbe" "/q/health/ready" "startupProbe" "/q/health/started" }}
+          {{ $probe }}:
+            failureThreshold: 3
+            httpGet:
+              path: {{ $path }}
+              port: http
+              scheme: HTTP
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            successThreshold: 1
+            timeoutSeconds: 10
+          {{- end }}
+          {{- with $op.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      {{- with $op.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $op.podTopologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $op.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $op.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

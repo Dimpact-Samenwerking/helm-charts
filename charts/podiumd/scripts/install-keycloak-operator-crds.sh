@@ -6,16 +6,13 @@
 # `keycloakoidcclients` and `keycloaksamlclients`) on the active kubectl context.
 #
 # Background:
-#   Helm auto-installs CRDs from a chart's crds/ directory only on the FIRST
-#   install; `helm upgrade` never touches them. Additionally, in PodiumD 4.7.0
-#   the chart pins `keycloak-operator` to image 26.6.1, but the bundled adfinis
-#   subchart 1.11.4 still ships `v2alpha1` CRDs from appVersion 26.5.6.
-#   Operator 26.6.1 queries `apis/k8s.keycloak.org/v2beta1/...` and crashes
-#   until the cluster has the upstream `v2beta1`-aware CRDs.
+#   Helm installs CRDs from a chart's crds/ directory only on the FIRST
+#   install; `helm upgrade` never touches them. charts/podiumd-keycloak-operator/
+#   crds/ holds upstream's CRDs of the pinned Keycloak version for a fresh
+#   install; on an upgrade to a newer Keycloak this script applies them.
 #
-#   Default mode of this script fetches the upstream Keycloak `v1` CRD manifests
-#   for a given Keycloak version (`v2beta1` storage + `v2alpha1` deprecated/served).
-#   Use `--source chart` to fall back to whatever the adfinis subchart bundles.
+#   It fetches upstream's Keycloak `v1` CRD manifests for a given Keycloak
+#   version (`v2beta1` storage + `v2alpha1` deprecated/served).
 #
 # Usage:
 #   ./install-keycloak-operator-crds.sh [OPTIONS]
@@ -23,20 +20,14 @@
 # Options:
 #   --keycloak-version VER   Upstream Keycloak version to fetch CRDs from
 #                            (default: the chart's Keycloak pin,
-#                            `keycloakImageVersion` in ../values.yaml;
-#                            ignored when --source=chart)
-#   --source upstream|chart  CRD source. Default: upstream
-#                            upstream  -> github.com/keycloak/keycloak-k8s-resources
-#                            chart     -> adfinis helm chart (legacy)
-#   --chart-version VER      adfinis keycloak-operator chart version
-#                            (default: 1.11.4; only used with --source=chart)
+#                            `keycloakImageVersion` in ../values.yaml)
 #   --context NAME           kubectl context (default: current-context)
 #   --dry-run                Print CRDs without applying
 #   -h, --help               Show this help
 #
 # Prerequisites:
 #   - kubectl configured for the target cluster
-#   - curl (for --source=upstream) OR helm 3.x (for --source=chart)
+#   - curl
 #
 # Examples:
 #   # Default: install the upstream CRDs for the chart's Keycloak pin on the
@@ -51,9 +42,6 @@
 #
 #   # Preview without applying
 #   ./install-keycloak-operator-crds.sh --dry-run
-#
-#   # Legacy: pull CRDs from adfinis subchart instead
-#   ./install-keycloak-operator-crds.sh --source chart --chart-version 1.11.4
 
 set -euo pipefail
 
@@ -64,14 +52,8 @@ KEYCLOAK_VERSION=""
 if [[ -f "${VALUES_FILE}" ]]; then
   KEYCLOAK_VERSION=$(sed -nE 's/.*&keycloakImageVersion "?([0-9][0-9.]*)"?.*/\1/p' "${VALUES_FILE}" | head -n1)
 fi
-CHART_VERSION="1.11.4"
-SOURCE="upstream"
 DRY_RUN=false
 KCTX=""
-
-REPO_NAME="adfinis"
-REPO_URL="https://charts.adfinis.com"
-CHART_NAME="keycloak-operator"
 
 UPSTREAM_BASE="https://raw.githubusercontent.com/keycloak/keycloak-k8s-resources"
 CRD_FILES=(
@@ -94,8 +76,6 @@ usage() {
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --keycloak-version) KEYCLOAK_VERSION="$2"; shift 2 ;;
-    --source)           SOURCE="$2"; shift 2 ;;
-    --chart-version)    CHART_VERSION="$2"; shift 2 ;;
     --context)          KCTX="$2"; shift 2 ;;
     --dry-run)          DRY_RUN=true; shift ;;
     -h|--help)          usage ;;
@@ -107,13 +87,8 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if [[ "${SOURCE}" == "upstream" && -z "${KEYCLOAK_VERSION}" ]]; then
+if [[ -z "${KEYCLOAK_VERSION}" ]]; then
   echo "ERROR: could not read the Keycloak version from ${VALUES_FILE}; pass --keycloak-version" >&2
-  exit 1
-fi
-
-if [[ "${SOURCE}" != "upstream" && "${SOURCE}" != "chart" ]]; then
-  echo "ERROR: --source must be 'upstream' or 'chart' (got '${SOURCE}')" >&2
   exit 1
 fi
 
@@ -176,32 +151,8 @@ fetch_upstream() {
   printf '%s\n' "${out}"
 }
 
-fetch_chart() {
-  if ! command -v helm >/dev/null 2>&1; then
-    echo "ERROR: helm not found (required for --source=chart)" >&2
-    exit 1
-  fi
-  echo "    Ensuring Helm repo '${REPO_NAME}' is available..." >&2
-  if ! helm repo list 2>/dev/null | grep -q "^${REPO_NAME}\s"; then
-    helm repo add "${REPO_NAME}" "${REPO_URL}" >&2
-  fi
-  helm repo update "${REPO_NAME}" >&2
-  echo "    Fetching CRDs from ${REPO_NAME}/${CHART_NAME} ${CHART_VERSION}..." >&2
-  local body
-  body=$(helm show crds "${REPO_NAME}/${CHART_NAME}" --version "${CHART_VERSION}")
-  if [[ -z "${body}" ]]; then
-    echo "ERROR: No CRDs found in ${REPO_NAME}/${CHART_NAME}:${CHART_VERSION}" >&2
-    exit 1
-  fi
-  # adfinis ships concatenated docs without '---' separators
-  printf '%s\n' "${body}" | awk '/^apiVersion:/ && NR>1 { print "---" } { print }'
-}
-
-echo "==> Source: ${SOURCE}"
-case "${SOURCE}" in
-  upstream) echo "==> Keycloak version: ${KEYCLOAK_VERSION}"; CRD_YAML=$(fetch_upstream) ;;
-  chart)    echo "==> Chart version: ${CHART_VERSION}";       CRD_YAML=$(fetch_chart)    ;;
-esac
+echo "==> Keycloak version: ${KEYCLOAK_VERSION}"
+CRD_YAML=$(fetch_upstream)
 
 if [[ "${DRY_RUN}" == "true" ]]; then
   echo "==> [dry-run] CRDs that would be applied:"

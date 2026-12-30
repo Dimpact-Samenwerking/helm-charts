@@ -5,10 +5,11 @@ type: application
 version: 4.11.0
 appVersion: "4.11.0"
 dependencies:
-  - name: keycloak-operator
-    version: 1.13.1
-    repository: "@adfinis"
+  - name: podiumd-keycloak-operator
+    version: 1.0.0
+    repository: "file://../podiumd-keycloak-operator"
     condition: keycloak-operator.enabled
+    alias: keycloak-operator
   - name: clamav
     version: 3.7.3
     repository: "@wiremind"
