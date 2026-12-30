@@ -26,7 +26,7 @@ PodiumD Helm chart
 | @zgw-office-addin | zgw-office-addin | 0.0.93 |
 | file://../brp-personen-mock | brppersonenmock(brp-personen-mock) | 1.2.10 |
 | file://../mi-data | mi(mi-data) | 1.1.0 |
-| https://helm.elastic.co | eck-operator | 3.5.0 |
+| https://helm.elastic.co | eck-operator | 3.6.0 |
 | https://openbao.github.io/openbao-helm | openbao | 0.30.9 |
 | https://wearefrank.github.io/charts | zaakbrug | 2.3.38 |
 | oci://ghcr.io/interne-taak-afhandeling | ita(internetaakafhandeling) | 3.3.4 |
@@ -115,8 +115,8 @@ PodiumD Helm chart
 | eck-operator.config.validateStorageClass | bool | `false` |  |
 | eck-operator.createClusterScopedResources | bool | `false` |  |
 | eck-operator.enabled | bool | `true` |  |
-| eck-operator.image.digest | string | `"sha256:b6f261372d9d9af7b00aab03efea25263314d16063c4d440ac322e52c2fdf314"` |  |
-| eck-operator.image.tag | string | `"3.5.0"` |  |
+| eck-operator.image.digest | string | `"sha256:1090615b10ed356ec8094ef03fe6acb468be7ed2c7e9ce35e6776697ad7ed64f"` |  |
+| eck-operator.image.tag | string | `"3.6.0"` |  |
 | eck-operator.installCRDs | bool | `true` | the chart installs and upgrades the 12 *.k8s.elastic.co CRDs, in lock-step with the operator version. The CRDs carry helm.sh/resource-policy: keep, so `helm uninstall` never removes them (the Elastic CRs and their data survive). Requires cluster-scope RBAC on the deploying identity. Clusters whose CRDs predate helm ownership (kisselastic era / manual apply) need a one-time adoption: deploy with `--take-ownership` (helm >= 3.17) or annotate the CRDs once — see docs/apps/elastic/migrating-to-eck-stack.md section 4b. Installers without cluster-scope RBAC: set false and apply the CRDs manually (same doc). override: values-enable-observability.yaml sets config.metrics.port and enables podMonitor |
 | eck-operator.managedNamespaces | list | `["podiumd"]` | Namespaces the ECK operator manages. This MUST equal the namespace the chart is deployed into. Because Helm does not template values.yaml, `.Release.Namespace` cannot be referenced here; the default assumes deployment to `podiumd`. When deploying to a different namespace, override this (e.g. `--set eck-operator.managedNamespaces={<namespace>}` or via ci/values-namespace-scope.example.yaml). Setting it empty makes ECK watch ALL namespaces, which requires cluster-scoped RBAC and is intentionally avoided (createClusterScopedResources: false). See docs/misc/deploying-to-a-custom-namespace.md. |
 | eck-operator.podMonitor.enabled | bool | `false` |  |
