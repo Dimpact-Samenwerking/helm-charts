@@ -106,7 +106,10 @@ def known_issue_weeks(clones_dir, starts, cutoff):
         for key in FLOW_KEYS:
             own = {i: r for i, r in rows.items() if ic.flow_of(r[2]) == key}
             entry = {"open": sum(r[0] in ic.OPEN for r in own.values()), "new": None, "resolved": None}
-            if before is not None:
+            prev = {i for i, r in (before or {}).items() if ic.flow_of(r[2]) == key}
+            # No id in common with the week before: the rows were renamed, so new and resolved are not measured.
+            renamed = bool(prev and own and prev.isdisjoint(own))
+            if before is not None and not renamed:
                 entry["new"] = sum(i not in before for i in own)
                 entry["resolved"] = sum(r[0] in RESOLVED and before.get(i, ("",))[0] not in RESOLVED
                                         for i, r in own.items())
@@ -190,6 +193,8 @@ class Frame:
         base = H - MB
         self.parts.append(f'<line x1="{ML}" x2="{W - MR}" y1="{base}" y2="{base}" stroke="{INK_2}"/>')
         for day, text in labels:
+            if day > self.d1:
+                continue
             x = self.x(day)
             self.parts.append(f'<text x="{x:.1f}" y="{base + 18}" font-size="12" fill="{INK_2}" '
                               f'text-anchor="middle">{escape(text)}</text>')
@@ -272,7 +277,7 @@ def stacked_bars(title, subtitle, starts, series, rels):
     for w, start in enumerate(starts):
         if all(vals[w] is None for _, vals in series):
             continue
-        cx = f.x(start.date() + dt.timedelta(days=3, hours=12))
+        cx = (f.x(start.date()) + f.x(start.date() + dt.timedelta(days=7))) / 2
         y = f.y(0)
         for i, (_, vals) in enumerate(series):
             v = vals[w] or 0
