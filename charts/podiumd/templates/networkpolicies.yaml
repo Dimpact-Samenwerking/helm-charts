@@ -162,8 +162,9 @@ spec:
                   - referentielijsten
                   - referentielijsten-config
         # This chart's own Django shell Jobs (configure-clamav,
-        # configure-customer-interactions) load the app settings, cache
-        # included; their pods carry the chart's name plus the app as component.
+        # configure-customer-interactions, configure-zaken-webhook) load the
+        # app settings, cache included; their pods carry the chart's name plus
+        # the app as component.
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: {{ include "podiumd.name" $root }}

@@ -1121,6 +1121,17 @@ PodiumD Helm chart
 | openinwoner.worker.replicaCount | int | `1` |  |
 | openinwoner.worker.resources.requests.cpu | string | `"200m"` |  |
 | openinwoner.worker.resources.requests.memory | string | `"640Mi"` |  |
+| openinwoner.zakenWebhookJob.activeDeadlineSeconds | int | `1200` |  |
+| openinwoner.zakenWebhookJob.backoffLimit | int | `15` | Retries until Open Inwoner's setup configuration has created the service, like clamavConfigJob. |
+| openinwoner.zakenWebhookJob.callbackUrl | string | `""` | Callback URL that Open Notificaties calls. Empty: openinwoner.configuration.oidcUrl followed by `/api/openzaak/notifications/webhook/zaken`. |
+| openinwoner.zakenWebhookJob.clientId | string | `"open-notificaties-openinwoner"` | Client ID that Open Notificaties sends back with every notification. The Job generates the secret and keeps it in Open Inwoner's database only. |
+| openinwoner.zakenWebhookJob.enabled | bool | `true` | Runs when Open Inwoner and Open Notificaties are both enabled. |
+| openinwoner.zakenWebhookJob.resources.limits.cpu | string | `"200m"` |  |
+| openinwoner.zakenWebhookJob.resources.limits.memory | string | `"256Mi"` |  |
+| openinwoner.zakenWebhookJob.resources.requests.cpu | string | `"50m"` |  |
+| openinwoner.zakenWebhookJob.resources.requests.memory | string | `"128Mi"` |  |
+| openinwoner.zakenWebhookJob.serviceIdentifier | string | `"notificaties-api"` | Identifier (Service.slug) of Open Inwoner's existing Notificaties API service in configuration.data zgw_consumers.services (api_type `nrc`); the environments name it `notificaties-api`, with client `notificaties`. Its client needs scope `notificaties.consumeren` in Open Zaak's Autorisaties. The render fails when zgw_consumers.services exists without it. |
+| openinwoner.zakenWebhookJob.ttlSecondsAfterFinished | int | `600` |  |
 | openklant.configuration.data | string | `""` |  |
 | openklant.configuration.enabled | bool | `true` |  |
 | openklant.configuration.initContainer.enabled | bool | `false` |  |
