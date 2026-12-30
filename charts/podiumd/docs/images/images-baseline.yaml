@@ -139,8 +139,8 @@
 
 - name: eck/eck-operator
   url: docker.elastic.co/eck/eck-operator
-  version: "3.5.0"
-  digest: "sha256:b6f261372d9d9af7b00aab03efea25263314d16063c4d440ac322e52c2fdf314"
+  version: "3.6.0"
+  digest: "sha256:1090615b10ed356ec8094ef03fe6acb468be7ed2c7e9ce35e6776697ad7ed64f"
 
 - name: elasticsearch/elasticsearch
   url: docker.elastic.co/elasticsearch/elasticsearch
