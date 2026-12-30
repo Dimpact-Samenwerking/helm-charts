@@ -28,15 +28,7 @@
 {{- range $k, $val := $secret.data | default dict }}{{- $_ := set $data $k (b64dec $val) }}{{- end }}
 {{- range $k, $val := $secret.stringData | default dict }}{{- $_ := set $data $k (toString $val) }}{{- end }}
 {{- end }}
-{{- $web := dict }}
-{{- range $doc := regexSplit "(?m)^---\\s*$" (include (printf "%s/deployment.yaml" $sub.Template.BasePath) $sub) -1 }}
-{{- $d := fromYaml $doc }}
-{{- if and (eq (toString $d.kind) "Deployment") (eq (toString ($d.metadata | default dict).name) $name) }}{{- $web = $d }}{{- end }}
-{{- end }}
-{{- if not $web.spec }}
-{{- fail (printf "podiumd-chart-66: no web Deployment %q in the %s sub-chart; set maykinMigrateJobs.enabled: false or update templates/maykin-migrate-jobs.yaml" $name $alias) }}
-{{- end }}
-{{- $pod := $web.spec.template.spec }}
+{{- $pod := include "podiumd.maykinWebPod" (dict "root" $ "alias" $alias) | fromYaml }}
 {{- $app := index $pod.containers 0 }}
 {{- /* The web container's own env and volumes come along (a settings module or CA bundle from
      <app>.extraVolumes, <app>.extraEnvVars), made optional: what this release creates does not

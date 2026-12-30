@@ -88,6 +88,7 @@ spec:
           print("ClamAV virus scan configuration applied.")
       env:
         {{- include "podiumd.otelServiceNameEnv" "openinwoner-configure-clamav" | nindent 8 }}
+        {{- include "podiumd.maykinWebEnv" (dict "root" $ "alias" "openinwoner" "skip" (list "OTEL_SERVICE_NAME")) | nindent 8 }}
       envFrom:
         - secretRef:
             name: openinwoner
