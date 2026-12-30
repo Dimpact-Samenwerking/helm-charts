@@ -12,8 +12,9 @@ one of podiumd's entries (a copy). An entry with a name podiumd also uses but
 another value stays: it replaces podiumd's entry, and the script reports it.
 When no entry is left, the key goes.
 
-Not migrated, reported as an error: a flow-style list, a value that is not a
-list, or an app that already has extraEnvVarsAppend.
+Not migrated, reported as an error: a non-empty flow-style list, a value that
+is not a list, or an app that already has extraEnvVarsAppend. An empty list is
+removed: it holds nothing to keep, and an own [] would replace podiumd's entries.
 
 The file is edited line by line: the key is renamed and the dropped entries'
 lines (with the comments just above them) are removed, so other comments,
