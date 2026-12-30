@@ -91,10 +91,9 @@ def test_refuses_without_snippets_evidence(gateway: ModuleType):
         gateway.migrate_text(route("zac", "zac"))
 
 
-def test_an_existing_snippets_filter_is_evidence(gateway: ModuleType):
-    allowlist = (
-        "---\napiVersion: gateway.nginx.org/v1alpha1\nkind: SnippetsFilter\nmetadata:\n  name: admin-allowlist\n"
-    )
+@pytest.mark.parametrize("kind", ["SnippetsFilter", "SnippetsPolicy"])
+def test_an_existing_snippets_filter_is_evidence(gateway: ModuleType, kind: str):
+    allowlist = f"---\napiVersion: gateway.nginx.org/v1alpha1\nkind: {kind}\nmetadata:\n  name: admin-allowlist\n"
     before = route("zac", "zac") + allowlist
     migrated, _notes = gateway.migrate_text(before)
     assert migrated == gateway.migrate_text(before, snippets_confirmed=True)[0]
