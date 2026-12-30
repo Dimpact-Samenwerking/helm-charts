@@ -97,17 +97,16 @@ def _first_index(lines: list[str], start: int, matches: Callable[[str], bool]) -
     return next(hits, None)
 
 
-def is_closing_brace(text: str) -> bool:
-    """Whether `text` is the line that closes a shell function."""
-    return text.strip() == "}"
-
-
 def _function_body(lines: list[str], index: int, rest: str) -> list[str]:
     """The lines of the shell function opened on `lines[index]`, whose text after "{" is `rest`."""
     # "${1}" also holds a "}": only a closing brace at the end makes a one-line function.
     if rest.rstrip().endswith("}"):
         return [rest]
-    return [rest, *lines[index + 1 : _first_index(lines, index + 1, is_closing_brace)]]
+    # The function's own "}" has the indentation of its opening line, so an inner function's does not end it.
+    opening = lines[index]
+    indent = opening[: len(opening) - len(opening.lstrip())]
+    end = _first_index(lines, index + 1, lambda text: text.rstrip() == f"{indent}}}")
+    return [rest, *lines[index + 1 : end]]
 
 
 def _psql_functions(lines: list[str]) -> set[str]:
@@ -273,7 +272,8 @@ def sql_errors(text: str) -> list[tuple[int, str]]:
         statements = parser.parse_sql(text)
     except parser.ParseError as error:
         message, location = _error_parts(error)
-        return [(_line_at(text, len(text) if location is None else location), message)]
+        # Without a location ("at end of input") the error is at the last character, not after a final newline.
+        return [(_line_at(text, len(text.rstrip()) if location is None else location), message)]
     return [found for raw in statements if (found := _do_block_error(text, raw)) is not None]
 
 

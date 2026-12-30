@@ -96,6 +96,12 @@ def test_function_whose_first_line_has_a_parameter_expansion():
     assert psql_heredocs(script) == ([Heredoc(5, "SELECT 4;\n")], 0)
 
 
+def test_function_with_an_inner_function_counts_as_a_psql_caller():
+    """An inner function's "}" does not end the outer function's body."""
+    script = "run_sql() {\n  helper() {\n    :\n  }\n  psql -X \"$@\"\n}\nrun_sql <<'Q'\nSELECT 5;\nQ\n"
+    assert psql_heredocs(script) == ([Heredoc(8, "SELECT 5;\n")], 0)
+
+
 def test_server_sql_blanks_meta_commands_and_fills_variables():
     text = r"""\echo 'Backup:'
 SELECT :'name', :count, :"col", x::text, 'http://host:8080/a';
@@ -105,6 +111,11 @@ SELECT :'name', :count, :"col", x::text, 'http://host:8080/a';
 
 def test_sql_error_names_its_own_line():
     assert sql_errors("SELECT 1;\nSELECT 'ZAC's tables';\n") == [(2, 'syntax error at or near "tables"')]
+
+
+def test_error_at_end_of_input_names_the_last_line():
+    """An error without a location ("at end of input") is on the snippet's last line, not after it."""
+    assert sql_errors("SELECT 1 FROM\n") == [(1, "syntax error at end of input")]
 
 
 def test_unterminated_string_is_an_error():
