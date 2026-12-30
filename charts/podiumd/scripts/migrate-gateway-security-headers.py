@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Add HSTS, nosniff and header defaults to every HTTPRoute rule in an environment's ssl-gateway.yml.
 
 Several PodiumD apps send no Strict-Transport-Security and/or no
