@@ -7,7 +7,6 @@ helm repo add wiremind https://wiremind.github.io/wiremind-helm-charts
 helm repo add dimpact https://Dimpact-Samenwerking.github.io/helm-charts/
 helm repo add zac https://infonl.github.io/dimpact-zaakafhandelcomponent/
 helm repo add zgw-office-addin https://infonl.github.io/zgw-office-addin
-helm repo add adfinis https://charts.adfinis.com
 helm repo add opstree https://ot-container-kit.github.io/helm-charts/
 helm repo update
 ```
