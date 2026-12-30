@@ -4,6 +4,10 @@ probes, port), with PodiumD's pod settings from values: image with a separate
 digest, security context, resources, node placement. The environment variables
 are upstream's: the default Keycloak image and the namespaces the controllers
 watch (only this one).
+Strategy Recreate, unlike upstream's rolling update: the old operator pod stops
+before the new one starts, so two operators never reconcile the same Keycloak
+CR at once, and an old pod does not outlive its ServiceAccount (4.11.0 replaced
+the ServiceAccount keycloak).
 */ -}}
 {{- $op := .Values.operator }}
 {{- $keycloakImage := include "podiumd-keycloak-operator.image" (dict "image" $op.config.keycloakImage "appVersion" .Chart.AppVersion) }}
@@ -19,6 +23,8 @@ metadata:
   {{- end }}
 spec:
   replicas: {{ $op.replicaCount }}
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       {{- include "podiumd-keycloak-operator.selectorLabels" . | nindent 6 }}
