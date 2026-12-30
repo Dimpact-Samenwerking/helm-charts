@@ -189,7 +189,7 @@ Prometheus metrics of every ZooKeeper pod the ZooKeeper operator runs (label
 `kind: ZookeeperMember`, port `metrics`, 7000), and the dashboard "ZooKeeper
 (PodiumD)" in folder PodiumD_Metrics: members up, leader and synced followers,
 outstanding requests, latency, connections, znodes and watches, fsync time,
-file descriptors, JVM heap and restarts. In PodiumD these pods are the ensemble
+file descriptors, JVM heap and server uptime. In PodiumD these pods are the ensemble
 of ZAC's Solr, which was not scraped before.
 
 No action required. Where the podiumd chart runs with `networkPolicies.enabled`,

@@ -810,8 +810,8 @@
     {
       "id": 14,
       "type": "timeseries",
-      "title": "Container restarts (1h)",
-      "description": "From kube-state-metrics.",
+      "title": "Server uptime",
+      "description": "Time since each ZooKeeper server started; a drop to 0 is a restart. From ZooKeeper's own metrics, so it needs no kube-state-metrics.",
       "gridPos": {
         "x": 12,
         "y": 36,
@@ -824,7 +824,7 @@
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
+          "unit": "ms",
           "custom": {
             "lineWidth": 1,
             "fillOpacity": 5
@@ -851,7 +851,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "increase(kube_pod_container_status_restarts_total{namespace=\"$namespace\", pod=~\"$pod\"}[1h])",
+          "expr": "uptime{namespace=\"$namespace\", pod=~\"$pod\"}",
           "legendFormat": "{{pod}}",
           "refId": "A"
         }
