@@ -7,8 +7,14 @@ data:
 {{ .Files.Get "dashboards/metrics/kubernetes-cluster-monitoring.json" | indent 4 }}
   kubernetes-deployments.json: |-
 {{ .Files.Get "dashboards/metrics/kubernetes-deployments.json" | indent 4 }}
+{{- /* One edge per environment: Traefik on the QA environments, NGINX Gateway Fabric on SSC's. */}}
+{{- if .Values.traefikMonitor.enabled }}
   traefik.json: |-
 {{ .Files.Get "dashboards/metrics/traefik.json" | indent 4 }}
+{{- else }}
+  nginx-gateway-fabric.json: |-
+{{ .Files.Get "dashboards/metrics/nginx-gateway-fabric.json" | indent 4 }}
+{{- end }}
   keycloak.json: |-
 {{ .Files.Get "dashboards/metrics/keycloak.json" | indent 4 }}
   otel-collector.json: |-

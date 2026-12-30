@@ -18,7 +18,11 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: {{ $name }}
+  labels:
+    {{ .Values.grafana.sidecar.dashboards.label }}: {{ .Values.grafana.sidecar.dashboards.labelValue | quote }}
+  annotations:
+    {{ .Values.grafana.sidecar.dashboards.folderAnnotation }}: PodiumD_Metrics
 data:
   frankgateway-alerts.json: |-
-{{ .Files.Get "dashboards/frankgateway-alerts.json" | indent 4 }}
+{{ .Files.Get "dashboards/metrics/frankgateway-alerts.json" | indent 4 }}
 {{- end }}
