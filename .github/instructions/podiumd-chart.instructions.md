@@ -42,7 +42,7 @@ excludeAgent: "cloud-agent"
 ## Keycloak
 
 - A Keycloak client with redirect URIs in
-  `templates/keycloak-podiumd-realm-config.yaml` has an entry in the
+  `templates/keycloak/podiumd-realm/config.yaml` has an entry in the
   `$oidcClients` render check, gated on the component's `.enabled`, and a
   `ci.podiumd.test` URL in `ci/lint-values.yaml`. Its redirect URL has no
   `example.nl` default: it stays `""` and the example goes in its `# --`
@@ -51,6 +51,16 @@ excludeAgent: "cloud-agent"
   sessions) is logged in
   `charts/podiumd/docs/apps/keycloak/keycloak-security-updates.md`. ClamAV
   security changes go in `docs/apps/clamav/clamav-security-updates.md`.
+
+## Template layout
+
+- A component with several templates has its own folder
+  `templates/<component>/`. Flag a new template of such a component outside
+  it, a file name with the component prefix (`templates/keycloak/keycloak-cr.yaml`),
+  a Job file whose name does not end in `-job.yaml`, and a helper or render
+  guard of the component in the shared `_helpers.tpl` or `validations.yaml`.
+- Templated YAML belongs in `templates/`, split into named `_*.tpl` parts when
+  large; flag templated YAML moved to `files/` and rendered with `tpl`.
 
 ## Jobs
 

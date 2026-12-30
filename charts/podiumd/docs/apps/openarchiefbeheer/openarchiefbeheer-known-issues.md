@@ -81,7 +81,7 @@ Configuration completed.
 
 ### PKCE for OAB
 
-PKCE for OAB's OIDC client cannot currently be configured via YAML / setup_configuration. If it ever needs to be enabled, toggle it via the Django admin UI on the `OIDCClient` admin page or directly on the underlying `OIDCClient` DB row. The PodiumD-level `keycloak-podiumd-realm-config.yaml` PKCE consistency check does not apply to OAB; `openarchiefbeheer.configuration.pkceEnabled` is reserved for future use and is a no-op for 4.7.0.
+PKCE for OAB's OIDC client cannot currently be configured via YAML / setup_configuration. If it ever needs to be enabled, toggle it via the Django admin UI on the `OIDCClient` admin page or directly on the underlying `OIDCClient` DB row. The PodiumD-level `keycloak/podiumd-realm/config.yaml` PKCE consistency check does not apply to OAB; `openarchiefbeheer.configuration.pkceEnabled` is reserved for future use and is a no-op for 4.7.0.
 
 ### Manual workaround on a stuck cluster
 

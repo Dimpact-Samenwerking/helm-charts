@@ -130,20 +130,27 @@ def require_dependency(chart_yaml: Path, name_or_alias: str) -> ChartDependency:
     return dep
 
 
+def own_template_sources(chart_dir: Path) -> list[Path]:
+    """chart_dir's own template sources, in path order: every templates/**/*.yaml and
+    templates/**/*.tpl (named templates live in both). [] without templates/."""
+    templates_dir = chart_dir / "templates"
+    if not templates_dir.is_dir():
+        return []
+    sources = (path for path in templates_dir.rglob("*") if path.suffix in {".yaml", ".tpl"})
+    return sorted(path for path in sources if path.is_file())
+
+
 def own_template_files_referencing(chart_dir: Path, key: str) -> list[str]:
-    """Sorted chart_dir-relative paths of podiumd's templates/ files containing ".Values.<key>".
+    """Sorted chart_dir-relative paths of podiumd's template sources containing ".Values.<key>".
 
     Top-level key granularity only: helper indirection defeats finer text
     search. [] if nothing matches.
     """
-    templates_dir = chart_dir / "templates"
-    if not templates_dir.is_dir():
-        return []
     pattern = re.compile(rf"\.Values\.{re.escape(key)}\b")
     return [
         str(path.relative_to(chart_dir))
-        for path in sorted(templates_dir.rglob("*.yaml"))
-        if path.is_file() and pattern.search(path.read_text(encoding="utf-8", errors="replace"))
+        for path in own_template_sources(chart_dir)
+        if pattern.search(path.read_text(encoding="utf-8", errors="replace"))
     ]
 
 

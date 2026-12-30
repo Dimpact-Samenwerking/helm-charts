@@ -28,7 +28,7 @@ data:
     adminEventsDetailsEnabled: true
     eventsExpiration: 2592000
     # Disable offline_access (persistent refresh-token) grants realm-wide — see
-    # keycloak-podiumd-realm-config.yaml for the rationale and
+    # keycloak/podiumd-realm/config.yaml for the rationale and
     # docs/apps/keycloak/keycloak-security-updates.md § "Offline Access Disabled".
     defaultOptionalClientScopes: &defaultOptionalClientScopes
       - address
@@ -52,7 +52,7 @@ data:
         enabled: false
       # admin-cli ships with the browser-redirect flows enabled by default, but the
       # only legitimate use in this chart is Direct Access Grants (ROPC): the
-      # one-time podiumd-admin bootstrap login in keycloak-ensure-operator-sa.yaml,
+      # one-time podiumd-admin bootstrap login in keycloak/ensure-operator-sa-job.yaml,
       # and the /kc-idp-secret operator fallback. Disable standard/implicit flow so
       # a stray redirect-URI addition can't turn this public client into an
       # authorization-code-interception target.

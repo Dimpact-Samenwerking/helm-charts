@@ -22,7 +22,7 @@ small operator pod.
   chart `charts/podiumd-keycloak-operator` (alias `keycloak-operator`) runs the
   operator with upstream's Deployment, RBAC and Service of the pinned Keycloak
   version, and the umbrella chart renders a **Keycloak CR**
-  (`templates/keycloak-cr.yaml`, `k8s.keycloak.org/v2beta1`) with
+  (`templates/keycloak/cr.yaml`, `k8s.keycloak.org/v2beta1`) with
   `instances: 2`. The operator reconciles that CR into the actual StatefulSet.
 - Role in the stack: OIDC provider for the `podiumd` realm. Every other PodiumD
   app is a **client** of this Keycloak; nothing else in the stack does its own
@@ -55,7 +55,7 @@ not via a pre-created ConfigMap:
   `database_password`) from `externalDatabase.user`/`.password`; the Keycloak CR
   references it via `db.usernameSecret`/`db.passwordSecret`.
 - `keycloak.auth.adminPassword` **must be non-empty** or the render fails
-  (guard in `templates/keycloak-secrets.yaml`). It seeds Secret
+  (guard in `templates/keycloak/secrets.yaml`). It seeds Secret
   `keycloak-podiumd-admin` (bootstrap admin) — only consumed on first boot with
   an empty database.
 

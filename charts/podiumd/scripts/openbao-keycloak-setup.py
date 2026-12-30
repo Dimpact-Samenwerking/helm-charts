@@ -9,7 +9,7 @@ runs with keycloak.config.skipRoles/skipGroups (the default), which never
 creates the role and the group.
 
 Single source of truth: the definitions are not written here. The script
-renders the chart's own realm import (templates/keycloak-podiumd-realm-config.yaml)
+renders the chart's own realm import (templates/keycloak/podiumd-realm/config.yaml)
 with the environment's values and takes the `openbao` client, the role and the
 group from it, so names, redirect URIs and mappers always match what the
 deploy imports.
@@ -119,7 +119,7 @@ def render_realm(args):
         # The role and the group are only rendered when the skip flags are off;
         # force them on for this render, the deploy keeps its own setting.
         cmd = ["helm", "template", args.release, args.chart, "-n", args.namespace,
-               "--show-only", "templates/keycloak-podiumd-realm-config.yaml",
+               "--show-only", "templates/keycloak/podiumd-realm/config.yaml",
                "--set", "keycloak.config.skipRoles=false",
                "--set", "keycloak.config.skipGroups=false",
                # Only the realm import is needed: secrets the deploy pipeline

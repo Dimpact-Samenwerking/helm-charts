@@ -5,8 +5,8 @@ Add a missing `$oidcClients` entry to the Keycloak realm-config template.
 Fixes what verify-podiumd's "OIDC URL coverage" step reports: every
 `.Values.<path>` a Keycloak client builds its redirectUris from needs an
 entry with that path as its "oidcUrl" in the `$oidcClients` list of
-templates/keycloak-podiumd-realm-config.yaml. Each new entry is appended
-to that list:
+templates/keycloak/podiumd-realm/config.yaml (the clients are in that
+folder's _clients.tpl). Each new entry is appended to that list:
 
     name     <X> for keycloak.config.clients.<X>.*, else the top-level key
     enabled  .Values.<block>.enabled
@@ -40,7 +40,9 @@ from lib.chart.paths import CHART_DIR
 from lib.chart.values_tree_primitives import dep_for_values_key
 from lib.chart.values_tree_primitives import mapping_at
 from lib.checks.oidc_url_coverage import OIDC_CLIENTS_LIST_RE
+from lib.checks.oidc_url_coverage import REALM_CLIENTS_TEMPLATE
 from lib.checks.oidc_url_coverage import REALM_CONFIG_TEMPLATE
+from lib.checks.oidc_url_coverage import realm_template_texts
 from lib.checks.oidc_url_coverage import scan_oidc_url_coverage
 from lib.cli import flag_args
 from lib.yaml_types import YamlMapping
@@ -94,11 +96,11 @@ def entry_line(values_path: str, first_entry: str) -> str:
     return f'{line}"oidcUrl" .Values.{values_path}{field})'
 
 
-def find_fixes(text: str, values: YamlMapping, deps: list[ChartDependency]) -> OidcFixes | None:
-    """(new entry lines, unresolved ".Values.<path>"s) for the template
-    `text`, or None when it has no `$oidcClients` list or that list has
-    no entry to align to."""
-    result = scan_oidc_url_coverage(text)
+def find_fixes(text: str, clients_text: str, values: YamlMapping, deps: list[ChartDependency]) -> OidcFixes | None:
+    """(new entry lines, unresolved ".Values.<path>"s) for the realm config
+    `text` and its clients `clients_text`, or None when `text` has no
+    `$oidcClients` list or that list has no entry to align to."""
+    result = scan_oidc_url_coverage(text, clients_text)
     list_m = OIDC_CLIENTS_LIST_RE.search(text)
     if result is None or list_m is None:
         return None
@@ -129,11 +131,11 @@ def apply_fixes(text: str, entries: list[str]) -> str:
     return text[:insert_at] + appended + text[insert_at:]
 
 
-def template_fixes(text: str) -> OidcFixes:
-    """find_fixes for the realm-config template `text` against the chart; exits 1 without a `$oidcClients` list."""
+def template_fixes(text: str, clients_text: str) -> OidcFixes:
+    """find_fixes for the realm templates against the chart; exits 1 without a `$oidcClients` list."""
     values = load_yaml_mapping(CHART_DIR / "values.yaml")
     deps = load_chart_dependencies(CHART_DIR / "Chart.yaml")
-    fixes = find_fixes(text, values, deps)
+    fixes = find_fixes(text, clients_text, values, deps)
     if fixes is None:
         print(f"error: no `$oidcClients := list ...` entries found in {REALM_CONFIG_TEMPLATE}")
         sys.exit(1)
@@ -162,12 +164,12 @@ def main():
     """CLI entry point; exits 1 on unresolved paths, or in dry-run when anything would change."""
     dry_run = "--dry-run" in flag_args(__doc__, "--dry-run")
 
-    template = CHART_DIR / REALM_CONFIG_TEMPLATE
-    if not template.is_file():
-        print(f"error: {REALM_CONFIG_TEMPLATE} not found")
+    texts = realm_template_texts(CHART_DIR)
+    if texts is None:
+        print(f"error: {REALM_CONFIG_TEMPLATE} or {REALM_CLIENTS_TEMPLATE} not found")
         sys.exit(1)
-    text = template.read_text(encoding="utf-8")
-    entries, unresolved = template_fixes(text)
+    text, clients_text = texts
+    entries, unresolved = template_fixes(text, clients_text)
     print_fixes(entries, unresolved, dry_run=dry_run)
 
     if not entries and not unresolved:
@@ -176,7 +178,7 @@ def main():
     if dry_run:
         print(f"\n{len(entries)} $oidcClients entry(ies) would be added (dry-run, not writing)")
         sys.exit(1)
-    write_fixes(template, apply_fixes(text, entries), len(entries), len(unresolved))
+    write_fixes(CHART_DIR / REALM_CONFIG_TEMPLATE, apply_fixes(text, entries), len(entries), len(unresolved))
 
 
 if __name__ == "__main__":

@@ -1,7 +1,8 @@
 """Verify each Keycloak client's `.Values` redirect URI paths are in `$oidcClients`.
 
-In templates/keycloak-podiumd-realm-config.yaml, `$oidcClients` feeds a render-time
-guard that fails on an empty or example.nl oidcUrl. A client missing from it renders
+In templates/keycloak/podiumd-realm/config.yaml, `$oidcClients` feeds a render-time
+guard that fails on an empty or example.nl oidcUrl; the clients themselves are in
+that folder's _clients.tpl. A client missing from it renders
 example.nl redirect URIs silently and every login fails with "Invalid parameter:
 redirect_uri".
 
@@ -17,7 +18,11 @@ from pathlib import Path
 
 from lib.line_spans import consecutive_spans
 
-REALM_CONFIG_TEMPLATE = Path("templates") / "keycloak-podiumd-realm-config.yaml"
+REALM_TEMPLATES_DIR = Path("templates") / "keycloak" / "podiumd-realm"
+# Holds the `$oidcClients := list ...` assignment.
+REALM_CONFIG_TEMPLATE = REALM_TEMPLATES_DIR / "config.yaml"
+# Holds the `- clientId:` items with their redirectUris.
+REALM_CLIENTS_TEMPLATE = REALM_TEMPLATES_DIR / "_clients.tpl"
 
 OIDC_CLIENTS_LIST_RE = re.compile(r"\$oidcClients\s*:=\s*list\b(?P<body>.*?)\}\}", re.DOTALL)
 OIDC_URL_ENTRY_RE = re.compile(r'"oidcUrl"\s+\$?(?P<path>\.Values(?:\.[\w-]+)+)')
@@ -25,6 +30,14 @@ CLIENT_ITEM_RE = re.compile(r"^\s*-\s+clientId:\s*(?P<id>.*?)\s*$")
 REDIRECT_URIS_KEY_RE = re.compile(r"^(?P<indent>\s*)redirectUris:\s*$")
 LIST_ITEM_RE = re.compile(r"^(?P<indent>\s*)-\s+(?P<value>.*?)\s*$")
 VALUES_PATH_RE = re.compile(r"\$?(?P<path>\.Values(?:\.[\w-]+)+)")
+
+
+def realm_template_texts(chart_dir: Path) -> tuple[str, str] | None:
+    """(REALM_CONFIG_TEMPLATE text, REALM_CLIENTS_TEMPLATE text) of the chart, or None when either is missing."""
+    config, clients = chart_dir / REALM_CONFIG_TEMPLATE, chart_dir / REALM_CLIENTS_TEMPLATE
+    if not (config.is_file() and clients.is_file()):
+        return None
+    return config.read_text(encoding="utf-8"), clients.read_text(encoding="utf-8")
 
 
 def oidc_client_url_paths(text: str) -> set[str] | None:
@@ -88,18 +101,19 @@ def _list_items_from(block: list[str], index: int, key_indent: int) -> tuple[lis
     return items, len(block)
 
 
-def scan_oidc_url_coverage(text: str) -> tuple[list[ClientItem], list[ClientItem]] | None:
-    """(uncovered, unmapped) for the template text, or None without an `$oidcClients` list.
+def scan_oidc_url_coverage(list_text: str, clients_text: str) -> tuple[list[ClientItem], list[ClientItem]] | None:
+    """(uncovered, unmapped) for the clients in `clients_text` against the `$oidcClients`
+    list in `list_text`, or None without that list. Lines are lines of `clients_text`.
 
     uncovered: (clientId, line, ".Values.<path>") not listed as any "oidcUrl".
     unmapped: (clientId, line, raw item) with no `.Values` path (informational).
     """
-    covered = oidc_client_url_paths(text)
+    covered = oidc_client_url_paths(list_text)
     if covered is None:
         return None
     uncovered: list[ClientItem] = []
     unmapped: list[ClientItem] = []
-    for client_id, line_no, block in _client_blocks(text.splitlines()):
+    for client_id, line_no, block in _client_blocks(clients_text.splitlines()):
         for item in _redirect_uri_items(block):
             paths = [path_match.group("path") for path_match in VALUES_PATH_RE.finditer(item)]
             if not paths:
@@ -109,16 +123,19 @@ def scan_oidc_url_coverage(text: str) -> tuple[list[ClientItem], list[ClientItem
 
 
 def check_oidc_url_coverage(chart_dir: Path) -> tuple[bool, str]:
-    """Fail on uncovered redirect URI paths, or when the template or `$oidcClients` is missing.
+    """Fail on uncovered redirect URI paths, or when a realm template or `$oidcClients` is missing.
 
     Points at fix-oidc-url-coverage. Unmapped items are printed as notes only.
     """
-    template = chart_dir / REALM_CONFIG_TEMPLATE
-    if not template.is_file():
-        print(f"FAIL: {REALM_CONFIG_TEMPLATE} not found — cannot check its Keycloak clients' redirectUris")
+    texts = realm_template_texts(chart_dir)
+    if texts is None:
+        print(
+            f"FAIL: {REALM_CONFIG_TEMPLATE} or {REALM_CLIENTS_TEMPLATE} not found"
+            " — cannot check the Keycloak clients' redirectUris"
+        )
         return False, "realm config template missing"
 
-    result = scan_oidc_url_coverage(template.read_text(encoding="utf-8"))
+    result = scan_oidc_url_coverage(*texts)
     if result is None:
         print(f"FAIL: no `$oidcClients := list ...` assignment found in {REALM_CONFIG_TEMPLATE}")
         return False, "$oidcClients list missing"
@@ -126,7 +143,8 @@ def check_oidc_url_coverage(chart_dir: Path) -> tuple[bool, str]:
 
     for client_id, line_no, item in unmapped:
         print(
-            f"  note: {REALM_CONFIG_TEMPLATE}:{line_no}  clientId {client_id}: redirect URI {item} (not a .Values path)"
+            f"  note: {REALM_CLIENTS_TEMPLATE}:{line_no}  clientId {client_id}:"
+            f" redirect URI {item} (not a .Values path)"
         )
 
     if not uncovered:
@@ -138,6 +156,6 @@ def check_oidc_url_coverage(chart_dir: Path) -> tuple[bool, str]:
         f'"oidcUrl" entry in {REALM_CONFIG_TEMPLATE} (would render example.nl redirect URIs silently):'
     )
     for client_id, line_no, path in uncovered:
-        print(f"  {REALM_CONFIG_TEMPLATE}:{line_no}  clientId {client_id}: {path}")
+        print(f"  {REALM_CLIENTS_TEMPLATE}:{line_no}  clientId {client_id}: {path}")
     print("Run fix-oidc-url-coverage to add the missing $oidcClients entries.")
     return False, f"{len(uncovered)} uncovered — run fix-oidc-url-coverage to fix"

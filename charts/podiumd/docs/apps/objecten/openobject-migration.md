@@ -376,9 +376,9 @@ mapping / gotchas:
 | `templates/objecten-storage.yaml` | **No values-path change needed** (thanks to the H.1 alias) — `.Values.objecten.persistence*` keeps working as-is. Still needs its `fullnameOverride`-dependent PV/PVC naming double-checked against the newly-required `objecten.fullnameOverride: objecten` value |
 | `templates/create-required-objecttypen.yaml` | Edit: repoint `.Values.objecttypen.*` refs to `.Values.objecten.*`; helper names **stay** `objecttypen.labels` → `openobject.labels` literally (not `objecten.labels` — see H.1's caveat: the subchart's named templates are fixed to its own chart name regardless of alias); token source moves to the new tokenauth mechanism (`is_superuser: true`, see H.5); `OBJECTTYPES_URL` now derives from `objecten.configuration.oidcUrl` |
 | `templates/create-required-catalogi.yaml` | Edit: one incidental `.Values.objecttypen.image` reference (borrowed only as a Python-capable image) → repoint to `.Values.objecten.image` |
-| `templates/keycloak-podiumd-realm-config.yaml` | **Merge the two OIDC clients into one** — delete the `objecttypen` clientId block, keep the `objecten` one as-is (resolved clientId name, H.1); merge the two group/role-mapping blocks |
-| `templates/keycloak-podiumd-realm-secrets.yaml` | Collapse the two secret-list entries into one |
-| `templates/keycloak-import-podiumd-realm-job.yaml` | Remove `objecttypen` from the component iteration list and its `KC_SECRET_OBJECTTYPEN` env var |
+| `templates/keycloak/podiumd-realm/config.yaml` | **Merge the two OIDC clients into one** — delete the `objecttypen` clientId block, keep the `objecten` one as-is (resolved clientId name, H.1); merge the two group/role-mapping blocks |
+| `templates/keycloak/podiumd-realm/secrets.yaml` | Collapse the two secret-list entries into one |
+| `templates/keycloak/podiumd-realm/import-job.yaml` | Remove `objecttypen` from the component iteration list and its `KC_SECRET_OBJECTTYPEN` env var |
 | `templates/adapter-config.yaml` / `adapter-secret.yaml` (kiss) | Two default hostnames collapse to one merged-service hostname |
 | `templates/validations.yaml` | No change — only validates a plain URL string (`ita.medewerker.type`), not an `objecten`/`objecttypen` values reference |
 | `values-enable-observability.yaml` | Merge the two OTEL blocks into one `objecten.settings.otel` block |

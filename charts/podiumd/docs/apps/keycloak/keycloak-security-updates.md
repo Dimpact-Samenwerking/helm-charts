@@ -52,7 +52,7 @@ Settings that are already at a secure default are logged for audit purposes but 
 
 - **Standard:** **Forum / HTTPS+HSTS** — RFC 6797; wettelijk verplicht per 1 juli 2023 (Wet digitale overheid); NCSC Webapplicaties — sectie HTTPS/HSTS
 - **Why:** Without HSTS, browsers may downgrade to HTTP after the first visit. Keycloak sets this header on all its responses; an empty value means no HSTS is sent even though TLS is used at the ingress.
-- **Implementation:** `keycloak-master-realm-config.yaml` → `browserSecurityHeaders.strictTransportSecurity`
+- **Implementation:** `keycloak/master-realm/config.yaml` → `browserSecurityHeaders.strictTransportSecurity`
 
 ### Brute Force Protection
 
@@ -71,13 +71,13 @@ Settings that are already at a secure default are logged for audit purposes but 
 
 - **Standard:** BIO 2.0 / ISO 27002:2022 maatregel **8.5** (Beveiligde authenticatie); NCSC Webapplicaties — sectie Authenticatie (begrens inlogpogingen); NIST SP 800-63B §5.2.2; **OWASP ASVS 4.0 V2.2.1** (vereist rate-limiting of lockout na herhaalde mislukte pogingen)
 - **Why:** Without brute force protection there is no lockout on failed login attempts. An attacker can make unlimited password guesses against the admin console.
-- **Implementation:** `keycloak-master-realm-config.yaml` → `bruteForceProtected: true`
+- **Implementation:** `keycloak/master-realm/config.yaml` → `bruteForceProtected: true`
 
 **`failureFactor: 5`** ← changed from 30
 
 - **Standard:** BIO 2.0 / ISO 27002:2022 maatregel **8.5**; NIST SP 800-63B §5.2.2 (recommends throttling after a small number of consecutive failures); NCSC Webapplicaties — sectie Authenticatie; **OWASP ASVS 4.0 V2.2.1**
 - **Why:** 30 failed attempts is far too permissive. 5 consecutive failures is the widely accepted threshold before a temporary lockout is imposed.
-- **Implementation:** `keycloak-master-realm-config.yaml` → `failureFactor: 5`
+- **Implementation:** `keycloak/master-realm/config.yaml` → `failureFactor: 5`
 
 ### Password Policy
 
@@ -93,7 +93,7 @@ Settings that are already at a secure default are logged for audit purposes but 
   - `notUsername` — cannot use the username as the password
   - `notEmail` — cannot use the email address as the password
   - `passwordHistory(5)` — prevents reuse of the last 5 passwords
-- **Implementation:** `keycloak-master-realm-config.yaml` → `passwordPolicy`
+- **Implementation:** `keycloak/master-realm/config.yaml` → `passwordPolicy`
 
 ### Token Lifespans
 
@@ -144,7 +144,7 @@ Settings that are already at a secure default are logged for audit purposes but 
 
 - **Standard:** BIO 2.0 / ISO 27002:2022 maatregel **8.5** (Beveiligde authenticatie) — vereist MFA voor beheerderstoegang; **Forum / OpenID NLGov** — authenticatiebetrouwbaarheidsniveau 2 (AL2) vereist een tweede factor; NIST SP 800-63B §4.2 (AAL2); **OWASP ASVS 4.0 V2.8.1** (vereist TOTP of gelijkwaardige OTP-implementatie)
 - **Why:** Admin console access must require MFA to prevent account takeover from credential theft alone. TOTP provides a second factor that is not transmitted over the network.
-- **Implementation:** `keycloak.config.adminOtpEnabled: true` in `values.yaml` — sets `CONFIGURE_TOTP` as a default required action on the master realm via `keycloak-master-realm-config.yaml`
+- **Implementation:** `keycloak.config.adminOtpEnabled: true` in `values.yaml` — sets `CONFIGURE_TOTP` as a default required action on the master realm via `keycloak/master-realm/config.yaml`
 
 ### admin-cli Flow Restriction
 
@@ -157,10 +157,10 @@ Settings that are already at a secure default are logged for audit purposes but 
 **`admin-cli` standardFlowEnabled / implicitFlowEnabled: false` ← changed from Keycloak defaults**
 
 - **Standard:** BIO 2.0 / ISO 27002:2022 maatregel **8.2** (Geprivilegieerde toegangsrechten); **OWASP ASVS 4.0 V2.1** — ongebruikte authenticatie-flows moeten worden uitgeschakeld
-- **Why:** `admin-cli` ships with the Authorization Code and Implicit flows enabled by default, even though the only legitimate use in this chart is the one-time `podiumd-admin` bootstrap login via Direct Access Grants (ROPC) — see `templates/keycloak-ensure-operator-sa.yaml` — plus the `/kc-idp-secret` operator fallback. PKCE would **not** have protected this: it only hardens the Authorization Code flow, and nothing in this chart drives `admin-cli` through that flow. Disabling the unused browser-redirect flows instead closes the actual attack surface — a future stray redirect-URI addition can no longer turn this public client into an authorization-code-interception target.
-- **Direct Access Grants deliberately kept enabled:** this is the legitimate, actively-used bootstrap mechanism (see `keycloak-ensure-operator-sa.yaml`) — the `podiumd-admin` account it authenticates is disabled again immediately after bootstrap completes, and all subsequent machine traffic switches to `client_credentials` with a dedicated `keycloak-operator` client.
+- **Why:** `admin-cli` ships with the Authorization Code and Implicit flows enabled by default, even though the only legitimate use in this chart is the one-time `podiumd-admin` bootstrap login via Direct Access Grants (ROPC) — see `templates/keycloak/ensure-operator-sa-job.yaml` — plus the `/kc-idp-secret` operator fallback. PKCE would **not** have protected this: it only hardens the Authorization Code flow, and nothing in this chart drives `admin-cli` through that flow. Disabling the unused browser-redirect flows instead closes the actual attack surface — a future stray redirect-URI addition can no longer turn this public client into an authorization-code-interception target.
+- **Direct Access Grants deliberately kept enabled:** this is the legitimate, actively-used bootstrap mechanism (see `keycloak/ensure-operator-sa-job.yaml`) — the `podiumd-admin` account it authenticates is disabled again immediately after bootstrap completes, and all subsequent machine traffic switches to `client_credentials` with a dedicated `keycloak-operator` client.
 - **History:** Flagged in the GreyBox Pentest Rotterdam (2026-06-11) as "Direct Access Grants toegestaan op public client" (tracked as [IN-2289](https://dimpact.atlassian.net/browse/IN-2289)). Direct Access Grants were kept as-is (they are the legitimate bootstrap path), and the browser-flow lockdown was added as a follow-up hardening step. **Solves [IN-2456](https://dimpact.atlassian.net/browse/IN-2456).**
-- **Implementation:** `keycloak-master-realm-config.yaml` → `clients` → `admin-cli.standardFlowEnabled: false`, `implicitFlowEnabled: false`
+- **Implementation:** `keycloak/master-realm/config.yaml` → `clients` → `admin-cli.standardFlowEnabled: false`, `implicitFlowEnabled: false`
 
 ### Account Console (Self-Service Portal)
 
@@ -173,7 +173,7 @@ Settings that are already at a secure default are logged for audit purposes but 
 
 - **Standard:** BIO 2.0 / ISO 27002:2022 maatregel **8.2** (Geprivilegieerde toegangsrechten); **OWASP ASVS 4.0 V2.1**
 - **Why:** `/realms/master/account/` answered on the public Keycloak host of every environment, also where the admin host has an IP allowlist. Master holds only administrators, who set up OTP through the required action at login and need no self-service portal. Same setting as the podiumd realm.
-- **Implementation:** `keycloak-master-realm-config.yaml` → `clients` → `account-console.enabled: false`, `account.enabled: false`
+- **Implementation:** `keycloak/master-realm/config.yaml` → `clients` → `account-console.enabled: false`, `account.enabled: false`
 
 ### Audit Logging
 
@@ -189,13 +189,13 @@ Settings that are already at a secure default are logged for audit purposes but 
 - **Standard:** BIO 2.0 / ISO 27002:2022 maatregel **8.15** (Log-informatie — vastleggen, bewaren en beoordelen van logboeken); **NIS2 / Cbw** artikel 21(2)(h) (monitoring en logging als onderdeel van beveiligingsmaatregelen); **OWASP ASVS 4.0 V7.1.1** (alle authenticatiegebeurtenissen vastleggen); **NCSC Webapplicaties** — sectie Logging en monitoring
 - **Why:** Without event logging, there is no audit trail for authentication events, failed login attempts, or administrative changes. BIO 2.0 §8.15 requires that security-relevant events are logged and retained. `adminEventsDetailsEnabled` captures the full request representation for admin events (who changed what).
 - **Note:** Keycloak stores events in the application database. For long-term retention (BIO 2.0 requires ≥ 1 year for security logs), events should be shipped to a centralized log management system (e.g., Azure Monitor, Elasticsearch/OpenSearch). The in-DB retention of 30 days is a minimum buffer, not a substitute for SIEM integration.
-- **Implementation:** `keycloak-master-realm-config.yaml` → `eventsEnabled`, `adminEventsEnabled`, `adminEventsDetailsEnabled`
+- **Implementation:** `keycloak/master-realm/config.yaml` → `eventsEnabled`, `adminEventsEnabled`, `adminEventsDetailsEnabled`
 
 **`eventsExpiration: 2592000`** ← changed from unset
 
 - **Standard:** BIO 2.0 / ISO 27002:2022 maatregel **8.15**; **OWASP ASVS 4.0 V7.2.2**
 - **Why:** Without an expiration, Keycloak retains events indefinitely in the database, leading to unbounded table growth. 30 days provides a practical operational buffer. Long-term retention is the responsibility of the log shipping pipeline.
-- **Implementation:** `keycloak-master-realm-config.yaml` → `eventsExpiration`
+- **Implementation:** `keycloak/master-realm/config.yaml` → `eventsExpiration`
 
 ### Offline Session Max Lifespan
 
@@ -215,7 +215,7 @@ a realm created by an earlier chart version keeps its 90-day value.
 
 - **Standard:** RFC 9700 (OAuth 2.0 Security BCP) — grant only the scopes a client actually needs; BIO 2.0 / ISO 27002:2022 maatregel **8.5**; **OWASP ASVS 4.0 V1.2.1** (economy of privilege)
 - **Why:** `offline_access` lets a client obtain a refresh token that keeps working after the user's browser session ends, bounded only by the offline-session lifespan/idle-timeout above rather than by an active login. The only client in this realm is the bootstrap `admin-cli` used for a one-time ROPC login and the `/kc-idp-secret` operator fallback — neither needs a token that survives after that login completes. Removing the optional scope closes off a persistent-access grant that nothing here legitimately uses.
-- **Implementation:** `keycloak-master-realm-config.yaml` → realm-level `defaultOptionalClientScopes`; `clients.admin-cli.optionalClientScopes`
+- **Implementation:** `keycloak/master-realm/config.yaml` → realm-level `defaultOptionalClientScopes`; `clients.admin-cli.optionalClientScopes`
 
 ### Identity Provider Admin Role Mapping
 
@@ -243,7 +243,7 @@ a realm created by an earlier chart version keeps its 90-day value.
 
 - **Standard:** BIO 2.0 / ISO 27002:2022 maatregel **8.2** (Geprivilegieerde toegangsrechten); **OWASP ASVS 4.0 V2.1** — unused authentication flows must be disabled
 - **Why:** Impersonation lets an administrator act as any user without that user's credentials. The OAuth Device Authorization Grant and CIBA are login flows that no PodiumD client uses. Turning the features off removes their endpoints in every realm.
-- **Implementation:** `values.yaml` → `keycloak.features.disabled`; `templates/keycloak-cr.yaml` → `spec.features.disabled` (`--features-disabled`). Keycloak does not start with an unknown feature name.
+- **Implementation:** `values.yaml` → `keycloak.features.disabled`; `templates/keycloak/cr.yaml` → `spec.features.disabled` (`--features-disabled`). Keycloak does not start with an unknown feature name.
 
 ## Podiumd Realm
 
@@ -265,7 +265,7 @@ The podiumd realm exclusively serves beheer (management) users and municipality 
 
 - **Standard:** **Forum / HTTPS+HSTS** — RFC 6797; wettelijk verplicht per 1 juli 2023 (Wet digitale overheid); NCSC Webapplicaties — sectie HTTPS/HSTS
 - **Why:** Same rationale as master realm. The citizen-facing login URL must enforce HSTS as it handles authentication for government services.
-- **Implementation:** `keycloak-podiumd-realm-config.yaml` → `browserSecurityHeaders.strictTransportSecurity`
+- **Implementation:** `keycloak/podiumd-realm/config.yaml` → `browserSecurityHeaders.strictTransportSecurity`
 
 ### Brute Force Protection
 
@@ -281,13 +281,13 @@ The podiumd realm exclusively serves beheer (management) users and municipality 
 
 - **Standard:** BIO 2.0 / ISO 27002:2022 maatregel **8.5** (Authenticatie-informatie beveiligen); NCSC Webapplicaties — sectie Toegangsbeheer; NIST SP 800-63B §5.2.2
 - **Why:** Without brute force protection, an attacker can attempt unlimited login attempts. Required for all authentication mechanisms under BIO 2.0.
-- **Implementation:** `keycloak-podiumd-realm-config.yaml` → `bruteForceProtected`
+- **Implementation:** `keycloak/podiumd-realm/config.yaml` → `bruteForceProtected`
 
 **`failureFactor: 5`** ← changed from 30
 
 - **Standard:** BIO 2.0 / ISO 27002:2022 maatregel **8.5**; NIST SP 800-63B §5.2.2 — aanbevolen maximaal 5-10 pogingen voor account lockout
 - **Why:** 30 failed attempts is far too permissive. 5 attempts allows for typos while still preventing automated attacks.
-- **Implementation:** `keycloak-podiumd-realm-config.yaml` → `failureFactor`
+- **Implementation:** `keycloak/podiumd-realm/config.yaml` → `failureFactor`
 
 ### Password Policy
 
@@ -304,7 +304,7 @@ The podiumd realm exclusively serves beheer (management) users and municipality 
   - `notEmail` — cannot use the email address as the password
   - `passwordHistory(5)` — prevents reuse of the last 5 passwords
 - **Note:** Users authenticating via external IdPs (DigiD, Microsoft Entra ID) are not affected by this policy.
-- **Implementation:** `keycloak-podiumd-realm-config.yaml` → `passwordPolicy: "length(12) and notUsername(undefined) and notEmail(undefined) and passwordHistory(5)"`
+- **Implementation:** `keycloak/podiumd-realm/config.yaml` → `passwordPolicy: "length(12) and notUsername(undefined) and notEmail(undefined) and passwordHistory(5)"`
 
 ### Session Settings
 
@@ -319,13 +319,13 @@ The podiumd realm exclusively serves beheer (management) users and municipality 
 
 - **Standard:** **Forum / OAuth NL GOV** — vereist korte token levensduur; BIO 2.0 / ISO 27002:2022 maatregel **8.5**; NIST SP 800-63B §7.1
 - **Why:** Access tokens should have a short lifespan to limit the damage if a token is stolen. The Keycloak default of 300 s (5 min) is too long. 60 s matches the master realm setting and is standard practice for OAuth2 flows used here.
-- **Implementation:** `keycloak-podiumd-realm-config.yaml` → `accessTokenLifespan`
+- **Implementation:** `keycloak/podiumd-realm/config.yaml` → `accessTokenLifespan`
 
 **`rememberMe: false`** ← changed from true
 
 - **Standard:** BIO 2.0 / ISO 27002:2022 maatregel **8.5**; NCSC Webapplicaties — sectie Sessiebeheer; OWASP ASVS 4.0 §3.3
 - **Why:** The podiumd realm exclusively serves beheer and municipality staff — no citizens. Persistent sessions via "remember me" increase risk of unauthorized access from unattended or shared workstations, which is not acceptable for privileged internal users. There is no citizen UX argument to balance against the risk.
-- **Implementation:** `keycloak-podiumd-realm-config.yaml` → `rememberMe: false`
+- **Implementation:** `keycloak/podiumd-realm/config.yaml` → `rememberMe: false`
 
 ### Refresh Token Rotation
 
@@ -338,8 +338,8 @@ The podiumd realm exclusively serves beheer (management) users and municipality 
 
 - **Standard:** **Forum / OAuth NL GOV** (Logius NL GOV Assurance Profile for OAuth 2.0); RFC 9700 (OAuth 2.0 Security BCP) §2.2.2
 - **Why:** Same rationale as master realm — each refresh token may only be used once, enabling theft detection.
-- **Implementation:** `keycloak-podiumd-realm-config.yaml` → `revokeRefreshToken`
-- **Implementation:** `keycloak-master-realm-config.yaml` → `revokeRefreshToken: true`
+- **Implementation:** `keycloak/podiumd-realm/config.yaml` → `revokeRefreshToken`
+- **Implementation:** `keycloak/master-realm/config.yaml` → `revokeRefreshToken: true`
 
 ### Token Signing Algorithm
 
@@ -350,10 +350,10 @@ The podiumd realm exclusively serves beheer (management) users and municipality 
 **`defaultSignatureAlgorithm: RS256`** ← explicitly pinned, no behavior change
 
 - **Standard:** BIO 2.0 / ISO 27002:2022 maatregel **8.24** (Gebruik van cryptografie); NIST SP 800-63B §7.1; **OWASP ASVS 4.0 V3.5.3** — tokens moeten met een asymmetrisch algoritme worden ondertekend
-- **Why:** Keycloak generates both an `rsa-generated` (RS256) and an `hmac-generated` (HS512) key provider on every fresh realm by default, regardless of chart configuration — a pentest observed the active HS512 key and flagged it as symmetric-key signing risk. No client in this chart overrides its per-client signature algorithm (confirmed: no `signatureAlgorithm`/`defaultSignatureAlgorithm` reference anywhere else in `keycloak-podiumd-realm-config.yaml`), so tokens were already being signed with RS256 by Keycloak's own implicit default. Setting `defaultSignatureAlgorithm: RS256` explicitly removes the ambiguity and pins the choice in code rather than relying on Keycloak's default staying unchanged across versions.
+- **Why:** Keycloak generates both an `rsa-generated` (RS256) and an `hmac-generated` (HS512) key provider on every fresh realm by default, regardless of chart configuration — a pentest observed the active HS512 key and flagged it as symmetric-key signing risk. No client in this chart overrides its per-client signature algorithm (confirmed: no `signatureAlgorithm`/`defaultSignatureAlgorithm` reference anywhere else in `keycloak/podiumd-realm/config.yaml`), so tokens were already being signed with RS256 by Keycloak's own implicit default. Setting `defaultSignatureAlgorithm: RS256` explicitly removes the ambiguity and pins the choice in code rather than relying on Keycloak's default staying unchanged across versions.
 - **Scope note:** this does **not** remove the HS512 key provider itself — Keycloak still generates and keeps it active on every realm. Removing it is a separate, more invasive change (realm `components` config) that risks rejecting the request if anything unexpectedly depends on that key, and needs its own verification before attempting — not bundled into this fix.
 - **History:** Flagged in the GreyBox Pentest Rotterdam (2026-06-11) as "Gebruik van HS512 (symmetrische signing key) voor token signing" (DIV-2602-M-03, finding 17).
-- **Implementation:** `keycloak-podiumd-realm-config.yaml` → `defaultSignatureAlgorithm: RS256`
+- **Implementation:** `keycloak/podiumd-realm/config.yaml` → `defaultSignatureAlgorithm: RS256`
 
 ### Login Settings
 
@@ -387,7 +387,7 @@ The podiumd realm exclusively serves beheer (management) users and municipality 
 
 - **Standard:** BIO 2.0 / ISO 27002:2022 maatregel **8.2** (Geprivilegieerde toegangsrechten); **OWASP ASVS 4.0 V2.1** — account management must be administrator-controlled.
 - **Why:** The Keycloak Account Console (`/realms/podiumd/account`) is a built-in self-service portal where authenticated users can update profile fields, change their password, manage TOTP devices, and revoke sessions. None of these actions are appropriate for self-service in a realm serving only admin-provisioned beheer staff. Disabling both clients removes the portal entirely.
-- **Implementation:** `keycloak-podiumd-realm-config.yaml` → `clients` → `account-console.enabled: false`, `account.enabled: false`
+- **Implementation:** `keycloak/podiumd-realm/config.yaml` → `clients` → `account-console.enabled: false`, `account.enabled: false`
 
 ### admin-cli Flow Restriction
 
@@ -402,7 +402,7 @@ The podiumd realm exclusively serves beheer (management) users and municipality 
 - **Standard:** BIO 2.0 / ISO 27002:2022 maatregel **8.2**; **OWASP ASVS 4.0 V2.1**
 - **Why:** Same rationale as the master realm entry — `admin-cli` ships with the browser-redirect flows enabled by default. Unlike the master realm, **no bootstrap or ROPC flow relies on `admin-cli` in this realm at all**; it is disabled here purely as defense-in-depth so a future redirect-URI misconfiguration can't turn it into an exploitable public client. `directAccessGrantsEnabled` is left at the Keycloak default since nothing in this realm actively needs it disabled either way — the flows that matter (standard/implicit) are the ones closed off.
 - **History:** Same pentest finding and Jira reference as the master realm entry — [IN-2289](https://dimpact.atlassian.net/browse/IN-2289) / **Solves [IN-2456](https://dimpact.atlassian.net/browse/IN-2456)**.
-- **Implementation:** `keycloak-podiumd-realm-config.yaml` → `clients` → `admin-cli.standardFlowEnabled: false`, `implicitFlowEnabled: false`
+- **Implementation:** `keycloak/podiumd-realm/config.yaml` → `clients` → `admin-cli.standardFlowEnabled: false`, `implicitFlowEnabled: false`
 
 ### PABC Keycloak Admin REST API Client — Flow Restriction
 
@@ -419,7 +419,7 @@ The podiumd realm exclusively serves beheer (management) users and municipality 
 - **Standard:** BIO 2.0 / ISO 27002:2022 maatregel **8.2** (Geprivilegieerde toegangsrechten); **OWASP ASVS 4.0 V2.1** — ongebruikte authenticatie-flows moeten worden uitgeschakeld
 - **Why:** This client (`.Values.pabc.settings.keycloakAdmin.clientId`) exists solely so PABC's own backend can call the Keycloak Admin REST API via its service account — it has never had a legitimate interactive use. Left at Keycloak's defaults it also carried `standardFlowEnabled: true` and `directAccessGrantsEnabled: true` with no `redirectUris` configured at all: an enabled-but-unusable authorization code flow (nowhere valid to redirect to) plus an unused password-grant path — both closed off now. No `redirectUris` are added since the client has no interactive flow left that would need one.
 - **History:** Flagged in the GreyBox Pentest Rotterdam (2026-06-11) as two related findings on the same client: "Ontbrekende redirect URI configuratie" and "Serviceaccounts gecombineerd met extra flows" (DIV-2602-M-03, findings 6 and 15). Both addressed by this single change.
-- **Implementation:** `keycloak-podiumd-realm-config.yaml` → `clients` → `<pabc.settings.keycloakAdmin.clientId>.standardFlowEnabled/implicitFlowEnabled/directAccessGrantsEnabled: false`
+- **Implementation:** `keycloak/podiumd-realm/config.yaml` → `clients` → `<pabc.settings.keycloakAdmin.clientId>.standardFlowEnabled/implicitFlowEnabled/directAccessGrantsEnabled: false`
 
 ### ZAC Admin Client — Flow Restriction
 
@@ -436,7 +436,7 @@ The podiumd realm exclusively serves beheer (management) users and municipality 
 - **Standard:** BIO 2.0 / ISO 27002:2022 maatregel **8.2** (Geprivilegieerde toegangsrechten); **OWASP ASVS 4.0 V2.1** — ongebruikte authenticatie-flows moeten worden uitgeschakeld
 - **Why:** This client (`.Values.zac.keycloak.adminClient.id`) exists solely so ZAC's own backend can call the Keycloak Admin REST API via its service account — it has never had a legitimate interactive use. Left at Keycloak's defaults it carried `standardFlowEnabled: true` and `directAccessGrantsEnabled: true`, and additionally had `redirectUris`/`webOrigins` configured to `zac.contextUrl` — an enabled AND reachable authorization code flow it never needed, plus an unused password-grant path. Both flows are closed off now, and the now-pointless `redirectUris`/`webOrigins` removed with them (unlike the PABC entry above, this client actually had valid redirect URIs configured, not just an enabled-but-unusable flow).
 - **History:** Same finding class as the PABC entry above — GreyBox Pentest Rotterdam (2026-06-11), "Serviceaccounts gecombineerd met extra flows" (DIV-2602-M-03, finding 15).
-- **Implementation:** `keycloak-podiumd-realm-config.yaml` → `clients` → `<zac.keycloak.adminClient.id>.standardFlowEnabled/implicitFlowEnabled/directAccessGrantsEnabled: false`, `redirectUris`/`webOrigins` removed
+- **Implementation:** `keycloak/podiumd-realm/config.yaml` → `clients` → `<zac.keycloak.adminClient.id>.standardFlowEnabled/implicitFlowEnabled/directAccessGrantsEnabled: false`, `redirectUris`/`webOrigins` removed
 
 ### Monitoring Client — Flow Restriction
 
@@ -453,7 +453,7 @@ The podiumd realm exclusively serves beheer (management) users and municipality 
 - **Standard:** BIO 2.0 / ISO 27002:2022 maatregel **8.2** (Geprivilegieerde toegangsrechten); **OWASP ASVS 4.0 V2.1** — ongebruikte authenticatie-flows moeten worden uitgeschakeld
 - **Why:** Unlike the PABC/ZAC admin clients, this one is genuinely dual-purpose — `standardFlowEnabled` stays on since real users authenticate interactively against the monitoring dashboard (`redirectUris`/`webOrigins` point at its own `oidcUrl`), and `serviceAccountsEnabled` stays on for automated monitoring/alerting API access. Left at Keycloak's defaults it also carried `directAccessGrantsEnabled: true` (an unused password-grant path) — closed off now, alongside restating `implicitFlowEnabled: false` explicitly rather than leaving it implicit.
 - **History:** Same finding as the PABC/ZAC entries above — GreyBox Pentest Rotterdam (2026-06-11), "Serviceaccounts gecombineerd met extra flows" (DIV-2602-M-03, finding 15).
-- **Implementation:** `keycloak-podiumd-realm-config.yaml` → `clients` → `monitoring.implicitFlowEnabled/directAccessGrantsEnabled: false` (`standardFlowEnabled: true` restated explicitly)
+- **Implementation:** `keycloak/podiumd-realm/config.yaml` → `clients` → `monitoring.implicitFlowEnabled/directAccessGrantsEnabled: false` (`standardFlowEnabled: true` restated explicitly)
 
 ### samaccountname User Profile Restriction
 
@@ -471,7 +471,7 @@ The podiumd realm exclusively serves beheer (management) users and municipality 
 - **Note on scope:** Keycloak's User Profile update API rejects a partial attribute list — it treats `username`/`email`'s absence as an attempt to delete them, and returns HTTP 400 (confirmed live: `"The attribute 'username' can not be removed, The attribute 'email' can not be removed"`). `username`, `email`, `firstName` and `lastName` are therefore re-declared verbatim, matching Keycloak 26's own out-of-the-box defaults exactly (confirmed via `GET /admin/realms/podiumd/users/profile` against a fresh realm) — their behavior is unchanged. `unmanagedAttributePolicy: ENABLED` keeps every other, undeclared attribute exactly as editable as before this block existed. Only `samaccountname`'s edit permission actually changes.
 - **Open question — not resolvable from this repo:** whether this restriction meaningfully reduces real-world risk depends on how each gemeente's own Entra ID identity provider mapper populates `samaccountname` in the first place. Identity providers are deliberately not chart-managed (see `keycloak.config.realmIdentityProviders` — left empty by default so as not to overwrite gemeente-specific Entra configuration), so that mapper's sync mode lives entirely outside this chart. If it syncs on every login (`FORCE`), a user's self-edit would already have been silently reverted at next login regardless of this fix. If it only imports once (`IMPORT`), this fix is the only thing preventing permanent drift. This can only be checked against a specific gemeente's live IdP mapper configuration, not from chart code.
 - **History:** Flagged in the GreyBox Pentest Rotterdam (2026-06-11) as "Onveilige inzet van user attributes zonder User Profiles" (DIV-2602-M-03, finding 5).
-- **Implementation:** `keycloak-podiumd-realm-config.yaml` → `attributes.userProfileEnabled`, `userProfile`
+- **Implementation:** `keycloak/podiumd-realm/config.yaml` → `attributes.userProfileEnabled`, `userProfile`
 
 ### Audit Logging
 
@@ -487,13 +487,13 @@ The podiumd realm exclusively serves beheer (management) users and municipality 
 
 - **Standard:** BIO 2.0 / ISO 27002:2022 maatregel **8.15**; **NIS2 / Cbw** artikel 21(2)(h); **OWASP ASVS 4.0 V7.1.1**; **NCSC Webapplicaties** — sectie Logging en monitoring
 - **Note:** Same SIEM integration requirement applies as for master realm — in-DB retention of 30 days is a minimum operational buffer.
-- **Implementation:** `keycloak-podiumd-realm-config.yaml` → `eventsEnabled`, `adminEventsEnabled`, `adminEventsDetailsEnabled`
+- **Implementation:** `keycloak/podiumd-realm/config.yaml` → `eventsEnabled`, `adminEventsEnabled`, `adminEventsDetailsEnabled`
 
 **`eventsExpiration: 2592000` / `adminEventsExpiration: 2592000`** ← changed from 10800 (3 h)
 
 - **Standard:** BIO 2.0 / ISO 27002:2022 maatregel **8.15**; **OWASP ASVS 4.0 V7.2.2**
 - **Why:** The previous value of 10800 s (3 hours) was far too short for any operational or forensic use. 30 days is the minimum practical buffer before events are expected to be in the SIEM.
-- **Implementation:** `keycloak-podiumd-realm-config.yaml` → `eventsExpiration`, `attributes.adminEventsExpiration`
+- **Implementation:** `keycloak/podiumd-realm/config.yaml` → `eventsExpiration`, `attributes.adminEventsExpiration`
 
 ### PKCE Enforcement
 
@@ -511,7 +511,7 @@ The podiumd realm exclusively serves beheer (management) users and municipality 
 - **Current implementation:** Each Django app's Keycloak client has an individual `pkceEnabled` switch in `values.yaml` (default: `false`). Setting it to `true` adds `pkce.code.challenge.method: S256` to the client in the realm ConfigMap. ZAC has one switch for both sides, `zac.auth.enablePkce`, default `true` (see below). The `kiss`, `ita` and `pabc` clients always get `S256`, without a switch (since 4.11.0).
 - **Enabling PKCE per component requires two aligned steps:**
   1. Set `<component>.configuration.pkceEnabled: true` (ZAC: see below) in your env values file — this configures the Keycloak client.
-  2. For Django apps: the app must also send `code_challenge`. **This is not possible yet** (checked 2026-10-21 on PodiumD 4.10.0). Every Django app has `mozilla_django_oidc` >= 4.0.0 (4.0.1 or 5.0.2), which sends PKCE only while the setting `OIDC_USE_PKCE` is true (`views.py`, `middleware.py`). `mozilla-django-oidc-db` (1.x and 2.x) looks that setting up on the OIDC configuration in the database and has no field for it, so it falls back to the Django settings, where no app sets it and no environment variable maps to it. An `oidc_use_pkce` key in `configuration.data` is therefore not read by the app. Keep `pkceEnabled: false` for the Django apps until upstream adds the setting: with only the Keycloak side on, the login fails (as on 2026-03-16). Since 4.10.0 the render fails when a Django app sets `configuration.pkceEnabled: true` (`templates/keycloak-podiumd-realm-config.yaml`), instead of the login failing after the deploy.
+  2. For Django apps: the app must also send `code_challenge`. **This is not possible yet** (checked 2026-10-21 on PodiumD 4.10.0). Every Django app has `mozilla_django_oidc` >= 4.0.0 (4.0.1 or 5.0.2), which sends PKCE only while the setting `OIDC_USE_PKCE` is true (`views.py`, `middleware.py`). `mozilla-django-oidc-db` (1.x and 2.x) looks that setting up on the OIDC configuration in the database and has no field for it, so it falls back to the Django settings, where no app sets it and no environment variable maps to it. An `oidc_use_pkce` key in `configuration.data` is therefore not read by the app. Keep `pkceEnabled: false` for the Django apps until upstream adds the setting: with only the Keycloak side on, the login fails (as on 2026-03-16). Since 4.10.0 the render fails when a Django app sets `configuration.pkceEnabled: true` (`templates/keycloak/podiumd-realm/config.yaml`), instead of the login failing after the deploy.
 - **openarchiefbeheer exception:** openarchiefbeheer v1.1.1 does not yet support OIDC; the `pkceEnabled` switch is reserved for future use once OIDC is added.
 - **ZAC (since 4.10.0):** ZAC supports PKCE since 5.4.5 (`enable-pkce` in its `oidc.json`, read from `AUTH_ENABLE_PKCE`). One switch, `zac.auth.enablePkce` (default `true`), sets both `AUTH_ENABLE_PKCE` in ZAC and `pkce.code.challenge.method: S256` on the `zac` client, so the two sides cannot drift apart. The former `zac.auth.pkceEnabled` only set the Keycloak side and now fails the render. See `docs/_UPGRADE_PATHS/4.9.5-to-4.10.0-upgrade.md`, "ZAC: PKCE on by default".
 - **Non-Django apps (KISS, ITA, PABC; since 4.11.0):** Keycloak requires `S256` on the `kiss`, `ita` and `pabc` clients; the realm template sets it without a switch. Their upstream charts do **not** expose an app-side PKCE toggle — there is no equivalent of `oidc_use_pkce`; the applications send PKCE themselves; the product partner confirmed the login with PKCE required for all three. There is no opt-out: the former `kiss.settings.oidc.pkceEnabled`, `ita.web.oidc.pkceEnabled` and `pabc.settings.oidc.pkceEnabled` are removed, and the render fails while an environment still sets one (`templates/validations.yaml`). A rollback does not remove `S256` from the clients; only the Keycloak admin console does. See `docs/_UPGRADE_PATHS/4.10.2-to-4.11.0-upgrade.md`, "Reference: PKCE for KISS, ITA and PABC".
@@ -535,7 +535,7 @@ a realm created by an earlier chart version keeps its 90-day value.
 
 - **Standard:** RFC 9700 (OAuth 2.0 Security BCP) — grant only the scopes a client actually needs; BIO 2.0 / ISO 27002:2022 maatregel **8.5**; **OWASP ASVS 4.0 V1.2.1** (economy of privilege)
 - **Why:** `offline_access` lets a client obtain a refresh token that keeps working after the user's browser session ends, bounded only by the offline-session lifespan/idle-timeout above rather than by an active login. Every client in this realm is either a browser-redirect app for internal beheer users or a service account — none legitimately needs a refresh token that outlives the user's session or the service account's own client-credentials flow. `defaultOptionalClientScopes` stops clients the realm import creates from getting the scope. 4.9.1–4.9.4 also listed it as `optionalClientScopes` on every client, which stripped `offline_access` from existing clients. Since 4.10.0 client entries list no scopes, because environments and Keycloak updates add scopes to clients (for example `bsn` and `eherkenning` for DigiD/eHerkenning). Since 4.10.0 the `keycloak-repair-client-scopes` Job removes `offline_access` from every client on every deploy.
-- **Implementation:** `keycloak-podiumd-realm-config.yaml` → realm-level `defaultOptionalClientScopes`; `keycloak-repair-client-scopes-job.yaml` for existing clients
+- **Implementation:** `keycloak/podiumd-realm/config.yaml` → realm-level `defaultOptionalClientScopes`; `keycloak/podiumd-realm/repair-client-scopes-job.yaml` for existing clients
 - **Client-side impact — a client must not ask for the scope either.** On 4.9.1–4.9.4
   keycloak-config-cli applied `optionalClientScopes` to clients that already
   existed, so that upgrade *removed* `offline_access` from clients that had it. Keycloak then rejects any

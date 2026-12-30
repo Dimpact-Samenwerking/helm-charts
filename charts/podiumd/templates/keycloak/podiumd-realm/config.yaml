@@ -1,0 +1,247 @@
+{{- if (index .Values "keycloak-operator").enabled -}}
+{{- if (index .Values "keycloak-operator").jobs.importPodiumdRealm.enabled -}}
+{{- /* PKCE on a Django app's Keycloak client breaks its login: the app cannot send
+     `code_challenge` yet. mozilla_django_oidc sends PKCE only while OIDC_USE_PKCE is true, and
+     mozilla-django-oidc-db has no field for it, so an `oidc_use_pkce` key in configuration.data is
+     not read (checked 2026-10-21, PodiumD 4.10.0). Fail the render instead of the first login.
+     The per-client `pkceEnabled` branches below (openzaak through openvtb) stay on purpose: once
+     an app can send PKCE, take it out of $djangoApps and its branch sets S256 on the client.
+     See docs/apps/keycloak/keycloak-security-updates.md § PKCE Enforcement. */ -}}
+{{- $djangoApps := list
+  (dict "name" "openzaak"          "pkce" .Values.openzaak.configuration.pkceEnabled)
+  (dict "name" "openarchiefbeheer" "pkce" .Values.openarchiefbeheer.configuration.pkceEnabled)
+  (dict "name" "opennotificaties"  "pkce" .Values.opennotificaties.configuration.pkceEnabled)
+  (dict "name" "objecten"          "pkce" .Values.objecten.configuration.pkceEnabled)
+  (dict "name" "openklant"         "pkce" .Values.openklant.configuration.pkceEnabled)
+  (dict "name" "openformulieren"   "pkce" .Values.openformulieren.configuration.pkceEnabled)
+  (dict "name" "openinwoner"       "pkce" .Values.openinwoner.configuration.pkceEnabled)
+  (dict "name" "referentielijsten" "pkce" .Values.referentielijsten.configuration.pkceEnabled)
+  (dict "name" "openbeheer"        "pkce" .Values.openbeheer.configuration.pkceEnabled)
+  (dict "name" "openvtb"           "pkce" .Values.openvtb.configuration.pkceEnabled)
+-}}
+{{- range $djangoApps }}
+{{- if eq (toString .pkce) "true" }}
+{{- fail (printf "%s.configuration.pkceEnabled: true breaks the %s login: the Django apps cannot send PKCE yet (mozilla-django-oidc-db has no OIDC_USE_PKCE field, so oidc_use_pkce in configuration.data is not read). Keep it false; see docs/apps/keycloak/keycloak-security-updates.md § PKCE Enforcement." .name .name) }}
+{{- end }}
+{{- end -}}
+{{- /* oidcUrl validation: every component whose Keycloak client is rendered below must carry a
+     real configuration.oidcUrl. The chart ships example.nl defaults, and an unset value renders a
+     syntactically valid client whose redirect URIs point at example.nl — the deploy then succeeds
+     and every login fails with "Invalid parameter: redirect_uri". Fail the render instead, so the
+     mistake surfaces at deploy time rather than at the first login attempt.
+     An entry is skipped when its component is disabled (<component>.enabled=false) or when its
+     Keycloak client is disabled (keycloak.config.clients.<name>.enabled=false, for the clients
+     that have that flag: monitoring, datamigratie, zaakbrug); a component with no enabled flag
+     is always deployed and is therefore always checked. Monitoring and datamigratie are not
+     part of this chart, so an empty oidcUrl means they are not installed and their client is
+     skipped (podiumd.keycloak.externalClientEnabled). The URL checked is the one the client's
+     redirect URIs come from: configuration.oidcUrl for the Django apps and kiss, zac.contextUrl
+     for zac, pabc.settings.oidc.oidcUrl for pabc, ita.web.oidc.frontendUrl for ita and
+     keycloak.config.clients.<name>.oidcUrl for monitoring, datamigratie and zaakbrug. See IN-2868. */ -}}
+{{- $oidcClients := list
+  (dict "name" "openzaak"          "enabled" .Values.openzaak.enabled          "oidcUrl" .Values.openzaak.configuration.oidcUrl)
+  (dict "name" "openarchiefbeheer" "enabled" .Values.openarchiefbeheer.enabled "oidcUrl" .Values.openarchiefbeheer.configuration.oidcUrl)
+  (dict "name" "opennotificaties"  "enabled" .Values.opennotificaties.enabled  "oidcUrl" .Values.opennotificaties.configuration.oidcUrl)
+  (dict "name" "objecten"          "enabled" .Values.objecten.enabled          "oidcUrl" .Values.objecten.configuration.oidcUrl)
+  (dict "name" "openklant"         "enabled" .Values.openklant.enabled         "oidcUrl" .Values.openklant.configuration.oidcUrl)
+  (dict "name" "openformulieren"   "enabled" .Values.openformulieren.enabled   "oidcUrl" .Values.openformulieren.configuration.oidcUrl)
+  (dict "name" "openinwoner"       "enabled" .Values.openinwoner.enabled       "oidcUrl" .Values.openinwoner.configuration.oidcUrl)
+  (dict "name" "referentielijsten" "enabled" .Values.referentielijsten.enabled "oidcUrl" .Values.referentielijsten.configuration.oidcUrl)
+  (dict "name" "openbeheer"        "enabled" .Values.openbeheer.enabled        "oidcUrl" .Values.openbeheer.configuration.oidcUrl)
+  (dict "name" "openvtb"           "enabled" .Values.openvtb.enabled           "oidcUrl" .Values.openvtb.configuration.oidcUrl)
+  (dict "name" "openbao"           "enabled" .Values.openbao.enabled           "oidcUrl" .Values.openbao.configuration.oidcUrl)
+  (dict "name" "kiss"              "enabled" .Values.kiss.enabled              "oidcUrl" .Values.kiss.configuration.oidcUrl "field" "kiss.configuration.oidcUrl")
+  (dict "name" "zac"               "enabled" .Values.zac.enabled               "oidcUrl" .Values.zac.contextUrl "field" "zac.contextUrl")
+  (dict "name" "pabc"              "enabled" .Values.pabc.enabled              "oidcUrl" .Values.pabc.settings.oidc.oidcUrl "field" "pabc.settings.oidc.oidcUrl")
+  (dict "name" "ita"               "enabled" .Values.ita.enabled               "oidcUrl" .Values.ita.web.oidc.frontendUrl "field" "ita.web.oidc.frontendUrl")
+  (dict "name" "zaakbrug"          "enabled" (and (.Values.zaakbrug.enabled | default false) (ne .Values.keycloak.config.clients.zaakbrug.enabled false)) "oidcUrl" .Values.keycloak.config.clients.zaakbrug.oidcUrl "field" "keycloak.config.clients.zaakbrug.oidcUrl")
+  (dict "name" "monitoring"        "enabled" (eq (include "podiumd.keycloak.externalClientEnabled" .Values.keycloak.config.clients.monitoring) "true")   "oidcUrl" .Values.keycloak.config.clients.monitoring.oidcUrl "field" "keycloak.config.clients.monitoring.oidcUrl")
+  (dict "name" "datamigratie"      "enabled" (eq (include "podiumd.keycloak.externalClientEnabled" .Values.keycloak.config.clients.datamigratie) "true") "oidcUrl" .Values.keycloak.config.clients.datamigratie.oidcUrl "field" "keycloak.config.clients.datamigratie.oidcUrl")
+-}}
+{{- range $oidcClients }}
+{{- if not (eq .enabled false) }}
+{{- if or (empty .oidcUrl) (contains "example.nl" (.oidcUrl | toString)) }}
+{{- fail (printf "%s: %s is not set for this environment, or is still the example.nl placeholder (found %q). The Keycloak client's redirect URIs are derived from it, so the deploy would succeed and every login would fail with 'Invalid parameter: redirect_uri'. Set it to the public https URL of %s." .name (.field | default (printf "%s.configuration.oidcUrl" .name)) (.oidcUrl | toString) .name) }}
+{{- end }}
+{{- end }}
+{{- end -}}
+{{- /* Which components get their client, client roles and group mappings: a
+       client of a component that is not installed is an unused confidential
+       client with a live secret. */}}
+{{- $on := dict }}
+{{- range $oidcClients }}
+{{- $_ := set $on .name (not (eq .enabled false)) }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: keycloak-podiumd-realm-config
+  labels:
+    {{- include "podiumd.labels" . | nindent 4 }}
+    app.kubernetes.io/component: keycloak-config-cli
+data:
+  podiumd.yaml: |
+    realm: {{ .Values.keycloak.config.realm }}
+    enabled: true
+    displayName: {{ .Values.keycloak.config.realmDisplayName }}
+    # This realm is exclusively for beheer (management) users and municipality staff.
+    # Citizens are not authenticated here — they use centralized login methods (e.g. DigiD)
+    # configured per application. Settings are therefore calibrated for privileged/internal users.
+    loginWithEmailAllowed: true
+    # rememberMe disabled: persistent sessions are not appropriate for privileged/admin users.
+    # Recommended by BIO 2.0 §5.17, NCSC session management guidelines, and OWASP ASVS L2 §3.3.
+    rememberMe: false
+    registrationAllowed: false
+    attributes:
+      frontendUrl: {{ .Values.keycloak.config.realmFrontendUrl }}
+      adminEventsExpiration: 2592000
+      # Required to activate the declarative User Profile config below.
+      userProfileEnabled: "true"
+    browserSecurityHeaders:
+      xContentTypeOptions: "nosniff"
+      xRobotsTag: "none"
+      xFrameOptions: "SAMEORIGIN"
+      contentSecurityPolicy: "frame-src 'self'; frame-ancestors 'self'; object-src 'none';"
+      # Empty: Keycloak sends no X-XSS-Protection header. Browsers ignore it, and
+      # leaving the key out would keep an existing realm's value (IA-06).
+      xXSSProtection: ""
+      strictTransportSecurity: "max-age=31536000; includeSubDomains"
+    bruteForceProtected: true
+    failureFactor: 5
+    revokeRefreshToken: true
+    eventsEnabled: true
+    adminEventsEnabled: true
+    adminEventsDetailsEnabled: true
+    eventsExpiration: 2592000
+    # Disable offline_access (persistent refresh-token) grants realm-wide. This
+    # realm serves browser-based admin/beheer sessions and service accounts only
+    # — no client needs a refresh token that keeps working after the user is no
+    # longer logged in. Clients the import creates get these realm defaults.
+    # Client entries list no scopes, so the import leaves the scopes of existing
+    # clients to the environment (as before 4.9.1). See
+    # docs/apps/keycloak/keycloak-security-updates.md § "Offline Access Disabled".
+    defaultOptionalClientScopes:
+      - address
+      - phone
+      - microprofile-jwt
+    ssoSessionMaxLifespan: 36000
+    ssoSessionIdleTimeout: 1800
+    accessTokenLifespan: {{ .Values.keycloak.config.accessTokenLifespan | default 60 }}
+    # Pin the realm's token-signing algorithm to asymmetric RS256 explicitly.
+    # No client in this chart overrides its signature algorithm, so this
+    # already matches actual behavior — it just stops relying on Keycloak's
+    # implicit default. Keycloak still generates an HS512 key on every fresh
+    # realm regardless of this setting; that key is unused for token signing
+    # but removing the key provider itself is a separate, riskier change.
+    defaultSignatureAlgorithm: RS256
+    passwordPolicy: "length(12) and notUsername(undefined) and notEmail(undefined) and passwordHistory(5)"
+    requiredActions:
+      - name: "Configure OTP"
+        providerId: CONFIGURE_TOTP
+        enabled: "true"
+        defaultAction: "true"
+        alias: CONFIGURE_TOTP
+    # Keycloak's own User Profile API rejects an update that doesn't include
+    # username/email (it treats their absence as "delete this attribute"), so
+    # username, email, firstName and lastName below are re-declared verbatim
+    # matching Keycloak 26's own out-of-the-box defaults — only samaccountname
+    # (appended at the end) actually changes behavior here.
+    # unmanagedAttributePolicy: ENABLED keeps any attribute NOT listed here
+    # exactly as editable as before this block existed.
+    # samaccountname is populated by each gemeente's own IdP attribute mapper
+    # (identity providers are deliberately not chart-managed, see
+    # keycloak.config.realmIdentityProviders) and is exposed as a token claim to
+    # the ita and kiss clients — see docs/apps/keycloak/keycloak-security-updates.md
+    # § "samaccountname User Profile Restriction".
+    userProfile:
+      unmanagedAttributePolicy: ENABLED
+      attributes:
+        - name: username
+          displayName: "${username}"
+          validations:
+            length:
+              min: 3
+              max: 255
+            username-prohibited-characters: {}
+            up-username-not-idn-homograph: {}
+          permissions:
+            view:
+              - admin
+              - user
+            edit:
+              - admin
+              - user
+        - name: email
+          displayName: "${email}"
+          validations:
+            email: {}
+            length:
+              max: 255
+          required:
+            roles:
+              - user
+          permissions:
+            view:
+              - admin
+              - user
+            edit:
+              - admin
+              - user
+        - name: firstName
+          displayName: "${firstName}"
+          validations:
+            length:
+              max: 255
+            person-name-prohibited-characters: {}
+          required:
+            roles:
+              - user
+          permissions:
+            view:
+              - admin
+              - user
+            edit:
+              - admin
+              - user
+        - name: lastName
+          displayName: "${lastName}"
+          validations:
+            length:
+              max: 255
+            person-name-prohibited-characters: {}
+          required:
+            roles:
+              - user
+          permissions:
+            view:
+              - admin
+              - user
+            edit:
+              - admin
+              - user
+        - name: samaccountname
+          displayName: "${samaccountname}"
+          permissions:
+            view:
+              - admin
+              - user
+            edit:
+              - admin
+      groups:
+        - name: user-metadata
+          displayHeader: "User metadata"
+          displayDescription: "Attributes, which refer to user metadata"
+{{- include "podiumd.keycloak.podiumdRealm.clients" (dict "root" $ "on" $on) }}
+{{- include "podiumd.keycloak.podiumdRealm.clientScopes" (dict "root" $ "on" $on) }}
+{{- include "podiumd.keycloak.podiumdRealm.users" (dict "root" $ "on" $on) }}
+    smtpServer:
+      starttls: {{ .Values.keycloak.config.smtp.starttls }}
+      port: {{ .Values.keycloak.config.smtp.port }}
+      host: {{ .Values.keycloak.config.smtp.server }}
+      from: {{ .Values.keycloak.config.smtp.from }}
+      fromDisplayName: {{ .Values.keycloak.config.smtp.fromDisplayName }}
+      ssl: {{ .Values.keycloak.config.smtp.ssl }}
+{{- include "podiumd.keycloak.podiumdRealm.roles" (dict "root" $ "on" $on) }}
+{{- include "podiumd.keycloak.podiumdRealm.groups" (dict "root" $ "on" $on) }}
+{{- end -}}
+{{- end -}}

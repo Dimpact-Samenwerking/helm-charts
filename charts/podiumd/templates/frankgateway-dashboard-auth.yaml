@@ -63,7 +63,7 @@
 {{- $redirect := printf "https://%s/oauth2/callback" $hostname }}
 {{- $redisUrl := $auth.sessionRedisUrl | default (printf "redis://redis-ha-master.%s.svc.cluster.local:6379/3" $root.Release.Namespace) }}
 {{- $creds := include "podiumd.frankgateway.dashboardCreds" (dict "root" $root "instance" $fg "name" $name) | fromYaml }}
-{{- /* One shared definition with keycloak-podiumd-realm-secrets.yaml, which is
+{{- /* One shared definition with keycloak/podiumd-realm/secrets.yaml, which is
        rendered in this same release: `lookup` cannot see a Secret the release
        is still rendering, so two independent randAlphaNum fallbacks handed
        oauth2-proxy and Keycloak different secrets on a fresh install. */ -}}

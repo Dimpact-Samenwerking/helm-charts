@@ -574,7 +574,7 @@ PodiumD Helm chart
 | kiss.settings.oidc.clientId | string | `"kiss"` |  |
 | kiss.settings.oidc.clientSecret | string | `"<kiss>"` |  |
 | kiss.settings.oidc.kennisbankRole | string | `"Kennisbank"` |  |
-| kiss.settings.oidc.klantcontactmedewerkerRole | string | `"Klantcontactmedewerker"` | Rolnamen zoals ze in de podiumd-realm staan (client kiss). KISS 3.0.0 splitst de redacteursrol in REDACTEUR en BEHEERDER; de realm-config in templates/keycloak-podiumd-realm-config.yaml levert beide rollen. |
+| kiss.settings.oidc.klantcontactmedewerkerRole | string | `"Klantcontactmedewerker"` | Rolnamen zoals ze in de podiumd-realm staan (client kiss). KISS 3.0.0 splitst de redacteursrol in REDACTEUR en BEHEERDER; de realm-config in templates/keycloak/podiumd-realm/config.yaml levert beide rollen. |
 | kiss.settings.oidc.medewerkerIdentificatie.claim | string | `"samaccountname"` |  |
 | kiss.settings.oidc.medewerkerIdentificatie.truncate | string | `nil` |  |
 | kiss.settings.oidc.redacteurRole | string | `"Redacteur"` |  |

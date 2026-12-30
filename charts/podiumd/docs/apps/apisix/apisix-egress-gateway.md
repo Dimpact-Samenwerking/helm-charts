@@ -90,7 +90,7 @@ For every tenant where the umbrella-bundled `keycloak-operator` is enabled, the 
 
 | Piece | Source |
 |---|---|
-| Keycloak `apisix-dashboard` client | `templates/keycloak-podiumd-realm-config.yaml` (gated on `apisix.enabled`). Imported via the `keycloak-config-cli` Job using `client_credentials` against the `keycloak-operator` SA — no manual realm edit. |
+| Keycloak `apisix-dashboard` client | `templates/keycloak/podiumd-realm/config.yaml` (gated on `apisix.enabled`). Imported via the `keycloak-config-cli` Job using `client_credentials` against the `keycloak-operator` SA — no manual realm edit. |
 | OIDC discovery URL | Templated from `keycloak.config.realmFrontendUrl` + `keycloak.config.realm` into `apisix-standalone-config`. |
 | Client secret | `apisix-dashboard-oidc-secret` key in the existing `keycloak-podiumd-realm-secrets` Secret. Auto-generated 32-char value via `randAlphaNum`, stable across upgrades via `lookup`. Both Keycloak (via `$(KC_SECRET_APISIX_DASHBOARD)` env-var substitution in the realm-import Job) and APISIX (via `$env://OIDC_CLIENT_SECRET` from the same Secret) consume it through `valueFrom.secretKeyRef` — never plaintext. |
 | Admin/viewer API keys | `apisix-admin-credentials` Secret, generated identically. |
@@ -114,7 +114,7 @@ The first `helm upgrade` produces:
 
 Tenants running an external Keycloak (e.g. `keycloak-operator.enabled: false`) need to:
 
-1. Manually register the `apisix-dashboard` client in their realm with these settings (the umbrella defaults match what's in `keycloak-podiumd-realm-config.yaml` — search for `apisix-dashboard`):
+1. Manually register the `apisix-dashboard` client in their realm with these settings (the umbrella defaults match what's in `keycloak/podiumd-realm/config.yaml` — search for `apisix-dashboard`):
    - `clientId: apisix-dashboard`
    - `Access Type: confidential`
    - `Standard Flow: enabled`

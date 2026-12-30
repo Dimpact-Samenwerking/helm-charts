@@ -41,8 +41,8 @@ MONITORING_ENTRY = (
     '"field" "keycloak.config.clients.monitoring.oidcUrl")\n'
 )
 
-UNCOVERED = OIDC_CLIENTS_HEAD + OIDC_CLIENTS_TAIL + CLIENTS
-FIXED = OIDC_CLIENTS_HEAD + ITA_ENTRY + MONITORING_ENTRY + OIDC_CLIENTS_TAIL + CLIENTS
+UNCOVERED = OIDC_CLIENTS_HEAD + OIDC_CLIENTS_TAIL
+FIXED = OIDC_CLIENTS_HEAD + ITA_ENTRY + MONITORING_ENTRY + OIDC_CLIENTS_TAIL
 
 VALUES = """\
 ita:
@@ -66,15 +66,18 @@ dependencies:
 
 
 def make_chart(tmp_path: Path, template: str, values: str = VALUES) -> Path:
-    (tmp_path / "templates").mkdir()
-    (tmp_path / "templates" / "keycloak-podiumd-realm-config.yaml").write_text(template, encoding="utf-8")
+    """A chart with the realm config `template` and the CLIENTS part next to it."""
+    realm_dir = tmp_path / "templates" / "keycloak" / "podiumd-realm"
+    realm_dir.mkdir(parents=True)
+    (realm_dir / "config.yaml").write_text(template, encoding="utf-8")
+    (realm_dir / "_clients.tpl").write_text(CLIENTS, encoding="utf-8")
     (tmp_path / "values.yaml").write_text(values, encoding="utf-8")
     (tmp_path / "Chart.yaml").write_text(CHART_YAML, encoding="utf-8")
     return tmp_path
 
 
 def template_text(chart_dir: Path) -> str:
-    return (chart_dir / "templates" / "keycloak-podiumd-realm-config.yaml").read_text(encoding="utf-8")
+    return (chart_dir / "templates" / "keycloak" / "podiumd-realm" / "config.yaml").read_text(encoding="utf-8")
 
 
 def run_main(sub: ModuleType, chart_dir: Path, monkeypatch: pytest.MonkeyPatch, *args: str) -> int | str | None:
@@ -117,7 +120,7 @@ def test_main_appends_entries_that_pass_the_check(
     chart_dir = make_chart(tmp_path, UNCOVERED)
     assert run_main(sub, chart_dir, monkeypatch) == 0
     assert template_text(chart_dir) == FIXED
-    result = scan_oidc_url_coverage(template_text(chart_dir))
+    result = scan_oidc_url_coverage(template_text(chart_dir), CLIENTS)
     assert result is not None
     assert result[0] == []
     assert "Added 2 $oidcClients entry(ies)" in capsys.readouterr().out
@@ -155,13 +158,13 @@ def test_main_without_enabled_switch_leaves_path_for_review(
 
 
 def test_scan_without_any_client_item_finds_nothing():
-    assert scan_oidc_url_coverage(OIDC_CLIENTS_HEAD + OIDC_CLIENTS_TAIL) == ([], [])
+    assert scan_oidc_url_coverage(OIDC_CLIENTS_HEAD + OIDC_CLIENTS_TAIL, "") == ([], [])
 
 
 def test_main_without_oidc_clients_list_fails(
     sub: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ):
-    chart_dir = make_chart(tmp_path, CLIENTS)
+    chart_dir = make_chart(tmp_path, "")
     assert run_main(sub, chart_dir, monkeypatch) == 1
     assert "no `$oidcClients := list ...` entries found" in capsys.readouterr().out
 
