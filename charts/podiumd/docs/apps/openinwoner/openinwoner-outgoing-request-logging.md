@@ -59,7 +59,7 @@ stored. Two ways, use **either**:
 
 ```yaml
 openinwoner:
-  extraEnvVars:
+  extraEnvVarsAppend:
     - name: LOG_OUTGOING_REQUESTS_DB_SAVE
       value: "False"
 ```
