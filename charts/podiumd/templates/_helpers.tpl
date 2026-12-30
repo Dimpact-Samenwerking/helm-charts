@@ -198,6 +198,49 @@ exit 1
 {{- end -}}
 
 {{/*
+Init container script of the master realm import Job (podiumd-chart-78): sets
+the master realm's frontendUrl before keycloak-config-cli gets its token. Once
+frontendUrl is set, Keycloak refuses a token issued on the internal URL, so a
+fresh install's first import, which sets it, failed with HTTP 401 on its next
+call. This script sets only frontendUrl, then checks it with a new token; a 401
+on its own change is expected for the same reason. The PUT carries only
+attributes.frontendUrl, so Keycloak leaves the realm's other settings alone.
+Nothing changes when frontendUrl already has the value (every upgrade).
+Usage: include "podiumd.keycloak.setMasterFrontendUrlScript" <adminFrontendUrl>
+*/}}
+{{- define "podiumd.keycloak.setMasterFrontendUrlScript" -}}
+WANT={{ . | squote }}
+BODY={{ dict "attributes" (dict "frontendUrl" .) | toJson | squote }}
+KC=http://keycloak-service:8080
+token() {
+  printf '%s' "$CLIENT_SECRET" | curl -s -X POST "$KC/realms/master/protocol/openid-connect/token" \
+    --data-urlencode "grant_type=client_credentials" \
+    --data-urlencode "client_id=keycloak-operator" \
+    --data-urlencode "client_secret@-" \
+    | sed -n 's/.*"access_token"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p'
+}
+current() {
+  curl -s -H "Authorization: Bearer $1" "$KC/admin/realms/master" \
+    | sed -n 's/.*"frontendUrl"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p'
+}
+TOKEN=$(token)
+if [ "$(current "$TOKEN")" = "$WANT" ]; then
+  echo "The master realm's frontendUrl is already $WANT."
+  exit 0
+fi
+echo "Setting the master realm's frontendUrl to $WANT before the import..."
+CODE=$(curl -s -o /dev/null -w "%{http_code}" -X PUT -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" --data "$BODY" "$KC/admin/realms/master")
+GOT=$(current "$(token)")
+if [ "$GOT" = "$WANT" ]; then
+  echo "The master realm's frontendUrl is $WANT (the update answered $CODE)."
+  exit 0
+fi
+echo "The master realm's frontendUrl is '$GOT', not $WANT (the update answered $CODE)."
+exit 1
+{{- end -}}
+
+{{/*
 Renders a container image from a string or a dict with optional registry,
 repository, tag, and sha. `sha` is a separate digest field (rather than
 embedded in `tag` as "tag@sha256:digest") for an image object that needs
