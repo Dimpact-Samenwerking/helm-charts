@@ -42,6 +42,34 @@
         volumeMounts:
         - name: tmp
           mountPath: /tmp
+      {{- if .Values.keycloak.config.adminFrontendUrl }}
+      - name: set-master-frontend-url
+        image: {{ include "podiumd.image" (index .Values "keycloak-operator").jobs.ensureOperatorSa.image }}
+        resources:
+{{ toYaml (index .Values "keycloak-operator").jobs.resources | indent 10 }}
+        command: ["/bin/sh", "-c"]
+        args:
+        - |
+          {{- include "podiumd.keycloak.setMasterFrontendUrlScript" .Values.keycloak.config.adminFrontendUrl | nindent 10 }}
+        env:
+        - name: CLIENT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: keycloak-operator-client-secret
+              key: client-secret
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 100
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+          seccompProfile:
+            type: RuntimeDefault
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+      {{- end }}
       volumes:
       - name: realm-configs
         configMap:
