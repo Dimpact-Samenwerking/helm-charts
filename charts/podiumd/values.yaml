@@ -722,10 +722,15 @@ openzaak:
   # replicas, set here so an environment that lowers it does so on purpose
   # (until now 2 came only from the openzaak chart default).
   replicaCount: 2
-  # Spread the web pods, and the workers, over nodes. The openzaak chart uses
-  # this affinity for all its Deployments, so every pod, nginx and beat
-  # included, prefers a node without a web pod or a worker; preferred only, so
-  # a single node still schedules everything.
+  # Spread the web pods, and the workers, over nodes; preferred only, so a
+  # single node still schedules everything. The openzaak chart uses this
+  # affinity for all its Deployments, so nginx and beat also prefer a node
+  # without a worker.
+  # matchLabelKeys: a new web pod counts only web pods of its own ReplicaSet.
+  # Otherwise the old pods count too during a rolling update, and both new pods
+  # can end up on one node. Not on the worker rule: the hash differs per
+  # Deployment, so a web pod would then never match a worker. Needs Kubernetes
+  # 1.31 or later (on by default); an older version ignores the field.
   affinity:
     podAntiAffinity:
       preferredDuringSchedulingIgnoredDuringExecution:
@@ -735,6 +740,8 @@ openzaak:
             labelSelector:
               matchLabels:
                 app.kubernetes.io/name: openzaak
+            matchLabelKeys:
+              - pod-template-hash
         - weight: 100
           podAffinityTerm:
             topologyKey: kubernetes.io/hostname
@@ -1067,6 +1074,8 @@ opennotificaties:
             labelSelector:
               matchLabels:
                 app.kubernetes.io/name: opennotificaties
+            matchLabelKeys:
+              - pod-template-hash
         - weight: 100
           podAffinityTerm:
             topologyKey: kubernetes.io/hostname
@@ -1405,6 +1414,8 @@ objecten:
             labelSelector:
               matchLabels:
                 app.kubernetes.io/name: objecten
+            matchLabelKeys:
+              - pod-template-hash
         - weight: 100
           podAffinityTerm:
             topologyKey: kubernetes.io/hostname
@@ -1981,6 +1992,8 @@ openklant:
             labelSelector:
               matchLabels:
                 app.kubernetes.io/name: openklant
+            matchLabelKeys:
+              - pod-template-hash
         - weight: 100
           podAffinityTerm:
             topologyKey: kubernetes.io/hostname
@@ -2183,6 +2196,8 @@ openformulieren:
             labelSelector:
               matchLabels:
                 app.kubernetes.io/name: openformulieren
+            matchLabelKeys:
+              - pod-template-hash
         - weight: 100
           podAffinityTerm:
             topologyKey: kubernetes.io/hostname
@@ -2548,6 +2563,8 @@ openinwoner:
             labelSelector:
               matchLabels:
                 app.kubernetes.io/name: openinwoner
+            matchLabelKeys:
+              - pod-template-hash
         - weight: 100
           podAffinityTerm:
             topologyKey: kubernetes.io/hostname
@@ -3245,6 +3262,8 @@ openbeheer:
             labelSelector:
               matchLabels:
                 app.kubernetes.io/name: openbeheer
+            matchLabelKeys:
+              - pod-template-hash
   replicaCount: 2
   # podiumd-chart-8, as WH-10: maxUnavailable, not the chart default minAvailable 1, so a
   # single-replica environment can still drain its nodes.
@@ -3497,6 +3516,8 @@ openvtb:
             labelSelector:
               matchLabels:
                 app.kubernetes.io/name: openvtb
+            matchLabelKeys:
+              - pod-template-hash
         - weight: 100
           podAffinityTerm:
             topologyKey: kubernetes.io/hostname
@@ -3772,6 +3793,8 @@ kiss:
               matchLabels:
                 app.kubernetes.io/name: contact
                 app.kubernetes.io/component: web
+            matchLabelKeys:
+              - pod-template-hash
   image:
     #   repository: "ghcr.io/klantinteractie-servicesysteem/kiss-frontend"
     pullPolicy: IfNotPresent
