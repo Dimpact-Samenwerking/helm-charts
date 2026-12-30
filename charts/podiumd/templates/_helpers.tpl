@@ -182,14 +182,37 @@ Init container script of the realm import Jobs: waits until sa_ready holds,
 the condition ensure-keycloak-operator-sa repairs. A token alone is not
 enough: Keycloak 26.8.2+ answers 401 to admin calls whose token lacks client
 scope kc-admin-api, and keycloak-config-cli then fails without saying why.
+One success is not enough either: on a fresh install a token that worked was
+refused 14 s later, while Keycloak still settled after the client was
+created. keycloak-config-cli keeps its first token for the whole import, so
+the wait ends only after 4 checks in a row, 10 s apart, in which a fresh
+token works and so does the token of the first of them (within the master
+realm's 60 s token lifespan).
 */}}
 {{- define "podiumd.keycloak.waitForOperatorSaScript" -}}
 {{ include "podiumd.keycloak.saReadyFunction" . }}
 echo "Waiting for client keycloak-operator to use the admin API..."
+STABLE=0
+FIRST_TOKEN=""
 for i in $(seq 1 60); do
-  if sa_ready; then echo "keycloak-operator SA can use the admin API."; exit 0; fi
-  if [ -n "$SA_TOKEN" ]; then STATE="logs in, but GET /admin/realms is not 200"; else STATE="cannot log in"; fi
-  echo "Attempt $i/60: keycloak-operator SA $STATE, retrying in 10s..."
+  if sa_ready; then
+    [ -n "$FIRST_TOKEN" ] || FIRST_TOKEN=$SA_TOKEN
+    if [ "$(curl -s -o /dev/null -w "%{http_code}" \
+      -H "Authorization: Bearer $FIRST_TOKEN" "http://keycloak-service:8080/admin/realms")" = "200" ]; then
+      STABLE=$((STABLE + 1))
+      if [ "$STABLE" -ge 4 ]; then echo "keycloak-operator SA can use the admin API (4 checks in a row)."; exit 0; fi
+      STATE="can use the admin API ($STABLE of 4 checks in a row)"
+    else
+      STABLE=1
+      FIRST_TOKEN=$SA_TOKEN
+      STATE="can use the admin API, but an earlier token was refused: counting again"
+    fi
+  else
+    STABLE=0
+    FIRST_TOKEN=""
+    if [ -n "$SA_TOKEN" ]; then STATE="logs in, but GET /admin/realms is not 200"; else STATE="cannot log in"; fi
+  fi
+  echo "Attempt $i/60: keycloak-operator SA $STATE, checking again in 10s..."
   sleep 10
 done
 echo "Timed out: keycloak-operator SA $STATE."
