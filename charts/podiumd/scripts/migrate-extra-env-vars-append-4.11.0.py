@@ -140,7 +140,10 @@ def migrate_text(text: str, _args: argparse.Namespace | None = None) -> tuple[st
         else:
             remove.update(range(key_line, end))
             if not want[app]:
-                want[app] = None
+                # A bare "<app>:" is null, and Helm then drops the chart's own values for the app.
+                want[app] = {}
+                app_line = rt.lc.key(app)[0]
+                lines[app_line] = lines[app_line].replace(f"{app}:", f"{app}: {{}}", 1)
             notes.append(f"{path}: removed, every entry was a copy of podiumd's")
     if rt is None:
         return text, notes

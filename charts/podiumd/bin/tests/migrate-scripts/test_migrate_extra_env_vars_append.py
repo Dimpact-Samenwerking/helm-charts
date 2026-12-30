@@ -35,6 +35,16 @@ def test_removes_a_list_of_copies_only(env: ModuleType):
     assert notes == ["openklant.extraEnvVars: removed, every entry was a copy of podiumd's"]
 
 
+def test_leaves_an_empty_app_block_not_null(env: ModuleType):
+    text = f"openzaak:\n  extraEnvVars:\n{UWSGI}openklant:\n  replicaCount: 2\n"
+
+    new, notes = env.migrate_text(text)
+
+    assert new == "openzaak: {}\nopenklant:\n  replicaCount: 2\n"
+    assert notes == ["openzaak.extraEnvVars: removed, every entry was a copy of podiumd's"]
+    assert env.migrate_text(new) == (new, [])
+
+
 def test_keeps_an_entry_that_replaces_podiumds(env: ModuleType):
     text = 'openklant:\n  extraEnvVars:\n    - name: UWSGI_HOOK_MASTER_START\n      value: "own"\n'
 
