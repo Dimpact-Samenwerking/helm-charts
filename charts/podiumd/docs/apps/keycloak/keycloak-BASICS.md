@@ -213,6 +213,12 @@ deploying Keycloak again. Standing up Keycloak in a fresh environment:
    `ensure-podiumd-admin-user-*` first: the operator SA Job disables
    `podiumd-admin` when it is done, so on its own it cannot log in (HTTP 400
    on every attempt).
+   On a fresh install the master realm import logs one `HTTP 401
+   Unauthorized` and its container restarts; the next run, about 15 s later,
+   imports `master.yaml` without error. Upgrades and the podiumd realm import
+   do not get it. Likely cause: the first import sets the master realm's
+   `frontendUrl`, after which Keycloak refuses the token keycloak-config-cli
+   got on the internal URL (IN-3973).
    The import jobs talk to Keycloak via the in-cluster service
    (`http://keycloak-service:8080`) by default — NOT the public admin host,
    which may sit behind a gateway IP-allowlist that does not include the
