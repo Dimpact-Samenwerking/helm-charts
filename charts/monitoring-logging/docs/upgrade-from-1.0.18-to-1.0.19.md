@@ -182,6 +182,20 @@ No action required. The switch is unchanged:
 dashboard ConfigMap of the environment's own with the `grafana_dashboard` label
 and no `grafana_folder` annotation stays in the General folder.
 
+## ZooKeeper metrics and dashboard
+
+New `zookeeperMonitor` (on by default): a `PodMonitor` that scrapes the
+Prometheus metrics of every ZooKeeper pod the ZooKeeper operator runs (label
+`kind: ZookeeperMember`, port `metrics`, 7000), and the dashboard "ZooKeeper
+(PodiumD)" in folder PodiumD_Metrics: members up, leader and synced followers,
+outstanding requests, latency, connections, znodes and watches, fsync time,
+file descriptors, JVM heap and restarts. In PodiumD these pods are the ensemble
+of ZAC's Solr, which was not scraped before.
+
+No action required. Where the podiumd chart runs with `networkPolicies.enabled`,
+its NetworkPolicy `podiumd-zac-zookeeper` already allows port 7000 from the
+monitoring namespace. To turn it off: `zookeeperMonitor.enabled: false`.
+
 ## Deferred (tracked as backlog items, not folded in here)
 
 - **`loki` 6.55.0 → 7.3.0**: the chart's default MinIO images silently

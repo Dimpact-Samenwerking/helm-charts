@@ -1136,6 +1136,26 @@ traefikMonitor:
   # per namespace or tenant. See docs/prometheus-scraping.md for an example.
   metricRelabelings: []
 
+# -- PodMonitor for ZooKeeper. Scrapes the Prometheus metrics of every
+# ZooKeeper pod the ZooKeeper operator runs (label `kind: ZookeeperMember`, port
+# `metrics`, 7000): in PodiumD the ensemble of ZAC's Solr. The job label is the
+# pod's `app` label, the ZookeeperCluster's name (e.g.
+# `zac-solr-solrcloud-zookeeper`). The podiumd NetworkPolicy
+# `podiumd-zac-zookeeper` allows port 7000 from the monitoring namespace.
+# The switch also adds the "ZooKeeper (PodiumD)" dashboard to PodiumD_Metrics.
+zookeeperMonitor:
+  enabled: true
+  # -- Namespace where the ZooKeeper pods run. Leave empty to search all namespaces.
+  namespace: ""
+  # -- Prometheus scrape interval.
+  scrapeInterval: 30s
+  # -- Relabelings applied to the target before it is scraped (PodMonitor
+  # `podMetricsEndpoints[].relabelings`), e.g. to add a static `cluster` label.
+  relabelings: []
+  # -- Relabelings applied to every scraped sample (PodMonitor
+  # `podMetricsEndpoints[].metricRelabelings`).
+  metricRelabelings: []
+
 # -- ServiceMonitor for the OpenTelemetry Collector internal metrics endpoint
 # (port 8888). Allows Prometheus to scrape otelcol_* health/pipeline metrics.
 otelCollectorMonitor:

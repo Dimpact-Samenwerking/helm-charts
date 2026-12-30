@@ -398,3 +398,8 @@ helm repo add opentelemetry https://open-telemetry.github.io/opentelemetry-helm-
 | traefikMonitor.namespace | string | `""` | Namespace where Traefik pods run. Leave empty to search all namespaces. |
 | traefikMonitor.relabelings | list | `[]` | Relabelings applied to the target before it is scraped (PodMonitor `podMetricsEndpoints[].relabelings`), e.g. to add a static `cluster` label. |
 | traefikMonitor.scrapeInterval | string | `"30s"` | Prometheus scrape interval. |
+| zookeeperMonitor | object | `{"enabled":true,"metricRelabelings":[],"namespace":"","relabelings":[],"scrapeInterval":"30s"}` | PodMonitor for ZooKeeper. Scrapes the Prometheus metrics of every ZooKeeper pod the ZooKeeper operator runs (label `kind: ZookeeperMember`, port `metrics`, 7000): in PodiumD the ensemble of ZAC's Solr. The job label is the pod's `app` label, the ZookeeperCluster's name (e.g. `zac-solr-solrcloud-zookeeper`). The podiumd NetworkPolicy `podiumd-zac-zookeeper` allows port 7000 from the monitoring namespace. The switch also adds the "ZooKeeper (PodiumD)" dashboard to PodiumD_Metrics. |
+| zookeeperMonitor.metricRelabelings | list | `[]` | Relabelings applied to every scraped sample (PodMonitor `podMetricsEndpoints[].metricRelabelings`). |
+| zookeeperMonitor.namespace | string | `""` | Namespace where the ZooKeeper pods run. Leave empty to search all namespaces. |
+| zookeeperMonitor.relabelings | list | `[]` | Relabelings applied to the target before it is scraped (PodMonitor `podMetricsEndpoints[].relabelings`), e.g. to add a static `cluster` label. |
+| zookeeperMonitor.scrapeInterval | string | `"30s"` | Prometheus scrape interval. |

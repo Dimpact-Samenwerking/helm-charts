@@ -172,6 +172,32 @@ spec:
 
 ---
 
+### ZooKeeper ✅
+
+The ZooKeeper operator configures every ZooKeeper pod with ZooKeeper's
+Prometheus metrics provider on port 7000 (container port `metrics`). In
+PodiumD that is the ensemble of ZAC's Solr (ZookeeperCluster
+`zac-solr-solrcloud-zookeeper`). With `zookeeperMonitor.enabled: true` (the
+default) the monitoring chart deploys a `PodMonitor` that discovers those pods
+by their label `kind: ZookeeperMember` across all namespaces. The job label is
+the pod's `app` label: the ZookeeperCluster's name.
+
+| Field | Value |
+|---|---|
+| Port | `7000` (pod port name: `metrics`) |
+| Path | `/metrics` |
+| Monitor | `PodMonitor/monitoring-zookeeper` (created by `monitoring-logging` chart) |
+| Config key | `zookeeperMonitor.enabled` (default: `true`) |
+| Relabeling | `zookeeperMonitor.relabelings` / `zookeeperMonitor.metricRelabelings` (default: none) |
+| Dashboard | "ZooKeeper (PodiumD)" in PodiumD_Metrics, with the PodMonitor |
+
+With `networkPolicies.enabled` the podiumd NetworkPolicy `podiumd-zac-zookeeper`
+allows port 7000 from the monitoring namespace. No action needed in
+`podiumd/values-enable-observability.yaml`. The ZooKeeper operator's own
+metrics (port 6000) listen on `127.0.0.1` only and are not scraped.
+
+---
+
 ### Redis HA ✅
 
 The redis-operator in `podiumd/values.yaml` deploys a redis-exporter sidecar:
@@ -513,6 +539,7 @@ kube-prometheus-stack:
 | **Keycloak** | ✅ | ✅ `ServiceMonitor/keycloak` (auto by operator) | keycloak-operator | ✅ done |
 | **Redis HA** | ✅ | ✅ `serviceMonitor.enabled: true` (redis-ha subchart) | podiumd chart | ✅ done |
 | **ClamAV** | ✅ | ✅ `serviceMonitor.enabled: true` (clamav subchart) | podiumd chart | ✅ done |
+| **ZooKeeper** | ✅ | ✅ `PodMonitor/monitoring-zookeeper` (`zookeeperMonitor.enabled`, on by default) | monitoring chart | ✅ done |
 | **ECK operator** | ✅ | ✅ `podMonitor.enabled: true` (eck-operator subchart) | podiumd chart | ✅ done |
 | **OpenZaak** | ✅ | — (OTel pipeline) | OTel → remote write | ✅ done |
 | **OpenNotificaties** | ✅ | — (OTel pipeline) | OTel → remote write | ✅ done |

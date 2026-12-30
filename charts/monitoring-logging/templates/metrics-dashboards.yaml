@@ -27,6 +27,10 @@ data:
 {{ .Files.Get "dashboards/metrics/eck.json" | indent 4 }}
   clamav.json: |-
 {{ .Files.Get "dashboards/metrics/clamav.json" | indent 4 }}
+{{- if .Values.zookeeperMonitor.enabled }}
+  zookeeper.json: |-
+{{ .Files.Get "dashboards/metrics/zookeeper.json" | indent 4 }}
+{{- end }}
 ---
 apiVersion: v1
 kind: ConfigMap
