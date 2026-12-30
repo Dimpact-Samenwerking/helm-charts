@@ -514,7 +514,7 @@ metadata:
 spec:
   podSelector:
     matchLabels:
-      app.kubernetes.io/name: zaakbrug
+      app.kubernetes.io/name: {{ $root.Values.zaakbrug.nameOverride | default "zaakbrug" }}
       app.kubernetes.io/instance: {{ $root.Release.Name }}
   policyTypes:
     - Ingress
@@ -561,7 +561,7 @@ spec:
       {{- $names := list }}
       {{- if get $on "openbao" }}{{ $names = append $names "openbao" }}{{ end }}
       {{- if get $on "clamav" }}{{ $names = append $names "clamav" }}{{ end }}
-      {{- if get $on "zaakbrug" }}{{ $names = append $names "zaakbrug" }}{{ end }}
+      {{- if get $on "zaakbrug" }}{{ $names = append $names ($root.Values.zaakbrug.nameOverride | default "zaakbrug") }}{{ end }}
       {{- if get $on "solr" }}{{ $names = append $names "office-converter" }}{{ end }}
       {{- /* Frank!Gateway pods with their own, stricter policy are excluded by
              name, exactly the pods that policy selects: a classified instance
