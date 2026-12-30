@@ -1288,14 +1288,19 @@ export KC_OPTS="-XX:TieredStopAtLevel=1 -XX:+UseSerialGC -XX:+AutoCreateSharedAr
 kc() { /opt/keycloak/bin/kcadm.sh "$@" --config /tmp/kcadm.config; }
 
 echo "Logging in to $KEYCLOAK_URL as keycloak-operator..."
+# Keep the stderr of the failing step: a login error (wrong secret) and a realm
+# error (missing realm, missing admin role or scope) otherwise look the same.
 for i in $(seq 1 60); do
-  if kc config credentials --server "$KEYCLOAK_URL" --realm master \
-       --client keycloak-operator --secret "$CLIENT_SECRET" >/dev/null 2>&1 \
-     && kc get "realms/$REALM" --fields realm >/dev/null 2>&1; then
+  step=login
+  if err=$(kc config credentials --server "$KEYCLOAK_URL" --realm master \
+       --client keycloak-operator --secret "$CLIENT_SECRET" 2>&1 >/dev/null) \
+     && step="get realm $REALM" \
+     && err=$(kc get "realms/$REALM" --fields realm 2>&1 >/dev/null); then
     break
   fi
-  if [ "$i" = 60 ]; then echo "Timed out waiting for Keycloak realm $REALM"; exit 1; fi
-  echo "Waiting for Keycloak realm $REALM ($i/60)..."
+  err=$(printf '%s' "$err" | tail -n 3 | tr '\n' ' ')
+  if [ "$i" = 60 ]; then echo "Timed out waiting for Keycloak realm $REALM; last failed step: $step: $err"; exit 1; fi
+  echo "Waiting for Keycloak realm $REALM ($i/60); failed step: $step: $err"
   sleep 10
 done
 {{- end }}
