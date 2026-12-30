@@ -160,7 +160,7 @@ if [[ "${DRY_RUN}" == "true" ]]; then
   exit 0
 fi
 
-CTX_LABEL=$("${KUBECTL[@]}" config current-context 2>/dev/null || echo "<unknown>")
+CTX_LABEL="${KCTX:-$(kubectl config current-context 2>/dev/null || echo "<unknown>")}"
 echo "==> Applying CRDs to context: ${CTX_LABEL}"
 printf '%s\n' "${CRD_YAML}" | "${KUBECTL[@]}" apply --server-side --force-conflicts -f -
 
