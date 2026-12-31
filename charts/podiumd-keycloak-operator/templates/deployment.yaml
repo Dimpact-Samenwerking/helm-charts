@@ -4,10 +4,13 @@ probes, port), with PodiumD's pod settings from values: image with a separate
 digest, security context, resources, node placement. The environment variables
 are upstream's: the default Keycloak image and the namespaces the controllers
 watch (only this one).
-Strategy Recreate, unlike upstream's rolling update: the old operator pod stops
-before the new one starts, so two operators never reconcile the same Keycloak
-CR at once, and an old pod does not outlive its ServiceAccount (4.11.0 replaced
-the ServiceAccount keycloak).
+A rolling update with maxSurge 0 and maxUnavailable 1, unlike upstream's
+defaults: with one replica the old operator pod stops before the new one
+starts, so two operators never reconcile the same Keycloak CR at once, and an
+old pod does not outlive its ServiceAccount (4.11.0 replaced the ServiceAccount
+keycloak). Not type Recreate: a Deployment created with the defaults keeps
+their rollingUpdate under server-side apply, and Recreate next to it is
+refused, which would fail every upgrade.
 */ -}}
 {{- $op := .Values.operator }}
 {{- $keycloakImage := include "podiumd-keycloak-operator.image" (dict "image" $op.config.keycloakImage "appVersion" .Chart.AppVersion) }}
@@ -24,7 +27,10 @@ metadata:
 spec:
   replicas: {{ $op.replicaCount }}
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
   selector:
     matchLabels:
       {{- include "podiumd-keycloak-operator.selectorLabels" . | nindent 6 }}
