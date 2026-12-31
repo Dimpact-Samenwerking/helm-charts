@@ -103,7 +103,7 @@ Two moving parts ship in this chart:
 | `openbao-db-schema` | Job (`pre-install,pre-upgrade`, weight `-5`) | `openbao-db-schema-job.yaml` | `openbao.enabled` |
 | `<release>-openbao` (StatefulSet + Services + SA + ConfigMap + PDB) | sub-chart | `charts/podiumd/charts/openbao-<version>.tgz` | `openbao.enabled` |
 | `openbao-config` | Job (`post-install,post-upgrade`, weight `10`) | `openbao-config-job.yaml` | `openbao.enabled && openbao.configuration.enabled` |
-| Keycloak `openbao` client, group, roles | realm import | `keycloak/podiumd-realm/config.yaml` | rendered into the podiumd realm |
+| Keycloak `openbao` client, group, roles | realm import | `keycloak/podiumd-realm/` (`_clients.tpl`, `_groups.tpl`, `_roles.tpl`) | rendered into the podiumd realm |
 | `openbao-oidc-secret` | Secret key | `keycloak/podiumd-realm/secrets.yaml` | auto-generated, kept stable |
 
 ### 1.1 How Frank!Gateway uses it
@@ -474,7 +474,7 @@ Trust and risk:
 
 ### 3.7 Keycloak / OIDC integration
 
-All rendered into the **podiumd realm** import (`keycloak/podiumd-realm/config.yaml`):
+All rendered into the **podiumd realm** import (`keycloak/podiumd-realm/`):
 
 - **OIDC client `openbao`** — `client-secret` auth, `redirectUris`
   `<oidcUrl>/*`, plus `http://localhost:8250/oidc/callback` for

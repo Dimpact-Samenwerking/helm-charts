@@ -101,7 +101,7 @@ the seed job afterwards: it would discard that work.
 
 ## Group to application role matrix
 
-Seeded by the dataset, mirroring `keycloak/podiumd-realm/config.yaml`:
+Seeded by the dataset, mirroring `keycloak/podiumd-realm/_groups.tpl`:
 
 | Keycloak group (functional role) | ZAC application roles |
 |---|---|

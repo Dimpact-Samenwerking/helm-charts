@@ -44,7 +44,7 @@ The detailed sections below expand on any row.
 | Ingress (opt-in) | **helm** | host `oidcUrl` → svc `openbeheer-nginx:80` | `openbeheer.ingress.*` | Sub-chart `ingress.yaml`; **opt-in per env** (Traefik / `extraIngress` for App Gateway). |
 | HTTPRoute | **infra** | `hr-openbeheer-nginx`, `backendRefs` → `openbeheer-nginx:80` | — | Created by ADO `ExternalsPodiumD` on `public-gateway`, not by this chart. |
 | TLS certificate | **helm** | secret `openbeheer-tls` | ingress annotation `cert-manager.io/cluster-issuer` | cert-manager, issuer `letsencrypt-prod`. |
-| Keycloak OIDC client | **helm** | client `openbeheer`, realm `podiumd` | `configuration.oidcUrl`, `configuration.pkceEnabled` | `keycloak/podiumd-realm/config.yaml`; auto. |
+| Keycloak OIDC client | **helm** | client `openbeheer`, realm `podiumd` | `configuration.oidcUrl`, `configuration.pkceEnabled` | `keycloak/podiumd-realm/_clients.tpl`; auto. |
 | Secrets / ConfigMap / Deployment / Job | **helm** | — | the `openbeheer` values block | Rendered by the sub-chart (`replicaCount: 2`). |
 
 ### PostgreSQL database

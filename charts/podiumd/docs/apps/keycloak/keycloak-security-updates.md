@@ -387,7 +387,7 @@ The podiumd realm exclusively serves beheer (management) users and municipality 
 
 - **Standard:** BIO 2.0 / ISO 27002:2022 maatregel **8.2** (Geprivilegieerde toegangsrechten); **OWASP ASVS 4.0 V2.1** — account management must be administrator-controlled.
 - **Why:** The Keycloak Account Console (`/realms/podiumd/account`) is a built-in self-service portal where authenticated users can update profile fields, change their password, manage TOTP devices, and revoke sessions. None of these actions are appropriate for self-service in a realm serving only admin-provisioned beheer staff. Disabling both clients removes the portal entirely.
-- **Implementation:** `keycloak/podiumd-realm/config.yaml` → `clients` → `account-console.enabled: false`, `account.enabled: false`
+- **Implementation:** `keycloak/podiumd-realm/_clients.tpl` → `clients` → `account-console.enabled: false`, `account.enabled: false`
 
 ### admin-cli Flow Restriction
 
@@ -402,7 +402,7 @@ The podiumd realm exclusively serves beheer (management) users and municipality 
 - **Standard:** BIO 2.0 / ISO 27002:2022 maatregel **8.2**; **OWASP ASVS 4.0 V2.1**
 - **Why:** Same rationale as the master realm entry — `admin-cli` ships with the browser-redirect flows enabled by default. Unlike the master realm, **no bootstrap or ROPC flow relies on `admin-cli` in this realm at all**; it is disabled here purely as defense-in-depth so a future redirect-URI misconfiguration can't turn it into an exploitable public client. `directAccessGrantsEnabled` is left at the Keycloak default since nothing in this realm actively needs it disabled either way — the flows that matter (standard/implicit) are the ones closed off.
 - **History:** Same pentest finding and Jira reference as the master realm entry — [IN-2289](https://dimpact.atlassian.net/browse/IN-2289) / **Solves [IN-2456](https://dimpact.atlassian.net/browse/IN-2456)**.
-- **Implementation:** `keycloak/podiumd-realm/config.yaml` → `clients` → `admin-cli.standardFlowEnabled: false`, `implicitFlowEnabled: false`
+- **Implementation:** `keycloak/podiumd-realm/_clients.tpl` → `clients` → `admin-cli.standardFlowEnabled: false`, `implicitFlowEnabled: false`
 
 ### PABC Keycloak Admin REST API Client — Flow Restriction
 
@@ -419,7 +419,7 @@ The podiumd realm exclusively serves beheer (management) users and municipality 
 - **Standard:** BIO 2.0 / ISO 27002:2022 maatregel **8.2** (Geprivilegieerde toegangsrechten); **OWASP ASVS 4.0 V2.1** — ongebruikte authenticatie-flows moeten worden uitgeschakeld
 - **Why:** This client (`.Values.pabc.settings.keycloakAdmin.clientId`) exists solely so PABC's own backend can call the Keycloak Admin REST API via its service account — it has never had a legitimate interactive use. Left at Keycloak's defaults it also carried `standardFlowEnabled: true` and `directAccessGrantsEnabled: true` with no `redirectUris` configured at all: an enabled-but-unusable authorization code flow (nowhere valid to redirect to) plus an unused password-grant path — both closed off now. No `redirectUris` are added since the client has no interactive flow left that would need one.
 - **History:** Flagged in the GreyBox Pentest Rotterdam (2026-06-11) as two related findings on the same client: "Ontbrekende redirect URI configuratie" and "Serviceaccounts gecombineerd met extra flows" (DIV-2602-M-03, findings 6 and 15). Both addressed by this single change.
-- **Implementation:** `keycloak/podiumd-realm/config.yaml` → `clients` → `<pabc.settings.keycloakAdmin.clientId>.standardFlowEnabled/implicitFlowEnabled/directAccessGrantsEnabled: false`
+- **Implementation:** `keycloak/podiumd-realm/_clients.tpl` → `clients` → `<pabc.settings.keycloakAdmin.clientId>.standardFlowEnabled/implicitFlowEnabled/directAccessGrantsEnabled: false`
 
 ### ZAC Admin Client — Flow Restriction
 
@@ -436,7 +436,7 @@ The podiumd realm exclusively serves beheer (management) users and municipality 
 - **Standard:** BIO 2.0 / ISO 27002:2022 maatregel **8.2** (Geprivilegieerde toegangsrechten); **OWASP ASVS 4.0 V2.1** — ongebruikte authenticatie-flows moeten worden uitgeschakeld
 - **Why:** This client (`.Values.zac.keycloak.adminClient.id`) exists solely so ZAC's own backend can call the Keycloak Admin REST API via its service account — it has never had a legitimate interactive use. Left at Keycloak's defaults it carried `standardFlowEnabled: true` and `directAccessGrantsEnabled: true`, and additionally had `redirectUris`/`webOrigins` configured to `zac.contextUrl` — an enabled AND reachable authorization code flow it never needed, plus an unused password-grant path. Both flows are closed off now, and the now-pointless `redirectUris`/`webOrigins` removed with them (unlike the PABC entry above, this client actually had valid redirect URIs configured, not just an enabled-but-unusable flow).
 - **History:** Same finding class as the PABC entry above — GreyBox Pentest Rotterdam (2026-06-11), "Serviceaccounts gecombineerd met extra flows" (DIV-2602-M-03, finding 15).
-- **Implementation:** `keycloak/podiumd-realm/config.yaml` → `clients` → `<zac.keycloak.adminClient.id>.standardFlowEnabled/implicitFlowEnabled/directAccessGrantsEnabled: false`, `redirectUris`/`webOrigins` removed
+- **Implementation:** `keycloak/podiumd-realm/_clients.tpl` → `clients` → `<zac.keycloak.adminClient.id>.standardFlowEnabled/implicitFlowEnabled/directAccessGrantsEnabled: false`, `redirectUris`/`webOrigins` removed
 
 ### Monitoring Client — Flow Restriction
 
@@ -453,7 +453,7 @@ The podiumd realm exclusively serves beheer (management) users and municipality 
 - **Standard:** BIO 2.0 / ISO 27002:2022 maatregel **8.2** (Geprivilegieerde toegangsrechten); **OWASP ASVS 4.0 V2.1** — ongebruikte authenticatie-flows moeten worden uitgeschakeld
 - **Why:** Unlike the PABC/ZAC admin clients, this one is genuinely dual-purpose — `standardFlowEnabled` stays on since real users authenticate interactively against the monitoring dashboard (`redirectUris`/`webOrigins` point at its own `oidcUrl`), and `serviceAccountsEnabled` stays on for automated monitoring/alerting API access. Left at Keycloak's defaults it also carried `directAccessGrantsEnabled: true` (an unused password-grant path) — closed off now, alongside restating `implicitFlowEnabled: false` explicitly rather than leaving it implicit.
 - **History:** Same finding as the PABC/ZAC entries above — GreyBox Pentest Rotterdam (2026-06-11), "Serviceaccounts gecombineerd met extra flows" (DIV-2602-M-03, finding 15).
-- **Implementation:** `keycloak/podiumd-realm/config.yaml` → `clients` → `monitoring.implicitFlowEnabled/directAccessGrantsEnabled: false` (`standardFlowEnabled: true` restated explicitly)
+- **Implementation:** `keycloak/podiumd-realm/_clients.tpl` → `clients` → `monitoring.implicitFlowEnabled/directAccessGrantsEnabled: false` (`standardFlowEnabled: true` restated explicitly)
 
 ### samaccountname User Profile Restriction
 

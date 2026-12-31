@@ -87,7 +87,7 @@ disabled bundled PostgreSQL).
 
 - **Keycloak** — OIDC client `ita` ("Interne Taak Afhandeling") in the
   `podiumd` realm, provisioned by
-  `templates/keycloak/podiumd-realm/config.yaml` with client roles
+  `templates/keycloak/podiumd-realm/_clients.tpl` with client roles
   `ITA_Gebruiker` and `ITA_Functioneel_Beheerder` and mappers for the `roles`
   and `samaccountname` claims. Values: `ita.web.oidc.authority`,
   `frontendUrl`, `clientId: ita`, `clientSecret`

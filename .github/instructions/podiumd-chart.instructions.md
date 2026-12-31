@@ -42,8 +42,8 @@ excludeAgent: "cloud-agent"
 ## Keycloak
 
 - A Keycloak client with redirect URIs in
-  `templates/keycloak/podiumd-realm/config.yaml` has an entry in the
-  `$oidcClients` render check, gated on the component's `.enabled`, and a
+  `templates/keycloak/podiumd-realm/_clients.tpl` has an entry in the
+  `$oidcClients` render check of `templates/keycloak/podiumd-realm/config.yaml`, gated on the component's `.enabled`, and a
   `ci.podiumd.test` URL in `ci/lint-values.yaml`. Its redirect URL has no
   `example.nl` default: it stays `""` and the example goes in its `# --`
   comment.
