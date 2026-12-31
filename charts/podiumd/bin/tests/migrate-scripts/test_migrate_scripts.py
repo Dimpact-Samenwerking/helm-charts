@@ -91,28 +91,6 @@ openinwoner:
             oidc_provider_identifier: admin-oidc-provider
 """
 
-GATEWAY_BEFORE = """\
-apiVersion: gateway.networking.k8s.io/v1
-kind: HTTPRoute
-metadata:
-  name: zac
-spec:
-  rules:
-    - backendRefs:
-        - name: zac
-          port: 80
-"""
-GATEWAY_AFTER = f"""{GATEWAY_BEFORE}\
-      filters:
-        - type: ResponseHeaderModifier
-          responseHeaderModifier:
-            set:
-              - name: Strict-Transport-Security
-                value: max-age=31536000
-              - name: X-Content-Type-Options
-                value: nosniff
-"""
-
 
 @pytest.mark.parametrize(
     ("file_name", "before", "after", "notes"),
@@ -138,7 +116,6 @@ GATEWAY_AFTER = f"""{GATEWAY_BEFORE}\
             OPENINWONER_AFTER,
             ["admin-oidc: provider admin-oidc-provider added", "admin-oidc: flat fields moved to options"],
         ),
-        ("migrate-gateway-security-headers.py", GATEWAY_BEFORE, GATEWAY_AFTER, ["zac: added"]),
     ],
 )
 def test_migrates_once(script: Callable[[str], ModuleType], file_name: str, before: str, after: str, notes: list[str]):

@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Put the Django admin of every PodiumD app behind the admin IP allowlist in an environment's ssl-gateway.yml.
 
 The edge is NGINX Gateway Fabric: the HTTPRoutes in <gemeente>/<env>/ssl-gateway.yml
