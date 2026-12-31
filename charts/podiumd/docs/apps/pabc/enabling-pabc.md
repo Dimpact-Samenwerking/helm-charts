@@ -217,12 +217,12 @@ pabc:
 ```
 
 This renders `files/pabc-dataset.json` into the `pabc-dataset` ConfigMap and runs
-`pabc-seed-job-<checksum>` once, using the `pabc-migrations` image with
+`pabc-seed-<revision>`, using the `pabc-migrations` image with
 `JSON_DATASET_PATH`. The dataset declares the application as
-`zaakafhandelcomponent` directly, so no rename is needed. The Job name carries a
-checksum of the dataset and of the rendered pod template, so it does not rerun
-on later upgrades unless one of those changes. A chart version bump on its own
-does not re-seed.
+`zaakafhandelcomponent` directly, so no rename is needed. The Job records the
+seeded dataset's sha256 in the table `podiumd_pabc_seed` of PABC's database and
+seeds again only when `files/pabc-dataset.json` changes; an image or chart bump
+does not re-seed. See [pabc-BASICS.md](pabc-BASICS.md).
 
 The seed job comes with a second Job, `pabc-keycloak-groups-job-<checksum>`,
 for the Keycloak side. ZAC sends the user's Keycloak **realm roles** to PABC as

@@ -45,8 +45,10 @@ pabc:
     enabled: true
 ```
 
-On the next `helm upgrade` the `pabc-seed-job-<checksum>` Job runs once and
-loads `files/pabc-dataset.json`: the `zaakafhandelcomponent` application, its six
+On the next `helm upgrade` the `pabc-seed-<revision>` Job loads
+`files/pabc-dataset.json` (once per dataset; on a PABC that already holds
+functional roles or mappings it only records the dataset, see
+[pabc-BASICS.md](pabc-BASICS.md)): the `zaakafhandelcomponent` application, its six
 application roles, six functional roles matching the Keycloak group names, and
 mappings that mirror the `zac` client roles those groups had in the old setup,
 including the equivalent of `domein_elk_zaaktype`.
@@ -85,7 +87,7 @@ groups, by hand or through the identity provider.
 
 ```bash
 kubectl -n podiumd get job -l app.kubernetes.io/component=pabc
-kubectl -n podiumd logs job/pabc-seed-job-<checksum>
+kubectl -n podiumd logs job/pabc-seed-<revision> --all-containers
 ```
 
 Then log in to ZAC with a user in one of the groups and open a zaak. If it still
