@@ -5133,6 +5133,7 @@ pabc:
     enabled: false
     backoffLimit: 6
     # The Job is not the "seeded" marker (the database row is), so it may go.
+    # Helm also removes it on the next upgrade, whichever comes first.
     ttlSecondsAfterFinished: 3600
     resources:
       requests:

@@ -119,7 +119,9 @@ hostname for the management UI. Footprint is tiny: a single small pod.
   applications, roles, domains, entity types and mappings, UI edits included;
   there is no merge. A first run on a PABC that already holds functional roles
   or mappings records the dataset without seeding. To re-seed on purpose:
-  `DELETE FROM podiumd_pabc_seed;`, then deploy.
+  `DELETE FROM podiumd_pabc_seed;`, then deploy. Helm removes the previous
+  revision's seed Job on the next upgrade, so the log of a seed run is kept
+  only in the log store (Loki): `{job_name="pabc-seed-<revision>"}`.
 - No Redis, ClamAV, Elasticsearch, RabbitMQ, SMTP, or Open Zaak /
   Open Notificaties registration.
 

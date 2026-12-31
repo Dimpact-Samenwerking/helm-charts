@@ -20,6 +20,8 @@ for pair in $connection; do
   esac
 done
 unset IFS
+# No NOTICE lines such as "relation ... already exists, skipping".
+export PGOPTIONS='-c client_min_messages=warning'
 {{- end }}
 
 {{- define "podiumd.pabcSeedJob.sqlContainer" -}}
