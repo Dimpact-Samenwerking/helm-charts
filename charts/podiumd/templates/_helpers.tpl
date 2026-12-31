@@ -198,6 +198,44 @@ exit 1
 {{- end -}}
 
 {{/*
+Init container script of the master realm import Job (podiumd-chart-78): sets
+the master realm's frontendUrl before keycloak-config-cli gets its token. Once
+frontendUrl is set, Keycloak refuses a token issued on the internal URL, so a
+fresh install's first import, which sets it, failed with HTTP 401 on its next
+call. kcadm update reads the realm and sends it back with only frontendUrl
+changed: Keycloak removes every realm attribute a PUT leaves out, such as
+keycloak-config-cli's state and checksum. A 401 on that update is expected for
+the same reason, so the script logs in again and checks the value. Nothing
+changes when frontendUrl already has the value.
+Usage: include "podiumd.keycloak.setMasterFrontendUrlScript" <adminFrontendUrl>
+*/}}
+{{- define "podiumd.keycloak.setMasterFrontendUrlScript" -}}
+{{ include "podiumd.kcadmLogin" . }}
+WANT={{ . | squote }}
+# kcadm's --fields does not expand a map unless the key is named.
+current() {
+  kc get realms/master --fields 'attributes(frontendUrl)' \
+    | sed -n 's/.*"frontendUrl"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p'
+}
+if [ "$(current)" = "$WANT" ]; then
+  echo "The master realm's frontendUrl is already $WANT."
+  exit 0
+fi
+echo "Setting the master realm's frontendUrl to $WANT before the import..."
+kc update realms/master -s "attributes.frontendUrl=$WANT" \
+  || echo "The update reported an error; checking the value with a new login."
+kc config credentials --server "$KEYCLOAK_URL" --realm master \
+  --client keycloak-operator --secret "$CLIENT_SECRET" >/dev/null
+GOT=$(current)
+if [ "$GOT" = "$WANT" ]; then
+  echo "The master realm's frontendUrl is $WANT."
+  exit 0
+fi
+echo "The master realm's frontendUrl is '$GOT', not $WANT."
+exit 1
+{{- end -}}
+
+{{/*
 Renders a container image from a string or a dict with optional registry,
 repository, tag, and sha. `sha` is a separate digest field (rather than
 embedded in `tag` as "tag@sha256:digest") for an image object that needs
