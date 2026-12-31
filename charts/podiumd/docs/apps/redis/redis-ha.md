@@ -287,6 +287,11 @@ end up on one node (podiumd-chart-79). The zone spread (4.11.0) only places new 
 existing one, recreate a replica with a new volume as described in the 4.10.5 → 4.11.0 upgrade
 guide, step E6.
 
+The scheduler only spreads over nodes that carry every topology key of the pod's spread items.
+On a multi-node cluster whose nodes have no `topology.kubernetes.io/zone` label, it therefore
+ignores the hostname item too; there, set both `topologySpreadConstraints` lists to the hostname
+item only. AKS sets the zone label on every node.
+
 ---
 
 ## Upgrade path
