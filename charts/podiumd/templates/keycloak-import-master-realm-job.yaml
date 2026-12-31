@@ -44,14 +44,22 @@
           mountPath: /tmp
       {{- if .Values.keycloak.config.adminFrontendUrl }}
       - name: set-master-frontend-url
-        image: {{ include "podiumd.image" (index .Values "keycloak-operator").jobs.ensureOperatorSa.image }}
+        # kcadm.sh: the curl image has no JSON tool to keep the other attributes.
+        image: {{ include "podiumd.image" .Values.keycloak.image }}
+        # kcadm.sh starts a JVM: the repair Job's kcadm.sh sizing.
         resources:
-{{ toYaml (index .Values "keycloak-operator").jobs.resources | indent 10 }}
-        command: ["/bin/sh", "-c"]
+          {{- toYaml (index .Values "keycloak-operator").jobs.repairClientScopes.resources | nindent 10 }}
+        command: ["/bin/bash", "-c"]
         args:
         - |
           {{- include "podiumd.keycloak.setMasterFrontendUrlScript" .Values.keycloak.config.adminFrontendUrl | nindent 10 }}
         env:
+        - name: HOME
+          value: /tmp
+        - name: KEYCLOAK_URL
+          value: {{ (index .Values "keycloak-operator").jobs.keycloakUrl | default "http://keycloak-service:8080" | quote }}
+        - name: REALM
+          value: master
         - name: CLIENT_SECRET
           valueFrom:
             secretKeyRef:
@@ -59,7 +67,7 @@
               key: client-secret
         securityContext:
           runAsNonRoot: true
-          runAsUser: 100
+          runAsUser: 1000
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true
           capabilities:
