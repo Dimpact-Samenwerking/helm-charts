@@ -4828,6 +4828,9 @@ pabc:
     # The Job is not the "seeded" marker (the database row is), so it may go.
     # Helm also removes it on the next upgrade, whichever comes first.
     ttlSecondsAfterFinished: 3600
+    # -- Image of the seed Job's psql steps (decide, record).
+    # global.imageRegistry does not apply: an environment that mirrors images sets this path too.
+    image: *postgresImage
     resources:
       requests:
         memory: "128Mi"
