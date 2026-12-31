@@ -212,8 +212,9 @@ Usage: include "podiumd.keycloak.setMasterFrontendUrlScript" <adminFrontendUrl>
 {{- define "podiumd.keycloak.setMasterFrontendUrlScript" -}}
 {{ include "podiumd.kcadmLogin" . }}
 WANT={{ . | squote }}
+# kcadm's --fields does not expand a map unless the key is named.
 current() {
-  kc get realms/master --fields attributes \
+  kc get realms/master --fields 'attributes(frontendUrl)' \
     | sed -n 's/.*"frontendUrl"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p'
 }
 if [ "$(current)" = "$WANT" ]; then
