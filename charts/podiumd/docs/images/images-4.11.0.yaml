@@ -8,13 +8,14 @@
 #   3. openarchiefbeheer 2.0.0 -> 2.2.0.
 #   4. openklant 2.15.0 -> 2.19.2 (chart 1.11.0 -> 1.14.2).
 #   5. openinwoner - elasticsearch 9.2.0 (digest pinned).
-#   6. zac 5.9.1 -> 5.14.0 (chart 1.0.355 -> 1.0.427).
-#   7. zac - gotenberg 8.38.1 -> 9.10.2.
-#   8. zac - opa 1.21.3-static -> 1.23.0-static.
-#   9. zac - opentelemetry-collector-contrib 0.161.0 -> 0.166.0.
-#   10. pabc - k8s-wait-for v2.0 -> 2.1.7.
-#   11. omc 2.3.1 -> 2.4.3 (chart 0.17.4 -> 0.18.3).
-#   12. openbao - openbao-snapshot-agent 0.4.5 -> 0.5.0.
+#   6. eck-operator 3.5.0 -> 3.6.0 (chart 3.5.0 -> 3.6.0).
+#   7. zac 5.9.1 -> 5.14.0 (chart 1.0.355 -> 1.0.427).
+#   8. zac - gotenberg 8.38.1 -> 9.10.2.
+#   9. zac - opa 1.21.3-static -> 1.23.0-static.
+#   10. zac - opentelemetry-collector-contrib 0.161.0 -> 0.166.0.
+#   11. pabc - k8s-wait-for v2.0 -> 2.1.7.
+#   12. omc 2.3.1 -> 2.4.3 (chart 0.17.4 -> 0.18.3).
+#   13. openbao - openbao-snapshot-agent 0.4.5 -> 0.5.0.
 #
 # See docs/_UPGRADE_PATHS/4.10.5-to-4.11.0-upgrade.md for the operator upgrade notes.
 #
