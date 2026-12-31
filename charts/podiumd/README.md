@@ -526,6 +526,11 @@ PodiumD Helm chart
 | kiss.adapter.resources.requests.cpu | string | `"10m"` |  |
 | kiss.adapter.resources.requests.memory | string | `"100Mi"` |  |
 | kiss.adapter.secret | string | `""` |  |
+| kiss.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.labelSelector.matchLabels."app.kubernetes.io/component" | string | `"web"` |  |
+| kiss.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.labelSelector.matchLabels."app.kubernetes.io/name" | string | `"contact"` |  |
+| kiss.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.matchLabelKeys[0] | string | `"pod-template-hash"` |  |
+| kiss.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.topologyKey | string | `"kubernetes.io/hostname"` |  |
+| kiss.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].weight | int | `100` |  |
 | kiss.configuration.oidcSecret | string | `"<kiss>"` |  |
 | kiss.configuration.oidcUrl | string | `""` | Public https URL of this component; the Keycloak client's redirect URIs are built from it. No default: the render fails while the component is enabled and this is empty or an example.nl URL. E.g. `https://kiss.example.nl`. |
 | kiss.enabled | bool | `true` |  |
@@ -644,6 +649,13 @@ PodiumD Helm chart
 | networkPolicies.protectBackends.extraFrom.redis | list | `[]` |  |
 | networkPolicies.protectBackends.extraFrom.solr | list | `[]` |  |
 | networkPolicies.protectBackends.extraFrom.zookeeper | list | `[]` |  |
+| objecten.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.labelSelector.matchLabels."app.kubernetes.io/name" | string | `"objecten"` |  |
+| objecten.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.matchLabelKeys[0] | string | `"pod-template-hash"` |  |
+| objecten.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.topologyKey | string | `"kubernetes.io/hostname"` |  |
+| objecten.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].weight | int | `100` |  |
+| objecten.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[1].podAffinityTerm.labelSelector.matchLabels."app.kubernetes.io/name" | string | `"objecten-worker"` |  |
+| objecten.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[1].podAffinityTerm.topologyKey | string | `"kubernetes.io/hostname"` |  |
+| objecten.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[1].weight | int | `100` |  |
 | objecten.configuration.data | string | `""` |  |
 | objecten.configuration.demo.enabled | bool | `false` |  |
 | objecten.configuration.enabled | bool | `true` |  |
@@ -886,6 +898,10 @@ PodiumD Helm chart
 | openbao.serverTelemetry.serviceMonitor.port | string | `"metrics"` |  |
 | openbao.snapshotAgent.image.repository | string | `"ghcr.io/openbao/openbao-snapshot-agent"` |  |
 | openbao.snapshotAgent.image.tag | string | `"0.4.5@sha256:ef2c80770e30bba3fcf4d7911cb829607efcea7e7c1a917210c9fa1ba55a8249"` |  |
+| openbeheer.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.labelSelector.matchLabels."app.kubernetes.io/name" | string | `"openbeheer"` |  |
+| openbeheer.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.matchLabelKeys[0] | string | `"pod-template-hash"` |  |
+| openbeheer.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.topologyKey | string | `"kubernetes.io/hostname"` |  |
+| openbeheer.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].weight | int | `100` |  |
 | openbeheer.configuration.data | string | `""` |  |
 | openbeheer.configuration.enabled | bool | `true` |  |
 | openbeheer.configuration.job.backoffLimit | int | `12` |  |
@@ -963,6 +979,13 @@ PodiumD Helm chart
 | openbeheer.settings.uwsgi.processes | string | `"2"` |  |
 | openbeheer.settings.uwsgi.threads | string | `"2"` |  |
 | openbeheer.tags.redis | bool | `false` |  |
+| openformulieren.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.labelSelector.matchLabels."app.kubernetes.io/name" | string | `"openformulieren"` |  |
+| openformulieren.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.matchLabelKeys[0] | string | `"pod-template-hash"` |  |
+| openformulieren.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.topologyKey | string | `"kubernetes.io/hostname"` |  |
+| openformulieren.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].weight | int | `100` |  |
+| openformulieren.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[1].podAffinityTerm.labelSelector.matchLabels."app.kubernetes.io/name" | string | `"openformulieren-worker"` |  |
+| openformulieren.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[1].podAffinityTerm.topologyKey | string | `"kubernetes.io/hostname"` |  |
+| openformulieren.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[1].weight | int | `100` |  |
 | openformulieren.beat.resources.requests.cpu | string | `"10m"` |  |
 | openformulieren.beat.resources.requests.memory | string | `"160Mi"` |  |
 | openformulieren.clamavConfigJob | object | `{"activeDeadlineSeconds":1200,"backoffLimit":15,"clamavHost":"clamav","clamavPort":3310,"clamavTimeout":30,"enabled":true,"resources":{"limits":{"cpu":"200m","memory":"256Mi"},"requests":{"cpu":"50m","memory":"128Mi"}},"ttlSecondsAfterFinished":600}` | Seeds Open Forms' GlobalConfiguration singleton (enable_virus_scan, clamav_host/port/timeout) via `manage.py shell`. Open Forms has no declarative setup-configuration step for this — upstream only exposes it through the admin UI (docs/configuration/general/virus_scan.rst) — so this Job writes the same fields directly, verifying the ClamAV connection first the same way GlobalConfiguration.clean() does. On by default since 4.10.0. Rendered while ClamAV itself is deployed (clamav.enabled), or when clamavHost points at a clamd outside this chart (anything other than the default "clamav"). Set false to opt out. See templates/openformulieren-configure-clamav.yaml and docs/apps/openforms/openforms-BASICS.md. |
@@ -1021,6 +1044,16 @@ PodiumD Helm chart
 | openformulieren.worker.replicaCount | int | `1` |  |
 | openformulieren.worker.resources.requests.cpu | string | `"200m"` |  |
 | openformulieren.worker.resources.requests.memory | string | `"1536Mi"` |  |
+| openinwoner.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.labelSelector.matchLabels."app.kubernetes.io/name" | string | `"openinwoner"` |  |
+| openinwoner.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.matchLabelKeys[0] | string | `"pod-template-hash"` |  |
+| openinwoner.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.topologyKey | string | `"kubernetes.io/hostname"` |  |
+| openinwoner.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].weight | int | `100` |  |
+| openinwoner.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[1].podAffinityTerm.labelSelector.matchLabels."app.kubernetes.io/name" | string | `"openinwoner-worker"` |  |
+| openinwoner.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[1].podAffinityTerm.topologyKey | string | `"kubernetes.io/hostname"` |  |
+| openinwoner.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[1].weight | int | `100` |  |
+| openinwoner.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[2].podAffinityTerm.labelSelector.matchLabels."app.kubernetes.io/name" | string | `"openinwoner-low-latency-worker"` |  |
+| openinwoner.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[2].podAffinityTerm.topologyKey | string | `"kubernetes.io/hostname"` |  |
+| openinwoner.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[2].weight | int | `100` |  |
 | openinwoner.beat.resources.requests.cpu | string | `"50m"` |  |
 | openinwoner.beat.resources.requests.memory | string | `"128Mi"` |  |
 | openinwoner.celeryMonitor.resources.requests.cpu | string | `"50m"` |  |
@@ -1121,6 +1154,13 @@ PodiumD Helm chart
 | openinwoner.worker.replicaCount | int | `1` |  |
 | openinwoner.worker.resources.requests.cpu | string | `"200m"` |  |
 | openinwoner.worker.resources.requests.memory | string | `"640Mi"` |  |
+| openklant.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.labelSelector.matchLabels."app.kubernetes.io/name" | string | `"openklant"` |  |
+| openklant.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.matchLabelKeys[0] | string | `"pod-template-hash"` |  |
+| openklant.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.topologyKey | string | `"kubernetes.io/hostname"` |  |
+| openklant.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].weight | int | `100` |  |
+| openklant.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[1].podAffinityTerm.labelSelector.matchLabels."app.kubernetes.io/name" | string | `"openklant-worker"` |  |
+| openklant.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[1].podAffinityTerm.topologyKey | string | `"kubernetes.io/hostname"` |  |
+| openklant.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[1].weight | int | `100` |  |
 | openklant.configuration.data | string | `""` |  |
 | openklant.configuration.enabled | bool | `true` |  |
 | openklant.configuration.initContainer.enabled | bool | `false` |  |
@@ -1174,6 +1214,13 @@ PodiumD Helm chart
 | openklant.worker.replicaCount | int | `1` |  |
 | openklant.worker.resources.requests.cpu | string | `"50m"` |  |
 | openklant.worker.resources.requests.memory | string | `"200Mi"` |  |
+| opennotificaties.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.labelSelector.matchLabels."app.kubernetes.io/name" | string | `"opennotificaties"` |  |
+| opennotificaties.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.matchLabelKeys[0] | string | `"pod-template-hash"` |  |
+| opennotificaties.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.topologyKey | string | `"kubernetes.io/hostname"` |  |
+| opennotificaties.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].weight | int | `100` |  |
+| opennotificaties.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[1].podAffinityTerm.labelSelector.matchLabels."app.kubernetes.io/name" | string | `"opennotificaties-worker"` |  |
+| opennotificaties.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[1].podAffinityTerm.topologyKey | string | `"kubernetes.io/hostname"` |  |
+| opennotificaties.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[1].weight | int | `100` |  |
 | opennotificaties.beat.resources.requests.cpu | string | `"50m"` |  |
 | opennotificaties.beat.resources.requests.memory | string | `"128Mi"` |  |
 | opennotificaties.configuration.data | string | `""` |  |
@@ -1229,8 +1276,12 @@ PodiumD Helm chart
 | opennotificaties.worker.resources.requests.cpu | string | `"50m"` |  |
 | opennotificaties.worker.resources.requests.memory | string | `"386Mi"` |  |
 | openvtb.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.labelSelector.matchLabels."app.kubernetes.io/name" | string | `"openvtb"` |  |
+| openvtb.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.matchLabelKeys[0] | string | `"pod-template-hash"` |  |
 | openvtb.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.topologyKey | string | `"kubernetes.io/hostname"` |  |
 | openvtb.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].weight | int | `100` |  |
+| openvtb.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[1].podAffinityTerm.labelSelector.matchLabels."app.kubernetes.io/name" | string | `"openvtb-worker"` |  |
+| openvtb.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[1].podAffinityTerm.topologyKey | string | `"kubernetes.io/hostname"` |  |
+| openvtb.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[1].weight | int | `100` |  |
 | openvtb.celery.beat.extraEnvVars | list | `[]` | Extra environment variables of the beat, after openvtb.extraEnvVars, e.g. EVENTS_BERICHTEN_JOB_HOUR and EVENTS_BERICHTEN_JOB_MINUTE: bericht-gepubliceerd is sent once per that many hours (default every hour, at minute 0, UTC). |
 | openvtb.celery.beat.resources | object | `{"limits":{"cpu":"200m","memory":"384Mi"},"requests":{"cpu":"10m","memory":"256Mi"}}` | Resources of the Celery beat (one process; always one replica). Measured on minikube: 224 MiB. |
 | openvtb.celery.enabled | bool | `true` | Run the Open VTB Celery worker and beat (only while openvtb.enabled). |
@@ -1326,8 +1377,12 @@ PodiumD Helm chart
 | openvtb.settings.uwsgi.threads | string | `"2"` |  |
 | openvtb.tags.redis | bool | `false` |  |
 | openzaak.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.labelSelector.matchLabels."app.kubernetes.io/name" | string | `"openzaak"` |  |
+| openzaak.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.matchLabelKeys[0] | string | `"pod-template-hash"` |  |
 | openzaak.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.topologyKey | string | `"kubernetes.io/hostname"` |  |
 | openzaak.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].weight | int | `100` |  |
+| openzaak.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[1].podAffinityTerm.labelSelector.matchLabels."app.kubernetes.io/name" | string | `"openzaak-worker"` |  |
+| openzaak.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[1].podAffinityTerm.topologyKey | string | `"kubernetes.io/hostname"` |  |
+| openzaak.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[1].weight | int | `100` |  |
 | openzaak.beat.resources.requests.cpu | string | `"10m"` |  |
 | openzaak.beat.resources.requests.memory | string | `"160Mi"` |  |
 | openzaak.configuration.data | string | `""` |  |
