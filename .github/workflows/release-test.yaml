@@ -120,7 +120,6 @@ jobs:
           helm repo add kiss-frontend https://raw.githubusercontent.com/Klantinteractie-Servicesysteem/KISS-frontend/main/helm
           helm repo add kiss-adapter https://raw.githubusercontent.com/ICATT-Menselijk-Digitaal/podiumd-adapter/main/helm
           helm repo add zgw-office-addin https://infonl.github.io/zgw-office-addin
-          helm repo add adfinis https://charts.adfinis.com
           helm repo add wiremind https://wiremind.github.io/wiremind-helm-charts
           helm repo add opstree https://ot-container-kit.github.io/helm-charts/
           helm repo add worth-nl https://worth-nl.github.io/helm-charts

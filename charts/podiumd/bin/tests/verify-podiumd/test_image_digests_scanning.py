@@ -158,6 +158,37 @@ def test_scan_version_pins_ignores_non_tag_lines(libimagedigests: ModuleType):
 # --- find_inconsistent_version_pins ---
 
 
+def _image_pins(libimagedigests: ModuleType, lines: list[str]) -> list[dict[str, object]]:
+    """scan_digest_pins of `lines` as ImagePins: each with the path of its top-level key."""
+    pins: list[dict[str, object]] = []
+    for pin in libimagedigests.scan_digest_pins(lines):
+        top = next(line for line in reversed(lines[: pin["line"]]) if not line.startswith(" "))
+        pins.append({**pin, "path": (top.rstrip(":"),)})
+    return pins
+
+
+def test_find_inconsistent_version_pins_splits_a_per_component_repository(libimagedigests: ModuleType):
+    """Components that pin a split_keys repository at their own version are no drift;
+    within one component they still are."""
+    lines = [
+        "kiss-eck:",
+        "  image:",
+        "    repository: docker.elastic.co/elasticsearch/elasticsearch",
+        f'    tag: "8.19.26@sha256:{"a" * 64}"',
+        "openinwoner:",
+        "  image:",
+        "    repository: docker.elastic.co/elasticsearch/elasticsearch",
+        f'    tag: "9.2.0@sha256:{"b" * 64}"',
+        "  other:",
+        "    repository: docker.elastic.co/elasticsearch/elasticsearch",
+        f'    tag: "9.1.0@sha256:{"c" * 64}"',
+    ]
+    split_keys = frozenset(("elasticsearch/elasticsearch",))
+    found = libimagedigests.find_inconsistent_version_pins(_image_pins(libimagedigests, lines), split_keys)
+    assert list(found) == ["elasticsearch/elasticsearch in openinwoner"]
+    assert found["elasticsearch/elasticsearch in openinwoner"]["kind"] == "drift"
+
+
 def test_find_inconsistent_version_pins_flags_same_repo_different_versions(libimagedigests: ModuleType):
     lines = [
         "a:",
@@ -169,8 +200,8 @@ def test_find_inconsistent_version_pins_flags_same_repo_different_versions(libim
         "    repository: curlimages/curl",
         f'    tag: "8.20.0@sha256:{"b" * 64}"',
     ]
-    pins = libimagedigests.scan_digest_pins(lines)
-    drift = libimagedigests.find_inconsistent_version_pins(pins)
+    pins = _image_pins(libimagedigests, lines)
+    drift = libimagedigests.find_inconsistent_version_pins(pins, frozenset())
     assert drift == {
         "curlimages/curl": {
             "kind": "drift",
@@ -191,8 +222,8 @@ def test_find_inconsistent_version_pins_flags_same_version_different_digest(libi
         "    repository: curlimages/curl",
         f'    tag: "8.21.0@sha256:{"b" * 64}"',
     ]
-    pins = libimagedigests.scan_digest_pins(lines)
-    drift = libimagedigests.find_inconsistent_version_pins(pins)
+    pins = _image_pins(libimagedigests, lines)
+    drift = libimagedigests.find_inconsistent_version_pins(pins, frozenset())
     assert drift == {
         "curlimages/curl": {
             "kind": "drift",
@@ -213,8 +244,8 @@ def test_find_inconsistent_version_pins_flags_matching_pins_as_duplicate(libimag
         "    repository: curlimages/curl",
         f'    tag: "8.21.0@sha256:{"a" * 64}"',
     ]
-    pins = libimagedigests.scan_digest_pins(lines)
-    drift = libimagedigests.find_inconsistent_version_pins(pins)
+    pins = _image_pins(libimagedigests, lines)
+    drift = libimagedigests.find_inconsistent_version_pins(pins, frozenset())
     assert drift == {"curlimages/curl": {"kind": "duplicate", "pins": [(("8.21.0", "a" * 64), [4, 8])]}}
 
 
@@ -230,14 +261,14 @@ def test_find_inconsistent_version_pins_ignores_different_repositories(libimaged
         "    repository: orgtwo/tool",
         f'    tag: "2.0.0@sha256:{"b" * 64}"',
     ]
-    pins = libimagedigests.scan_digest_pins(lines)
-    assert libimagedigests.find_inconsistent_version_pins(pins) == {}
+    pins = _image_pins(libimagedigests, lines)
+    assert libimagedigests.find_inconsistent_version_pins(pins, frozenset()) == {}
 
 
 def test_find_inconsistent_version_pins_ignores_unresolved_repository(libimagedigests: ModuleType):
     lines = ["a:", "  image:", f'    tag: "1.0.0@sha256:{"a" * 64}"']
-    pins = libimagedigests.scan_digest_pins(lines)
-    assert libimagedigests.find_inconsistent_version_pins(pins) == {}
+    pins = _image_pins(libimagedigests, lines)
+    assert libimagedigests.find_inconsistent_version_pins(pins, frozenset()) == {}
 
 
 # --- scan_image_pins / image targets ---
@@ -288,15 +319,15 @@ def test_find_inconsistent_version_pins_reports_drift_between_literal_sibling_di
     """One aliased tag, two literal "sha:" values: drift, though both pins share the tag's line."""
     values = KEYCLOAK_VALUES.replace("sha: *kcDigest", f'sha: "{"b" * 64}"')
     (tmp_path / "values.yaml").write_text(values, encoding="utf-8")
-    findings = libimagedigests.find_inconsistent_version_pins(libimagedigests.scan_image_pins(tmp_path))
-    assert findings["quay.io/keycloak/keycloak"]["kind"] == "drift"
-    assert sorted(line for _pair, lines in findings["quay.io/keycloak/keycloak"]["pins"] for line in lines) == [5, 12]
+    findings = libimagedigests.find_inconsistent_version_pins(libimagedigests.scan_image_pins(tmp_path), frozenset())
+    assert findings["keycloak/keycloak"]["kind"] == "drift"
+    assert sorted(line for _pair, lines in findings["keycloak/keycloak"]["pins"] for line in lines) == [5, 12]
 
 
 def test_find_inconsistent_version_pins_ignores_aliases_of_one_anchor(libimagedigests: ModuleType, tmp_path: Path):
     """Two paths aliasing one anchor are one literal pin, not a [DUPLICATE-PIN]."""
     (tmp_path / "values.yaml").write_text(KEYCLOAK_VALUES, encoding="utf-8")
-    assert libimagedigests.find_inconsistent_version_pins(libimagedigests.scan_image_pins(tmp_path)) == {}
+    assert libimagedigests.find_inconsistent_version_pins(libimagedigests.scan_image_pins(tmp_path), frozenset()) == {}
 
 
 def test_unique_image_targets_include_a_digest_less_version_field(libimagedigests: ModuleType, tmp_path: Path):

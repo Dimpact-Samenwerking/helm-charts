@@ -37,6 +37,13 @@ data:
       }
     {{- end }}
 
+      # LVBAG answers 412 to a request without Accept-Crs. Open Zaak 1.31.1
+      # validates a zaakobject's pand URL with a plain GET (open-zaak-23).
+      map $http_accept_crs $bag_accept_crs {
+        default "epsg:28992";
+        "~.+" $http_accept_crs;
+      }
+
       server {
         listen 8080;
         server_tokens off;
@@ -48,17 +55,20 @@ data:
           proxy_ssl_certificate_key /etc/nginx/certs/client.key;
           proxy_ssl_certificate /etc/nginx/certs/client.crt;
           proxy_ssl_trusted_certificate /etc/nginx/certs/ca.crt;
+    {{- else }}
+          proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
     {{- end }}
 
     {{- if .Values.apiproxy.locations.bag.apikey }}
           proxy_set_header X-Api-Key {{ .Values.apiproxy.locations.bag.apikey }};
     {{- end }}
           proxy_pass {{ .Values.apiproxy.locations.bag.targetUrl }};
-          proxy_ssl_verify {{ .Values.apiproxy.locations.bag.sslVerify | default (ternary "on" "off" (not (empty .Values.apiproxy.nginxCertsSecret))) }};
+          proxy_ssl_verify {{ .Values.apiproxy.locations.bag.sslVerify | default "on" }};
           proxy_ssl_verify_depth {{ coalesce .Values.apiproxy.locations.bag.sslVerifyDepth .Values.apiproxy.sslVerifyDepth 6 }};
           proxy_ssl_session_reuse on;
           proxy_ssl_server_name on;
           proxy_set_header Host {{ .Values.apiproxy.locations.bag.hostHeader }};
+          proxy_set_header Accept-Crs $bag_accept_crs;
           proxy_http_version 1.1;
 
     {{- if .Values.apiproxy.locations.bag.urlRewrite.enabled }}
@@ -76,10 +86,12 @@ data:
           proxy_ssl_certificate_key /etc/nginx/certs/client.key;
           proxy_ssl_certificate /etc/nginx/certs/client.crt;
           proxy_ssl_trusted_certificate /etc/nginx/certs/ca.crt;
+    {{- else }}
+          proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
     {{- end }}
 
           proxy_pass {{ .Values.apiproxy.locations.brp.targetUrl }};
-          proxy_ssl_verify {{ .Values.apiproxy.locations.brp.sslVerify | default (ternary "on" "off" (not (empty .Values.apiproxy.nginxCertsSecret))) }};
+          proxy_ssl_verify {{ .Values.apiproxy.locations.brp.sslVerify | default "on" }};
           proxy_ssl_verify_depth {{ coalesce .Values.apiproxy.locations.brp.sslVerifyDepth .Values.apiproxy.sslVerifyDepth 6 }};
           proxy_ssl_session_reuse on;
           proxy_ssl_server_name on;
@@ -96,13 +108,15 @@ data:
           proxy_ssl_certificate_key /etc/nginx/certs/client.key;
           proxy_ssl_certificate /etc/nginx/certs/client.crt;
           proxy_ssl_trusted_certificate /etc/nginx/certs/ca.crt;
+    {{- else }}
+          proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
     {{- end }}
 
     {{- if .Values.apiproxy.locations.kvkSearch.apikey }}
           proxy_set_header apikey {{ .Values.apiproxy.locations.kvkSearch.apikey }};
     {{- end }}
           proxy_pass {{ .Values.apiproxy.locations.kvkSearch.targetUrl }};
-          proxy_ssl_verify {{ .Values.apiproxy.locations.kvkSearch.sslVerify | default (ternary "on" "off" (not (empty .Values.apiproxy.nginxCertsSecret))) }};
+          proxy_ssl_verify {{ .Values.apiproxy.locations.kvkSearch.sslVerify | default "on" }};
           proxy_ssl_verify_depth {{ coalesce .Values.apiproxy.locations.kvkSearch.sslVerifyDepth .Values.apiproxy.sslVerifyDepth 6 }};
           proxy_ssl_session_reuse on;
           proxy_ssl_server_name on;
@@ -116,13 +130,15 @@ data:
           proxy_ssl_certificate_key /etc/nginx/certs/client.key;
           proxy_ssl_certificate /etc/nginx/certs/client.crt;
           proxy_ssl_trusted_certificate /etc/nginx/certs/ca.crt;
+    {{- else }}
+          proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
     {{- end }}
 
     {{- if .Values.apiproxy.locations.kvkBasic.apikey }}
           proxy_set_header apikey {{ .Values.apiproxy.locations.kvkBasic.apikey }};
     {{- end }}
           proxy_pass {{ .Values.apiproxy.locations.kvkBasic.targetUrl }};
-          proxy_ssl_verify {{ .Values.apiproxy.locations.kvkBasic.sslVerify | default (ternary "on" "off" (not (empty .Values.apiproxy.nginxCertsSecret))) }};
+          proxy_ssl_verify {{ .Values.apiproxy.locations.kvkBasic.sslVerify | default "on" }};
           proxy_ssl_verify_depth {{ coalesce .Values.apiproxy.locations.kvkBasic.sslVerifyDepth .Values.apiproxy.sslVerifyDepth 6 }};
           proxy_ssl_session_reuse on;
           proxy_ssl_server_name on;
@@ -136,13 +152,15 @@ data:
           proxy_ssl_certificate_key /etc/nginx/certs/client.key;
           proxy_ssl_certificate /etc/nginx/certs/client.crt;
           proxy_ssl_trusted_certificate /etc/nginx/certs/ca.crt;
+    {{- else }}
+          proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
     {{- end }}
 
     {{- if .Values.apiproxy.locations.kvkBranch.apikey }}
           proxy_set_header apikey {{ .Values.apiproxy.locations.kvkBranch.apikey }};
     {{- end }}
           proxy_pass {{ .Values.apiproxy.locations.kvkBranch.targetUrl }};
-          proxy_ssl_verify {{ .Values.apiproxy.locations.kvkBranch.sslVerify | default (ternary "on" "off" (not (empty .Values.apiproxy.nginxCertsSecret))) }};
+          proxy_ssl_verify {{ .Values.apiproxy.locations.kvkBranch.sslVerify | default "on" }};
           proxy_ssl_verify_depth {{ coalesce .Values.apiproxy.locations.kvkBranch.sslVerifyDepth .Values.apiproxy.sslVerifyDepth 6 }};
           proxy_ssl_session_reuse on;
           proxy_ssl_server_name on;

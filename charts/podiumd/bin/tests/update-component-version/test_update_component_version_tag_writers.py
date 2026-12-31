@@ -13,6 +13,7 @@ from lib.image.digests import find_stale_reference_comments
 from tests.fixture_data import SHA256_A
 from tests.fixture_data import SHA256_B
 from tests.fixture_data import SHA256_E
+from tests.fixture_data import write_chart_dependencies
 
 DIGEST = SHA256_E
 
@@ -86,7 +87,7 @@ def test_plan_delegated_tags_exits_cleanly_when_own_line_unchanged(
 OLD_DIGEST = "a" * 64
 NEW_DIGEST = SHA256_B
 
-# openbao in 4.9.3: server.image.tag is a bare alias of the job image's anchored literal.
+# openbao: server.image.tag is a bare alias of the job image's anchored literal.
 OPENBAO_VALUES = f"""\
 openbao:
   configuration:
@@ -97,7 +98,7 @@ openbao:
   server:
     image:
       registry: quay.io
-      repository: quay.io/openbao/openbao
+      repository: openbao/openbao
       tag: *openbaoImageTag
 """
 
@@ -138,6 +139,8 @@ def _bump_delegated(
 ):
     values_yaml = tmp_path / "values.yaml"
     values_yaml.write_text(text, encoding="utf-8")
+    if dep is not None:
+        write_chart_dependencies(tmp_path / "Chart.yaml", [dep])
     monkeypatch.setattr(ucv, "VALUES_YAML", values_yaml)
     monkeypatch.setattr("lib.registry.registry_tag_exists", lambda host, repo, tag: (True, NEW_DIGEST))
     ctx = SimpleNamespace(values=ucv.load_yaml_mapping(values_yaml), values_key=key, app_version=version, dep=dep)
@@ -263,7 +266,7 @@ zac:
 
 def _write_fallback(ucv: ModuleType, values_yaml: Path, values: dict[str, object]) -> str:
     ctx = SimpleNamespace(values=values, values_key="zac", app_version="5.12.0", chart_name="zaakafhandelcomponent")
-    ucv.write_fallback_tags(ctx, image_pins("image"), {"image": ZAC_CHECKED}, with_digest=True)
+    ucv.write_fallback_tags(ctx, image_pins("image"), {"image": ZAC_CHECKED})
     return values_yaml.read_text(encoding="utf-8")
 
 
@@ -289,38 +292,4 @@ def test_write_fallback_tags_missing_path_exits(ucv: ModuleType, tmp_path: Path,
     monkeypatch.setattr(ucv, "VALUES_YAML", values_yaml)
     ctx = SimpleNamespace(values={}, values_key="zac", app_version="5.12.0", chart_name="zaakafhandelcomponent")
     with pytest.raises(SystemExit):
-        ucv.write_fallback_tags(ctx, image_pins("frontend.image"), {"frontend.image": ZAC_CHECKED}, with_digest=True)
-
-
-OMC_CHECKED = {
-    "path": "image",
-    "repository": "docker.io/worthnl/notifynl-omc",
-    "host": "docker.io",
-    "repo_path": "worthnl/notifynl-omc",
-    "exists": True,
-    "digest": DIGEST,
-}
-
-OMC_VALUES = """\
-omc:
-  image:
-    tag: "2.3.1" # NOTE: OMC subchart can't handle digest-pinned images, so the tag should contain ONLY version.
-"""
-
-
-def test_write_fallback_tags_without_digest_writes_the_tag_alone(
-    ucv: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-    """A tag-only pin (a digest_pinning exception that is not writable) gets the version, its comment kept."""
-    values_yaml = tmp_path / "values.yaml"
-    values_yaml.write_text(OMC_VALUES, encoding="utf-8")
-    monkeypatch.setattr(ucv, "VALUES_YAML", values_yaml)
-
-    def write(values: dict[str, object]) -> str:
-        ctx = SimpleNamespace(values=values, values_key="omc", app_version="2.4.1", chart_name="notifynl-omc-nodep")
-        ucv.write_fallback_tags(ctx, image_pins("image"), {"image": OMC_CHECKED}, with_digest=False)
-        return values_yaml.read_text(encoding="utf-8")
-
-    text = write({"omc": {"image": {"tag": "2.3.1"}}})
-    assert text == OMC_VALUES.replace('"2.3.1" #', '"2.4.1"  #')
-    assert write({"omc": {"image": {"tag": "2.4.1"}}}) == text
+        ucv.write_fallback_tags(ctx, image_pins("frontend.image"), {"frontend.image": ZAC_CHECKED})

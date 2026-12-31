@@ -1,6 +1,6 @@
 # podiumd
 
-![Version: 4.10.5](https://img.shields.io/badge/Version-4.10.5-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 4.10.5](https://img.shields.io/badge/AppVersion-4.10.5-informational?style=flat-square)
+![Version: 4.11.0](https://img.shields.io/badge/Version-4.11.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: 4.11.0](https://img.shields.io/badge/AppVersion-4.11.0-informational?style=flat-square)
 
 PodiumD Helm chart
 
@@ -8,25 +8,25 @@ PodiumD Helm chart
 
 | Repository | Name | Version |
 |------------|------|---------|
-| @adfinis | keycloak-operator | 1.13.1 |
-| @dimpact | brppersonenmock(brp-personen-mock) | 1.2.9 |
 | @maykinmedia | openarchiefbeheer | 2.1.0 |
 | @maykinmedia | openbeheer | 0.1.3 |
-| @maykinmedia | openformulieren(openforms) | 1.13.0 |
+| @maykinmedia | openformulieren(openforms) | 2.0.0 |
 | @maykinmedia | openinwoner | 2.8.2 |
-| @maykinmedia | openklant | 1.11.0 |
+| @maykinmedia | openklant | 1.14.2 |
 | @maykinmedia | opennotificaties | 2.1.0 |
 | @maykinmedia | objecten(openobject) | 1.2.0 |
 | @maykinmedia | openvtb | 0.2.0 |
-| @maykinmedia | openzaak | 1.14.2 |
+| @maykinmedia | openzaak | 1.16.0 |
 | @maykinmedia | referentielijsten(referentielijsten) | 0.2.0 |
 | @opstree | redis-operator | 0.28.1 |
 | @wiremind | clamav | 3.7.3 |
-| @worth-nl | omc(notifynl-omc-nodep) | 0.17.4 |
-| @zac | zac(zaakafhandelcomponent) | 1.0.355 |
+| @worth-nl | omc(notifynl-omc-nodep) | 0.18.3 |
+| @zac | zac(zaakafhandelcomponent) | 1.0.427 |
 | @zgw-office-addin | zgw-office-addin | 0.0.93 |
+| file://../brp-personen-mock | brppersonenmock(brp-personen-mock) | 1.2.10 |
 | file://../mi-data | mi(mi-data) | 1.1.0 |
-| https://helm.elastic.co | eck-operator | 3.5.0 |
+| file://../podiumd-keycloak-operator | keycloak-operator(podiumd-keycloak-operator) | 1.0.0 |
+| https://helm.elastic.co | eck-operator | 3.6.0 |
 | https://openbao.github.io/openbao-helm | openbao | 0.30.9 |
 | https://wearefrank.github.io/charts | zaakbrug | 2.3.38 |
 | oci://ghcr.io/interne-taak-afhandeling | ita(internetaakafhandeling) | 3.3.4 |
@@ -69,7 +69,7 @@ PodiumD Helm chart
 | apiproxy.locations.kvkSearch.<<.hostHeader | string | `"lab.api.mijniconnect.nl"` |  |
 | apiproxy.locations.kvkSearch.<<.sslVerify | string | `""` |  |
 | apiproxy.locations.kvkSearch.targetUrl | string | `"https://lab.api.mijniconnect.nl/iconnect/apikvk/zoeken/v2/zoeken"` |  |
-| apiproxy.nginxCertsSecret | string | `""` | Secret containing client certificate (`client.crt`/`client.key`) and CA bundle (`ca.crt`) for upstream mTLS. Leave empty to disable mTLS and skip the cert volume mount. When set, `sslVerify` auto-derives to "on"; when empty it auto-derives to "off". |
+| apiproxy.nginxCertsSecret | string | `""` | Secret containing client certificate (`client.crt`/`client.key`) and CA bundle (`ca.crt`) for upstream mTLS. Leave empty to disable mTLS and skip the cert volume mount. Upstream certificates are verified either way: against ca.crt from this Secret, or without it against the image's CA bundle (security review NW-16). |
 | apiproxy.nodeSelector | object | `{}` |  |
 | apiproxy.readinessProbe.initialDelaySeconds | int | `5` |  |
 | apiproxy.readinessProbe.periodSeconds | int | `10` |  |
@@ -94,6 +94,8 @@ PodiumD Helm chart
 | clamav.image.repository | string | `"clamav/clamav"` |  |
 | clamav.image.tag | string | `"1.5.5@sha256:46eb6eaa5c37f92e472b9347090a5bb09f6d2ed57a0fce36af0843ddea98eddd"` |  |
 | clamav.metrics.enabled | bool | `false` |  |
+| clamav.metrics.extraArgs[0] | string | `"--clamav.retries=1"` |  |
+| clamav.metrics.extraArgs[1] | string | `"--clamav.timeout=2s"` |  |
 | clamav.metrics.image.repository | string | `"docker.io/sergeymakinen/clamav_exporter"` |  |
 | clamav.metrics.image.tag | string | `"v2.1.16@sha256:a1d3e35319207cc0cb8df554e9bdcd0ee56ad1a1f4a5479302b262c3f1326e15"` |  |
 | clamav.metrics.serviceMonitor.enabled | bool | `false` |  |
@@ -113,14 +115,14 @@ PodiumD Helm chart
 | eck-operator.config.validateStorageClass | bool | `false` |  |
 | eck-operator.createClusterScopedResources | bool | `false` |  |
 | eck-operator.enabled | bool | `true` |  |
-| eck-operator.image.digest | string | `"sha256:b6f261372d9d9af7b00aab03efea25263314d16063c4d440ac322e52c2fdf314"` |  |
-| eck-operator.image.tag | string | `"3.5.0"` |  |
+| eck-operator.image.digest | string | `"sha256:1090615b10ed356ec8094ef03fe6acb468be7ed2c7e9ce35e6776697ad7ed64f"` |  |
+| eck-operator.image.tag | string | `"3.6.0"` |  |
 | eck-operator.installCRDs | bool | `true` | the chart installs and upgrades the 12 *.k8s.elastic.co CRDs, in lock-step with the operator version. The CRDs carry helm.sh/resource-policy: keep, so `helm uninstall` never removes them (the Elastic CRs and their data survive). Requires cluster-scope RBAC on the deploying identity. Clusters whose CRDs predate helm ownership (kisselastic era / manual apply) need a one-time adoption: deploy with `--take-ownership` (helm >= 3.17) or annotate the CRDs once — see docs/apps/elastic/migrating-to-eck-stack.md section 4b. Installers without cluster-scope RBAC: set false and apply the CRDs manually (same doc). override: values-enable-observability.yaml sets config.metrics.port and enables podMonitor |
 | eck-operator.managedNamespaces | list | `["podiumd"]` | Namespaces the ECK operator manages. This MUST equal the namespace the chart is deployed into. Because Helm does not template values.yaml, `.Release.Namespace` cannot be referenced here; the default assumes deployment to `podiumd`. When deploying to a different namespace, override this (e.g. `--set eck-operator.managedNamespaces={<namespace>}` or via ci/values-namespace-scope.example.yaml). Setting it empty makes ECK watch ALL namespaces, which requires cluster-scoped RBAC and is intentionally avoided (createClusterScopedResources: false). See docs/misc/deploying-to-a-custom-namespace.md. |
 | eck-operator.podMonitor.enabled | bool | `false` |  |
 | eck-operator.podSecurityContext.seccompProfile.type | string | `"RuntimeDefault"` |  |
 | eck-operator.webhook.enabled | bool | `false` |  |
-| frankgateway.accessLog.jsonFormat | bool | `false` |  |
+| frankgateway.accessLog.jsonFormat | bool | `true` |  |
 | frankgateway.admin.adminKey | string | `""` |  |
 | frankgateway.admin.allowFrom | list | `["10.0.0.0/8","172.16.0.0/12","192.168.0.0/16","127.0.0.1/32"]` | Source CIDRs APISIX accepts on the Admin API (9180), checked before the key. Private ranges by default; narrow to the cluster's pod CIDR per environment. |
 | frankgateway.admin.viewerKey | string | `""` |  |
@@ -318,7 +320,6 @@ PodiumD Helm chart
 | ita.web.oidc.itaSystemAccessRole | string | `"ITA_Gebruiker"` |  |
 | ita.web.oidc.nameClaimType | string | `"name"` |  |
 | ita.web.oidc.objectregisterMedewerkerIdClaimType | string | `"samaccountname"` |  |
-| ita.web.oidc.pkceEnabled | bool | `false` | Enable PKCE (S256) on the Keycloak client for ITA. ITA is a JS frontend; the upstream chart has no app-side PKCE toggle. PKCE support depends on the OIDC client library used by the application. |
 | ita.web.oidc.roleClaimType | string | `"roles"` |  |
 | ita.web.resources.limits.cpu | string | `"200m"` |  |
 | ita.web.resources.limits.memory | string | `"256Mi"` |  |
@@ -326,9 +327,7 @@ PodiumD Helm chart
 | ita.web.resources.requests.memory | string | `"128Mi"` |  |
 | ita.web.service.port | int | `80` |  |
 | ita.web.service.type | string | `"ClusterIP"` |  |
-| keycloak-operator.enableServiceMonitor | bool | `true` | Render the write Role and RoleBinding the Keycloak operator needs to manage the ServiceMonitor for Keycloak metrics (templates/keycloak-operator-servicemonitor-rbac.yaml). On by default. Set false on a cluster without Prometheus (no monitoring.coreos.com ServiceMonitor CRD) to leave out that Role. With the CRD installed the Role is rendered anyway: the operator then manages a ServiceMonitor whatever this value says, and without the Role the Keycloak CR stays InProgress. |
 | keycloak-operator.enabled | bool | `true` |  |
-| keycloak-operator.fullnameOverride | string | `"keycloak"` |  |
 | keycloak-operator.jobs.configCliResources | object | `{"limits":{"cpu":"2","memory":"512Mi"},"requests":{"cpu":"50m","memory":"256Mi"}}` | Resources for the kc-config-cli containers (Spring Boot JVM app) in import-podiumd-realm and import-master-realm jobs. |
 | keycloak-operator.jobs.ensureOperatorSa.clientSecret | string | `""` |  |
 | keycloak-operator.jobs.ensureOperatorSa.enabled | bool | `true` |  |
@@ -359,8 +358,6 @@ PodiumD Helm chart
 | keycloak-operator.operator.resources.limits.memory | string | `"768Mi"` |  |
 | keycloak-operator.operator.resources.requests.cpu | string | `"100m"` |  |
 | keycloak-operator.operator.resources.requests.memory | string | `"128Mi"` |  |
-| keycloak-operator.operator.securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"runAsNonRoot":true,"runAsUser":1000}` | The operator image runs as uid 1000; enforce non-root (runAsNonRoot audit 2026-10-21). |
-| keycloak-operator.serviceAccount.create | bool | `false` |  |
 | keycloak.additionalOptions[0].name | string | `"health-enabled"` |  |
 | keycloak.additionalOptions[0].value | string | `"true"` |  |
 | keycloak.additionalOptions[1].name | string | `"metrics-enabled"` |  |
@@ -404,6 +401,7 @@ PodiumD Helm chart
 | keycloak.externalDatabase.port | int | `5432` |  |
 | keycloak.externalDatabase.user | string | `""` |  |
 | keycloak.externalDatabase.vendor | string | `"postgres"` |  |
+| keycloak.features.disabled | list | `["impersonation","device-flow","ciba"]` | Keycloak features turned off (`--features-disabled`). Default: admins logging in as another user (`impersonation`) and the device and CIBA login flows, which no PodiumD client uses. An unknown name stops Keycloak from starting. |
 | keycloak.features.enabled | list | `[]` |  |
 | keycloak.hostname | object | `{"admin":"","hostname":"","useRealmFrontendUrl":false}` | hostname configuration for keycloak-operator. `hostname` falls back to config.adminFrontendUrl, or with `useRealmFrontendUrl` to config.realmFrontendUrl first; `admin` falls back to config.adminFrontendUrl |
 | keycloak.hostname.useRealmFrontendUrl | bool | `false` | Without `hostname`, use config.realmFrontendUrl as Keycloak's public hostname instead of config.adminFrontendUrl. For fresh installs; on an existing environment, turning it on moves the public hostname and restarts Keycloak (see docs/apps/keycloak/keycloak-BASICS.md). |
@@ -420,7 +418,7 @@ PodiumD Helm chart
 | keycloak.name | string | `"keycloak"` |  |
 | keycloak.networkPolicy.extraFrom.http | list | `[]` | Extra NetworkPolicyPeer entries allowed on Keycloak's http/https ports under namespace isolation, e.g. `[{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}}]` for a Grafana that calls Keycloak in-cluster. |
 | keycloak.networkPolicy.extraFrom.management | list | `[]` | Extra NetworkPolicyPeer entries allowed on Keycloak's management port (9000) under namespace isolation. |
-| keycloak.podDisruptionBudget.enabled | bool | `false` | Render a PodDisruptionBudget for the Keycloak pods (only when instances is more than 1). |
+| keycloak.podDisruptionBudget.enabled | bool | `true` | Render a PodDisruptionBudget for the Keycloak pods (only when instances is more than 1). |
 | keycloak.podDisruptionBudget.maxUnavailable | int | `1` | Keycloak pods a node drain may evict at the same time. |
 | keycloak.podDisruptionBudget.unhealthyPodEvictionPolicy | string | `"AlwaysAllow"` | Lets a drain evict a Keycloak pod that is not Ready. |
 | keycloak.podTemplate.metadata.labels.app | string | `"keycloak"` |  |
@@ -484,11 +482,13 @@ PodiumD Helm chart
 | kiss-eck.eck-kibana.enabled | bool | `true` |  |
 | kiss-eck.eck-kibana.fullnameOverride | string | `"kiss"` |  |
 | kiss-eck.eck-kibana.image | object | `{"repository":"docker.elastic.co/kibana/kibana","tag":"8.19.27@sha256:a3cf94682f552120a9b88a75bb13008bb91893618c9950160e7b5ec0e9dcc519"}` | kibana image; spec.version is the tag's version part. ACR: override repository only. |
+| kiss-eck.eck-kibana.podTemplate.spec.containers[0].env[0].name | string | `"NODE_OPTIONS"` |  |
+| kiss-eck.eck-kibana.podTemplate.spec.containers[0].env[0].value | string | `"--max-old-space-size=768"` |  |
 | kiss-eck.eck-kibana.podTemplate.spec.containers[0].name | string | `"kibana"` |  |
 | kiss-eck.eck-kibana.podTemplate.spec.containers[0].resources.limits.cpu | string | `"1000m"` |  |
 | kiss-eck.eck-kibana.podTemplate.spec.containers[0].resources.limits.memory | string | `"2Gi"` |  |
 | kiss-eck.eck-kibana.podTemplate.spec.containers[0].resources.requests.cpu | string | `"100m"` |  |
-| kiss-eck.eck-kibana.podTemplate.spec.containers[0].resources.requests.memory | string | `"2Gi"` |  |
+| kiss-eck.eck-kibana.podTemplate.spec.containers[0].resources.requests.memory | string | `"1Gi"` |  |
 | kiss-eck.eck-kibana.podTemplate.spec.nodeSelector | object | `{}` |  |
 | kiss-eck.eck-kibana.podTemplate.spec.securityContext.fsGroup | int | `1000` |  |
 | kiss-eck.eck-kibana.podTemplate.spec.securityContext.runAsNonRoot | bool | `true` |  |
@@ -577,7 +577,6 @@ PodiumD Helm chart
 | kiss.settings.oidc.klantcontactmedewerkerRole | string | `"Klantcontactmedewerker"` | Rolnamen zoals ze in de podiumd-realm staan (client kiss). KISS 3.0.0 splitst de redacteursrol in REDACTEUR en BEHEERDER; de realm-config in templates/keycloak-podiumd-realm-config.yaml levert beide rollen. |
 | kiss.settings.oidc.medewerkerIdentificatie.claim | string | `"samaccountname"` |  |
 | kiss.settings.oidc.medewerkerIdentificatie.truncate | string | `nil` |  |
-| kiss.settings.oidc.pkceEnabled | bool | `false` | Enable PKCE (S256) on the Keycloak client for KISS. KISS is a React frontend; the OIDC client library must support PKCE. |
 | kiss.settings.oidc.redacteurRole | string | `"Redacteur"` |  |
 | kiss.settings.organisatieIds | list | `[]` |  |
 | kiss.settings.registers | list | `[]` |  |
@@ -611,6 +610,17 @@ PodiumD Helm chart
 | kiss.settings.syncJobs.vac.schedule | string | `"*/59 * * * *"` |  |
 | kiss.settings.syncJobs.vac.token | string | `""` |  |
 | kiss.settings.syncJobs.website | list | `[]` |  |
+| maykinConfigJobs | object | `{"ttlSecondsAfterFinished":3600,"wait":{"image":{"repository":"docker.io/alpine/k8s","tag":"1.38.0@sha256:458c9a0c7d1d2b41405b932f03a55d0564b303d29ef65b6e7fbfdd0c989b47a9"},"nodeSelector":{},"resources":{"limits":{"cpu":"100m","memory":"64Mi"},"requests":{"cpu":"10m","memory":"32Mi"}},"restartLimit":2}}` | podiumd-chart-50 (interim): podiumd runs the Maykin apps' setup_configuration Jobs as plain Jobs that start together, and this post-install/post-upgrade hook waits for all of them; it fails the deploy when one of them fails. |
+| maykinConfigJobs.ttlSecondsAfterFinished | int | `3600` | Seconds a finished configuration Job stays. A Job of a failed revision is never pruned by Helm, so the TTL removes it. |
+| maykinConfigJobs.wait.restartLimit | int | `2` | Restarts of a configuration Job, after Keycloak, the podiumd realm and the app's own rollout are ready, before the wait hook fails the deploy. |
+| maykinMigrateJobs.activeDeadlineSeconds | int | `1200` | Seconds before the hook Job fails, the first migration of an empty database included. Helm waits for a hook only up to its own `--timeout` (default 5m), and then fails the whole install or upgrade; give `--timeout` at least the slowest app's first migration (Open Inwoner about 2 minutes on minikube). |
+| maykinMigrateJobs.backoffLimit | int | `10` | Retries when `manage.py migrate` fails. The wait for the database does not count: the Job waits for it with `pg_isready`. |
+| maykinMigrateJobs.enabled | bool | `true` | podiumd-chart-66: migrate a Maykin app's empty database once, in a hook, before its web Deployment exists: on a fresh install (pre-install), and when an upgrade enables the app (pre-upgrade). Only for an app with more than one web replica (or autoscaling). Without it every web pod migrates at start and all but one restart on "already exists". |
+| maykinMigrateJobs.resources.limits.cpu | string | `"1"` |  |
+| maykinMigrateJobs.resources.limits.memory | string | `"768Mi"` |  |
+| maykinMigrateJobs.resources.requests.cpu | string | `"100m"` |  |
+| maykinMigrateJobs.resources.requests.memory | string | `"384Mi"` |  |
+| maykinMigrateJobs.ttlSecondsAfterFinished | int | `3600` | Seconds the finished hook Job stays, for its log. |
 | mi.enabled | bool | `false` |  |
 | mi.image.registry | string | `"mcr.microsoft.com"` |  |
 | mi.image.repository | string | `"azure-cli"` |  |
@@ -633,10 +643,11 @@ PodiumD Helm chart
 | objecten.configuration.data | string | `""` |  |
 | objecten.configuration.demo.enabled | bool | `false` |  |
 | objecten.configuration.enabled | bool | `true` |  |
+| objecten.configuration.extraOidcUrls | list | `[]` | Other public https URLs that route to objecten and need the admin login, e.g. `https://objecttypen.example.nl` while the old objecttypen hostname still routes here. Each gets a redirect URI and web origin on the Keycloak client `objecten`. The host must also be in `objecten.settings.allowedHosts`. |
 | objecten.configuration.initContainer.enabled | bool | `false` |  |
 | objecten.configuration.job.backoffLimit | int | `12` |  |
-| objecten.configuration.job.enabled | bool | `true` |  |
-| objecten.configuration.job.resources | object | `{}` |  |
+| objecten.configuration.job.enabled | bool | `false` |  |
+| objecten.configuration.job.resources | object | `{"limits":{"cpu":"500m","memory":"512Mi"},"requests":{"cpu":"50m","memory":"256Mi"}}` | Resources of the setup_configuration Job (one Django process). podiumd renders this Job (podiumd-chart-50), so it sets them. Peak measured on minikube 2026-11-18: 119-257 MiB. |
 | objecten.configuration.job.restartPolicy | string | `"OnFailure"` |  |
 | objecten.configuration.job.ttlSecondsAfterFinished | int | `600` |  |
 | objecten.configuration.oidcUrl | string | `""` | Public https URL of this component; the Keycloak client's redirect URIs are built from it. No default: the render fails while the component is enabled and this is empty or an example.nl URL. E.g. `https://objecten.example.nl`. |
@@ -650,12 +661,12 @@ PodiumD Helm chart
 | objecten.create_required_objecttypen_job.resources.requests.cpu | string | `"50m"` |  |
 | objecten.create_required_objecttypen_job.resources.requests.memory | string | `"64Mi"` |  |
 | objecten.create_required_objecttypen_job.updateExistingVersions | list | `[]` |  |
+| objecten.extraEnvVars | list | `[{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"}]` | UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it, see openzaak.extraEnvVars. |
 | objecten.flower.enabled | bool | `false` |  |
 | objecten.fullnameOverride | string | `"objecten"` |  |
 | objecten.image.repository | string | `"maykinmedia/open-object"` |  |
 | objecten.image.tag | string | `"4.3.0@sha256:502b75f194c15efe673d62648e1f5199589dace3368e16ba2af4b99b2a7c3847"` |  |
 | objecten.nameOverride | string | `"objecten"` |  |
-| objecten.otel.disabled | bool | `true` |  |
 | objecten.pdb.create | bool | `true` |  |
 | objecten.pdb.maxUnavailable | int | `1` |  |
 | objecten.pdb.minAvailable | string | `""` |  |
@@ -691,7 +702,8 @@ PodiumD Helm chart
 | objecttypenCompatService | object | `{"enabled":true}` | Service `objecttypen` that sends the old objecttypen Service name to the objecten web pods (Objecten 4 serves the Objecttypen API). Keeps gateway ExternalNames to objecttypen.<namespace>.svc working through the upgrade, so the old objecttypen hostname has no 502 window before the gateway is repointed. Selector and port follow objecten.nameOverride and objecten.service.port. Transitional: on by default in 4.10.x only; a later minor turns it off by default. Turn it off once every gateway and client uses objecten, on a fresh install that never had objecttypen, or when something else already provides an `objecttypen` Service in the namespace. |
 | omc.enabled | bool | `false` |  |
 | omc.fullnameOverride | string | `"omc"` |  |
-| omc.image.tag | string | `"2.3.1"` |  |
+| omc.image.digest | string | `"sha256:c5cf317953db6d3f89af50c9bd0ce8d2c30cd4e55876f657bf9e92da2b6a83ee"` |  |
+| omc.image.tag | string | `"2.4.3"` |  |
 | omc.settings.notify.api.baseUrl | string | `"https://api.notifynl.nl"` |  |
 | omc.settings.omc.auth.jwt.audience | string | `"omc"` |  |
 | omc.settings.omc.auth.jwt.issuer | string | `"omc"` |  |
@@ -704,6 +716,7 @@ PodiumD Helm chart
 | omc.settings.zgw.auth.jwt.userId | string | `"OMC (PodiumD)"` |  |
 | omc.settings.zgw.auth.jwt.userName | string | `"OMC (PodiumD)"` |  |
 | omc.settings.zgw.auth.key.openvtb | string | `"not-configured"` |  |
+| omc.settings.zgw.endpoint.documenten | string | `""` | The Open Zaak Documenten API, e.g. `https://openzaak.example.nl/documenten/api/v1`. OMC downloads a bericht's bijlagen from it for the Berichtenbox (MOBB); without it OMC sends the bericht without them. The render fails while it is empty and `openVtb` is set. |
 | omc.settings.zgw.endpoint.openVtb | string | `"https://openvtb.invalid"` |  |
 | omc.settings.zgw.variable.objectType.decisionInfoObjectType.uuids | string | `"00000000-0000-1000-b000-000000000000"` |  |
 | omc.settings.zgw.variable.objectType.ktoObjectType.uuid | string | `"00000000-0000-1000-b000-000000000000"` |  |
@@ -715,33 +728,38 @@ PodiumD Helm chart
 | openarchiefbeheer.configuration.data | string | `""` |  |
 | openarchiefbeheer.configuration.enabled | bool | `true` |  |
 | openarchiefbeheer.configuration.job.backoffLimit | int | `12` |  |
-| openarchiefbeheer.configuration.job.enabled | bool | `true` |  |
+| openarchiefbeheer.configuration.job.enabled | bool | `false` |  |
+| openarchiefbeheer.configuration.job.resources | object | `{"limits":{"cpu":"500m","memory":"512Mi"},"requests":{"cpu":"50m","memory":"256Mi"}}` | Resources of the setup_configuration Job (one Django process). podiumd renders this Job (podiumd-chart-50), so it sets them. Peak measured on minikube 2026-11-18: 119-257 MiB. |
 | openarchiefbeheer.configuration.job.restartPolicy | string | `"OnFailure"` |  |
 | openarchiefbeheer.configuration.oidcUrl | string | `""` | Public https URL of this component; the Keycloak client's redirect URIs are built from it. No default: the render fails while the component is enabled and this is empty or an example.nl URL. E.g. `https://abc.example.nl`. |
 | openarchiefbeheer.configuration.pkceEnabled | bool | `false` | Enable PKCE (S256) on the Keycloak client. |
 | openarchiefbeheer.configuration.secrets.keycloak_client_secret | string | `""` |  |
 | openarchiefbeheer.enabled | bool | `false` |  |
-| openarchiefbeheer.extraEnvVars[0].name | string | `"PYTHONPATH"` |  |
-| openarchiefbeheer.extraEnvVars[0].value | string | `"/opt/podiumd-patches"` |  |
-| openarchiefbeheer.extraVolumeMounts[0].mountPath | string | `"/opt/podiumd-patches"` |  |
-| openarchiefbeheer.extraVolumeMounts[0].name | string | `"podiumd-patches"` |  |
+| openarchiefbeheer.extraEnvVars | list | `[{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"}]` | UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it, see openzaak.extraEnvVars. |
+| openarchiefbeheer.extraVolumeMounts[0].mountPath | string | `"/app/src/openarchiefbeheer/conf/podiumd.py"` |  |
+| openarchiefbeheer.extraVolumeMounts[0].name | string | `"podiumd-settings"` |  |
 | openarchiefbeheer.extraVolumeMounts[0].readOnly | bool | `true` |  |
-| openarchiefbeheer.extraVolumes[0].configMap.name | string | `"openarchiefbeheer-patches"` |  |
-| openarchiefbeheer.extraVolumes[0].name | string | `"podiumd-patches"` |  |
+| openarchiefbeheer.extraVolumeMounts[0].subPath | string | `"podiumd.py"` |  |
+| openarchiefbeheer.extraVolumes[0].configMap.name | string | `"openarchiefbeheer-podiumd-settings"` |  |
+| openarchiefbeheer.extraVolumes[0].name | string | `"podiumd-settings"` |  |
 | openarchiefbeheer.fullnameOverride | string | `"openarchiefbeheer"` |  |
-| openarchiefbeheer.image.tag | string | `"2.0.0@sha256:e5217d748869c62d26393311c3cfdcaacf69d8dde80ca3bc172ff41f3885f0ff"` |  |
+| openarchiefbeheer.image.tag | string | `"2.2.0@sha256:890a7f77c0bd1483b96796d5dee9c71bf4c835a0868b026e20a6fc12d54c1468"` |  |
 | openarchiefbeheer.nameOverride | string | `"openarchiefbeheer"` |  |
+| openarchiefbeheer.nginx.existingConfigmap | string | `"openarchiefbeheer-nginx-podiumd"` | podiumd's copy of the chart's nginx config without the `csp_headers` map cycle (open-archiefbeheer-17), see templates/openarchiefbeheer-nginx-config.yaml. Set null to use the chart's own again. |
 | openarchiefbeheer.nginx.image.pullPolicy | string | `"IfNotPresent"` |  |
 | openarchiefbeheer.nginx.image.repository | string | `"nginx/nginx-unprivileged"` |  |
 | openarchiefbeheer.nginx.image.tag | string | `"1.31.11@sha256:5eaa31d10e7c17074c2d5ab0fe71e7a232682ed896e5f909905343b9a3a1ea64"` |  |
 | openarchiefbeheer.nginx.resources.requests.cpu | string | `"10m"` |  |
 | openarchiefbeheer.nginx.resources.requests.memory | string | `"16Mi"` |  |
-| openarchiefbeheer.otel.disabled | bool | `true` |  |
+| openarchiefbeheer.pdb.create | bool | `true` |  |
+| openarchiefbeheer.pdb.maxUnavailable | int | `1` |  |
+| openarchiefbeheer.pdb.minAvailable | string | `""` |  |
 | openarchiefbeheer.persistence.existingClaim | string | `"openarchiefbeheer"` |  |
 | openarchiefbeheer.persistence.size | string | `"10Gi"` |  |
 | openarchiefbeheer.persistence.storageClassName | string | `"podiumd-standard"` |  |
 | openarchiefbeheer.persistentVolume.storageClassName | string | `"podiumd-standard"` |  |
 | openarchiefbeheer.persistentVolume.volumeAttributeShareName | string | `"openarchiefbeheer"` |  |
+| openarchiefbeheer.podiumdSettings.baseModule | string | `"openarchiefbeheer.conf.docker"` | Settings module the podiumd module imports first, e.g. an environment's own module that imports openarchiefbeheer.conf.docker. |
 | openarchiefbeheer.replicaCount | int | `1` |  |
 | openarchiefbeheer.resources.limits | object | `{}` |  |
 | openarchiefbeheer.resources.requests.cpu | string | `"250m"` |  |
@@ -753,6 +771,11 @@ PodiumD Helm chart
 | openarchiefbeheer.settings.celery.brokerUrl | string | `"redis://redis-ha-master:6379/14"` |  |
 | openarchiefbeheer.settings.celery.logLevel | string | `"info"` | Log level of the celery worker and beat. On warning beat logs only its startup banner and the worker a few lines a day, so they hardly show in Grafana. Set to debug for test/acceptance environments. |
 | openarchiefbeheer.settings.celery.resultBackend | string | `"redis://redis-ha-master:6379/14"` |  |
+| openarchiefbeheer.settings.djangoSettingsModule | string | `"openarchiefbeheer.conf.podiumd"` |  |
+| openarchiefbeheer.settings.email.defaultFrom | string | `""` |  |
+| openarchiefbeheer.settings.email.host | string | `"localhost"` |  |
+| openarchiefbeheer.settings.email.port | int | `587` |  |
+| openarchiefbeheer.settings.email.useTLS | bool | `true` |  |
 | openarchiefbeheer.settings.environment | string | `""` | Name of the environment (used for displaying purposes) |
 | openarchiefbeheer.settings.frontend.apiPath | string | `"/api/v1"` |  |
 | openarchiefbeheer.settings.frontend.apiUrl | string | `""` |  |
@@ -774,6 +797,7 @@ PodiumD Helm chart
 | openarchiefbeheer.worker.resources.requests.cpu | string | `"100m"` |  |
 | openarchiefbeheer.worker.resources.requests.memory | string | `"256Mi"` |  |
 | openbao.configuration.bootstrapTokenSecret | string | `"openbao-bootstrap-token"` |  |
+| openbao.configuration.cliLogin | bool | `false` | Allow `bao login -method=oidc` from a workstation: adds the redirect URI http://localhost:8250/oidc/callback to the Keycloak client and the OIDC role. Off by default (security review NW-13): any local process on port 8250 could catch the login. Without it, log in to the OpenBao UI and use its token. |
 | openbao.configuration.enabled | bool | `true` |  |
 | openbao.configuration.job.backoffLimit | int | `6` |  |
 | openbao.configuration.job.image.repository | string | `"quay.io/openbao/openbao"` |  |
@@ -855,14 +879,13 @@ PodiumD Helm chart
 | openbao.server.volumes | list | `[{"name":"openbao-seal-config","secret":{"items":[{"key":"seal.hcl","path":"seal.hcl"}],"optional":true,"secretName":"openbao-seal"}},{"name":"openbao-seal-key","secret":{"defaultMode":288,"items":[{"key":"key","path":"key"},{"key":"previous-key","path":"previous-key"}],"optional":true,"secretName":"openbao-seal"}}]` | Mounts the optional openbao-seal Secret (see openbao.seal); keep both entries in any override. |
 | openbao.serverTelemetry.serviceMonitor.port | string | `"metrics"` |  |
 | openbao.snapshotAgent.image.repository | string | `"ghcr.io/openbao/openbao-snapshot-agent"` |  |
-| openbao.snapshotAgent.image.tag | string | `"0.4.5@sha256:ef2c80770e30bba3fcf4d7911cb829607efcea7e7c1a917210c9fa1ba55a8249"` |  |
+| openbao.snapshotAgent.image.tag | string | `"0.5.0@sha256:2e46a7a265c321dde2988c7e2df8573ad76ed76ca55439caa134dfeda63fdb06"` |  |
 | openbeheer.configuration.data | string | `""` |  |
 | openbeheer.configuration.enabled | bool | `true` |  |
 | openbeheer.configuration.job.backoffLimit | int | `12` |  |
-| openbeheer.configuration.job.enabled | bool | `true` |  |
-| openbeheer.configuration.job.resources | object | `{}` |  |
+| openbeheer.configuration.job.enabled | bool | `false` |  |
+| openbeheer.configuration.job.resources | object | `{"limits":{"cpu":"500m","memory":"512Mi"},"requests":{"cpu":"50m","memory":"256Mi"}}` | Resources of the setup_configuration Job (one Django process). podiumd renders this Job (podiumd-chart-50), so it sets them, as for the other apps. |
 | openbeheer.configuration.job.restartPolicy | string | `"Never"` |  |
-| openbeheer.configuration.job.ttlSecondsAfterFinished | int | `600` |  |
 | openbeheer.configuration.oidcUrl | string | `""` | Public https URL of this component; the Keycloak client's redirect URIs are built from it. No default: the render fails while the component is enabled and this is empty or an example.nl URL. E.g. `https://openbeheer.example.nl`. |
 | openbeheer.configuration.overwrite | bool | `false` |  |
 | openbeheer.configuration.pkceEnabled | bool | `false` | Enable PKCE (S256) on the Keycloak client. Keep false: the app cannot send PKCE yet (mozilla-django-oidc-db has no OIDC_USE_PKCE setting, and oidc_use_pkce in configuration.data is not read), so with this on the login fails. See docs/apps/keycloak/keycloak-security-updates.md, PKCE Enforcement. |
@@ -870,6 +893,7 @@ PodiumD Helm chart
 | openbeheer.configuration.secrets.objecttypen_openbeheer_token | string | `""` |  |
 | openbeheer.configuration.secrets.openzaak_openbeheer_secret | string | `""` |  |
 | openbeheer.enabled | bool | `false` |  |
+| openbeheer.extraEnvVars | list | `[{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"}]` | UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it, see openzaak.extraEnvVars. |
 | openbeheer.fullnameOverride | string | `"openbeheer"` |  |
 | openbeheer.image.pullPolicy | string | `"IfNotPresent"` |  |
 | openbeheer.image.repository | string | `"maykinmedia/open-beheer"` |  |
@@ -880,6 +904,9 @@ PodiumD Helm chart
 | openbeheer.nginx.image.tag | string | `"1.31.11@sha256:5eaa31d10e7c17074c2d5ab0fe71e7a232682ed896e5f909905343b9a3a1ea64"` |  |
 | openbeheer.nginx.resources.requests.cpu | string | `"10m"` |  |
 | openbeheer.nginx.resources.requests.memory | string | `"16Mi"` |  |
+| openbeheer.pdb.create | bool | `true` |  |
+| openbeheer.pdb.maxUnavailable | int | `1` |  |
+| openbeheer.pdb.minAvailable | string | `""` |  |
 | openbeheer.persistence.enabled | bool | `true` |  |
 | openbeheer.persistence.existingClaim | string | `"openbeheer"` |  |
 | openbeheer.persistence.mediaMountSubpath | string | `"openbeheer/media"` |  |
@@ -937,7 +964,8 @@ PodiumD Helm chart
 | openformulieren.configuration.data | string | `""` |  |
 | openformulieren.configuration.enabled | bool | `true` |  |
 | openformulieren.configuration.job.backoffLimit | int | `12` |  |
-| openformulieren.configuration.job.enabled | bool | `true` |  |
+| openformulieren.configuration.job.enabled | bool | `false` |  |
+| openformulieren.configuration.job.resources | object | `{"limits":{"cpu":"500m","memory":"512Mi"},"requests":{"cpu":"50m","memory":"256Mi"}}` | Resources of the setup_configuration Job (one Django process). podiumd renders this Job (podiumd-chart-50), so it sets them. Peak measured on minikube 2026-11-18: 119-257 MiB. |
 | openformulieren.configuration.job.restartPolicy | string | `"OnFailure"` |  |
 | openformulieren.configuration.oidcUrl | string | `""` | Public https URL of this component; the Keycloak client's redirect URIs are built from it. No default: the render fails while the component is enabled and this is empty or an example.nl URL. E.g. `https://openformulieren.example.nl`. |
 | openformulieren.configuration.pkceEnabled | bool | `false` | Enable PKCE (S256) on the Keycloak client. Keep false: the app cannot send PKCE yet (mozilla-django-oidc-db has no OIDC_USE_PKCE setting, and oidc_use_pkce in configuration.data is not read), so with this on the login fails. See docs/apps/keycloak/keycloak-security-updates.md, PKCE Enforcement. |
@@ -945,6 +973,7 @@ PodiumD Helm chart
 | openformulieren.customerInteractionsConfigJob | object | `{"activeDeadlineSeconds":240,"backoffLimit":6,"enabled":false,"groupIdentifier":"open-klant","groupName":"Open Klant","resources":{"limits":{"cpu":"200m","memory":"256Mi"},"requests":{"cpu":"50m","memory":"128Mi"}},"serviceIdentifier":"openklant-api","ttlSecondsAfterFinished":600}` | Creates/updates the "Customer interactions API group" that the Communication preferences prefill plugin and the Profile (customerProfile) component use to reach Open Klant, via `manage.py shell`. Open Forms has no setup-configuration step for this model (CustomerInteractionsAPIGroupConfig) — upstream only exposes it through the admin UI (docs/configuration/prefill/communication_preferences.rst). The Klanten API service itself (`api_type: kc`) IS declarative: define it under configuration.data -> zgw_consumers.services with identifier `serviceIdentifier`. Off by default: opt-in per gemeente. See templates/openformulieren-configure-customer-interactions.yaml and docs/_UPGRADE_PATHS/4.9.1-to-4.9.2-gemeente-specific.md. |
 | openformulieren.customerInteractionsConfigJob.backoffLimit | int | `6` | A post-install/post-upgrade hook after openformulieren-config (which creates the service); the retries only cover a database still migrating. |
 | openformulieren.customerInteractionsConfigJob.serviceIdentifier | string | `"openklant-api"` | zgw_consumers service identifier (Service.slug) of the Open Klant klantinteracties service; must have api_type `kc`. |
+| openformulieren.extraEnvVars | list | `[{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"}]` | UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it, see openzaak.extraEnvVars. |
 | openformulieren.flower.enabled | bool | `false` |  |
 | openformulieren.fullnameOverride | string | `"openformulieren"` |  |
 | openformulieren.image.tag | string | `"4.0.10@sha256:3b4985bc2e0934ae6976b269b4f673e4bf590bbafc5ada00fb836262cb100bdf"` |  |
@@ -983,7 +1012,6 @@ PodiumD Helm chart
 | openformulieren.settings.email.useTLS | bool | `true` |  |
 | openformulieren.tags.redis | bool | `false` |  |
 | openformulieren.worker.livenessProbe.enabled | bool | `true` |  |
-| openformulieren.worker.maxWorkerLivenessDelta | string | `"300"` |  |
 | openformulieren.worker.replicaCount | int | `1` |  |
 | openformulieren.worker.resources.requests.cpu | string | `"200m"` |  |
 | openformulieren.worker.resources.requests.memory | string | `"1536Mi"` |  |
@@ -997,16 +1025,18 @@ PodiumD Helm chart
 | openinwoner.configuration.enabled | bool | `true` |  |
 | openinwoner.configuration.initContainer.enabled | bool | `false` |  |
 | openinwoner.configuration.job.backoffLimit | int | `12` |  |
-| openinwoner.configuration.job.enabled | bool | `true` |  |
-| openinwoner.configuration.job.resources | object | `{}` |  |
+| openinwoner.configuration.job.enabled | bool | `false` |  |
+| openinwoner.configuration.job.resources | object | `{"limits":{"cpu":"500m","memory":"512Mi"},"requests":{"cpu":"50m","memory":"256Mi"}}` | Resources of the setup_configuration Job (one Django process). podiumd renders this Job (podiumd-chart-50), so it sets them. Peak measured on minikube 2026-11-18: 119-257 MiB. |
 | openinwoner.configuration.job.restartPolicy | string | `"OnFailure"` |  |
 | openinwoner.configuration.oidcUrl | string | `""` | Public https URL of this component; the Keycloak client's redirect URIs are built from it. No default: the render fails while the component is enabled and this is empty or an example.nl URL. E.g. `https://openinwoner.example.nl`. |
 | openinwoner.configuration.pkceEnabled | bool | `false` | Enable PKCE (S256) on the Keycloak client. Keep false: the app cannot send PKCE yet (mozilla-django-oidc-db has no OIDC_USE_PKCE setting, and oidc_use_pkce in configuration.data is not read), so with this on the login fails. See docs/apps/keycloak/keycloak-security-updates.md, PKCE Enforcement. |
 | openinwoner.configuration.secrets.keycloak_client_secret | string | `""` |  |
 | openinwoner.eck-elasticsearch.enabled | bool | `true` |  |
-| openinwoner.eck-elasticsearch.http | object | `{"tls":{"selfSignedCertificate":{"disabled":true}}}` | image: overrides the Elasticsearch image. ECK does NOT append :version when spec.image is set — include the full tag. For ACR: image: acrprodmgmt.azurecr.io/elasticsearch/elasticsearch:9.2.0 |
+| openinwoner.eck-elasticsearch.http.tls.selfSignedCertificate.disabled | bool | `true` |  |
+| openinwoner.eck-elasticsearch.image | string | `"docker.elastic.co/elasticsearch/elasticsearch:9.2.0@sha256:5dde04a980faf9105d6380c39469c645579684f1eab571f224989c22253c13e3"` | Elasticsearch image, pinned by digest. ECK does not append :version when spec.image is set, so it holds the full tag; keep the tag equal to version. ACR: change only the registry part. |
 | openinwoner.eck-elasticsearch.version | string | `"9.2.0"` |  |
 | openinwoner.eck-operator.enabled | bool | `false` |  |
+| openinwoner.extraEnvVars | list | `[{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"}]` | UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it, see openzaak.extraEnvVars. |
 | openinwoner.fullnameOverride | string | `"openinwoner"` |  |
 | openinwoner.image.tag | string | `"2.5.2@sha256:e4e79a260a628517bd7f3654eed76e7fe76d59715a79aebfee0ad65863f34bef"` |  |
 | openinwoner.kvk.apiKey | string | `""` | KvK API key. Empty when a proxy adds the key; when set, the chart stores it in the Secret `openinwoner-kvk`. With apiRoot set, the Job writes this value, also when empty. |
@@ -1078,7 +1108,10 @@ PodiumD Helm chart
 | openinwoner.settings.searchIndexInitContainer | bool | `true` |  |
 | openinwoner.tags.redis | bool | `false` |  |
 | openinwoner.worker.livenessProbe.enabled | bool | `true` |  |
-| openinwoner.worker.maxWorkerLivenessDelta | string | `"300"` |  |
+| openinwoner.worker.livenessProbe.exec.command[0] | string | `"/bin/sh"` |  |
+| openinwoner.worker.livenessProbe.exec.command[1] | string | `"-c"` |  |
+| openinwoner.worker.livenessProbe.exec.command[2] | string | `"name=\"${CELERY_WORKER_NAME:-${CELERY_WORKER_QUEUE:-celery}@%n}\"\ncase \"$name\" in *@*) ;; *) name=\"celery@$name\" ;; esac\nname=$(printf '%s' \"$name\" | sed \"s/%[nh]/$(cat /proc/sys/kernel/hostname)/g\")\nexec maykin-common worker-health-check --skip-event-loop-liveness --broker=\"$CELERY_BROKER_URL\" --worker-name=\"$name\"\n"` |  |
+| openinwoner.worker.livenessProbe.failureThreshold | int | `6` |  |
 | openinwoner.worker.replicaCount | int | `1` |  |
 | openinwoner.worker.resources.requests.cpu | string | `"200m"` |  |
 | openinwoner.worker.resources.requests.memory | string | `"640Mi"` |  |
@@ -1086,16 +1119,17 @@ PodiumD Helm chart
 | openklant.configuration.enabled | bool | `true` |  |
 | openklant.configuration.initContainer.enabled | bool | `false` |  |
 | openklant.configuration.job.backoffLimit | int | `12` |  |
-| openklant.configuration.job.enabled | bool | `true` |  |
-| openklant.configuration.job.resources | object | `{}` |  |
+| openklant.configuration.job.enabled | bool | `false` |  |
+| openklant.configuration.job.resources | object | `{"limits":{"cpu":"500m","memory":"512Mi"},"requests":{"cpu":"50m","memory":"256Mi"}}` | Resources of the setup_configuration Job (one Django process). podiumd renders this Job (podiumd-chart-50), so it sets them. Peak measured on minikube 2026-11-18: 119-257 MiB. |
 | openklant.configuration.job.restartPolicy | string | `"OnFailure"` |  |
-| openklant.configuration.job.ttlSecondsAfterFinished | int | `600` |  |
 | openklant.configuration.oidcUrl | string | `""` | Public https URL of this component; the Keycloak client's redirect URIs are built from it. No default: the render fails while the component is enabled and this is empty or an example.nl URL. E.g. `https://openklant.example.nl`. |
 | openklant.configuration.pkceEnabled | bool | `false` | Enable PKCE (S256) on the Keycloak client. Keep false: the app cannot send PKCE yet (mozilla-django-oidc-db has no OIDC_USE_PKCE setting, and oidc_use_pkce in configuration.data is not read), so with this on the login fails. See docs/apps/keycloak/keycloak-security-updates.md, PKCE Enforcement. |
 | openklant.configuration.secrets.keycloak_client_secret | string | `""` |  |
+| openklant.extraEnvVars | list | `[{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"}]` | UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it, see openzaak.extraEnvVars. |
+| openklant.flower.enabled | bool | `false` |  |
 | openklant.fullnameOverride | string | `"openklant"` |  |
 | openklant.image.repository | string | `"maykinmedia/open-klant"` |  |
-| openklant.image.tag | string | `"2.15.0@sha256:ce59a2c60dab1c14e62fe34a99511839390dd2d482983c27334241e0d60c693d"` |  |
+| openklant.image.tag | string | `"2.19.2@sha256:f85ef0b31610cbf3ef6c09cbe217f113145e11623aa9ba140abd2e4ffb7bddff"` |  |
 | openklant.nameOverride | string | `"openklant"` |  |
 | openklant.nginx.image.pullPolicy | string | `"IfNotPresent"` |  |
 | openklant.nginx.image.repository | string | `"nginx/nginx-unprivileged"` |  |
@@ -1103,7 +1137,6 @@ PodiumD Helm chart
 | openklant.nginx.resources.requests.cpu | string | `"10m"` |  |
 | openklant.nginx.resources.requests.memory | string | `"16Mi"` |  |
 | openklant.nginx.securityContext.allowPrivilegeEscalation | bool | `false` |  |
-| openklant.otel.disabled | bool | `true` |  |
 | openklant.pdb.create | bool | `true` |  |
 | openklant.pdb.maxUnavailable | int | `1` |  |
 | openklant.pdb.minAvailable | string | `""` |  |
@@ -1121,7 +1154,7 @@ PodiumD Helm chart
 | openklant.settings.cache.default | string | `"redis-ha-master:6379/7"` |  |
 | openklant.settings.celery.brokerUrl | string | `"redis://redis-ha-master:6379/8"` |  |
 | openklant.settings.celery.logLevel | string | `"warning"` | Set to debug for test/acceptance environments |
-| openklant.settings.celery.resultBackendl | string | `"redis://redis-ha-master:6379/8"` |  |
+| openklant.settings.celery.resultBackend | string | `"redis://redis-ha-master:6379/8"` |  |
 | openklant.settings.database.sslmode | string | `"require"` |  |
 | openklant.settings.disable2fa | bool | `false` |  |
 | openklant.settings.email.port | int | `587` |  |
@@ -1140,18 +1173,18 @@ PodiumD Helm chart
 | opennotificaties.configuration.http_request_job.enabled | bool | `false` |  |
 | opennotificaties.configuration.initContainer.enabled | bool | `false` |  |
 | opennotificaties.configuration.job.backoffLimit | int | `12` |  |
-| opennotificaties.configuration.job.enabled | bool | `true` |  |
-| opennotificaties.configuration.job.resources | object | `{}` |  |
+| opennotificaties.configuration.job.enabled | bool | `false` |  |
+| opennotificaties.configuration.job.resources | object | `{"limits":{"cpu":"500m","memory":"512Mi"},"requests":{"cpu":"50m","memory":"256Mi"}}` | Resources of the setup_configuration Job (one Django process). podiumd renders this Job (podiumd-chart-50), so it sets them. Peak measured on minikube 2026-11-18: 119-257 MiB. |
 | opennotificaties.configuration.job.restartPolicy | string | `"OnFailure"` |  |
 | opennotificaties.configuration.oidcUrl | string | `""` | Public https URL of this component; the Keycloak client's redirect URIs are built from it. No default: the render fails while the component is enabled and this is empty or an example.nl URL. E.g. `https://opennotificaties.example.nl`. |
 | opennotificaties.configuration.pkceEnabled | bool | `false` | Enable PKCE (S256) on the Keycloak client. Keep false: the app cannot send PKCE yet (mozilla-django-oidc-db has no OIDC_USE_PKCE setting, and oidc_use_pkce in configuration.data is not read), so with this on the login fails. See docs/apps/keycloak/keycloak-security-updates.md, PKCE Enforcement. |
 | opennotificaties.configuration.secrets.keycloak_client_secret | string | `""` |  |
-| opennotificaties.extraEnvVars | list | `[{"name":"OPENNOTIFICATIES_PORT","value":"8000"}]` | Override OPENNOTIFICATIES_PORT to prevent Kubernetes service-discovery injection (tcp://<ip>:80) from being passed to uwsgi as the port number. Since Open Notificaties 1.16.2 the app reads OPENNOTIFICATIES_PORT for uwsgi_port; K8s auto-injects OPENNOTIFICATIES_PORT=tcp://<svc-ip>:80 for the opennotificaties Service, so uwsgi binds on the Service ClusterIP instead of the pod and both probes get "connection refused". Same defect as OPENZAAK_PORT above (Open Zaak 1.27.3). Only bites when the release's Service is named "opennotificaties", i.e. the chart default: environments that set fullnameOverride (the QA rigs use "notificaties") never see it. NOTE: a gemeente that sets its own opennotificaties.extraEnvVars REPLACES this list and silently loses the fix — keep this entry when overriding. The opennotificaties subchart sets enableServiceLinks: false since 2.1.0, so Kubernetes no longer injects the variable; this entry stays as a safeguard for an environment that turns service links back on. |
+| opennotificaties.enableServiceLinks | bool | `false` | Off: with service links Kubernetes injects OPENNOTIFICATIES_PORT=tcp://<service-ip>:80 into the web pod, and the image's /start.sh reads that variable as uWSGI's port, so uWSGI fails to start (podiumd-chart-53). The chart sets this on the web pod only; the worker, beat and Job pods get the variable but nothing there reads it. Turning it back on needs OPENNOTIFICATIES_PORT: "8000" in the environment's own opennotificaties.extraEnvVars. |
+| opennotificaties.extraEnvVars | list | `[{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"}]` | UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it, see openzaak.extraEnvVars. |
 | opennotificaties.flower.enabled | bool | `false` |  |
 | opennotificaties.fullnameOverride | string | `"opennotificaties"` |  |
 | opennotificaties.image.tag | string | `"1.17.0@sha256:5200540e78eb67993760bd9ad98d6c7f174ce61f5122b3e20627a690cbf3dfe0"` |  |
 | opennotificaties.nameOverride | string | `"opennotificaties"` |  |
-| opennotificaties.otel.disabled | bool | `true` |  |
 | opennotificaties.pdb.create | bool | `true` |  |
 | opennotificaties.pdb.maxUnavailable | int | `1` |  |
 | opennotificaties.pdb.minAvailable | string | `""` |  |
@@ -1187,10 +1220,20 @@ PodiumD Helm chart
 | opennotificaties.worker.replicaCount | int | `1` |  |
 | opennotificaties.worker.resources.requests.cpu | string | `"50m"` |  |
 | opennotificaties.worker.resources.requests.memory | string | `"386Mi"` |  |
+| openvtb.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.labelSelector.matchLabels."app.kubernetes.io/name" | string | `"openvtb"` |  |
+| openvtb.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.topologyKey | string | `"kubernetes.io/hostname"` |  |
+| openvtb.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].weight | int | `100` |  |
+| openvtb.celery.beat.extraEnvVars | list | `[]` | Extra environment variables of the beat, after openvtb.extraEnvVars, e.g. EVENTS_BERICHTEN_JOB_HOUR and EVENTS_BERICHTEN_JOB_MINUTE: bericht-gepubliceerd is sent once per that many hours (default every hour, at minute 0, UTC). |
+| openvtb.celery.beat.resources | object | `{"limits":{"cpu":"200m","memory":"384Mi"},"requests":{"cpu":"10m","memory":"256Mi"}}` | Resources of the Celery beat (one process; always one replica). Measured on minikube: 224 MiB. |
+| openvtb.celery.enabled | bool | `true` | Run the Open VTB Celery worker and beat (only while openvtb.enabled). |
+| openvtb.celery.worker.extraEnvVars | list | `[]` | Extra environment variables of the worker, after openvtb.extraEnvVars, e.g. CELERY_WORKER_CONCURRENCY (default 1). |
+| openvtb.celery.worker.livenessProbe | object | `{"exec":{"command":["/bin/sh","-c","name=\"${CELERY_WORKER_NAME:-${CELERY_WORKER_QUEUE:-celery}@%n}\"\ncase \"$name\" in *@*) ;; *) name=\"celery@$name\" ;; esac\nname=$(printf '%s' \"$name\" | sed \"s/%[nh]/$(cat /proc/sys/kernel/hostname)/g\")\nexec maykin-common worker-health-check --skip-event-loop-liveness --broker=\"$CELERY_BROKER_URL\" --worker-name=\"$name\"\n"]}}` | Liveness probe command of the worker: the one of openinwoner.worker.livenessProbe (maykin-common-1). |
+| openvtb.celery.worker.replicaCount | int | `1` | Number of Celery worker pods. |
+| openvtb.celery.worker.resources | object | `{"limits":{"cpu":"500m","memory":"512Mi"},"requests":{"cpu":"50m","memory":"320Mi"}}` | Resources of the Celery worker (one process, concurrency 1). Measured on minikube: 295 MiB, about 15m CPU. |
 | openvtb.configuration.data | string | `""` |  |
 | openvtb.configuration.enabled | bool | `true` |  |
 | openvtb.configuration.job.backoffLimit | int | `12` |  |
-| openvtb.configuration.job.enabled | bool | `true` |  |
+| openvtb.configuration.job.enabled | bool | `false` |  |
 | openvtb.configuration.job.resources | object | `{"limits":{"cpu":"500m","memory":"512Mi"},"requests":{"cpu":"50m","memory":"256Mi"}}` | Resources of the setup-configuration Job (one Django process). |
 | openvtb.configuration.job.restartPolicy | string | `"Never"` |  |
 | openvtb.configuration.job.ttlSecondsAfterFinished | int | `600` |  |
@@ -1201,11 +1244,30 @@ PodiumD Helm chart
 | openvtb.enabled | bool | `false` |  |
 | openvtb.extraEnvVars[0].name | string | `"OPENVTB_PORT"` |  |
 | openvtb.extraEnvVars[0].value | string | `"8000"` |  |
+| openvtb.extraEnvVars[1].name | string | `"NOTIFICATIONS_SOURCE"` |  |
+| openvtb.extraEnvVars[1].value | string | `"openvtb"` |  |
+| openvtb.extraEnvVars[2].name | string | `"UWSGI_HOOK_MASTER_START"` |  |
+| openvtb.extraEnvVars[2].value | string | `"unix_signal:15 gracefully_kill_them_all"` |  |
+| openvtb.extraVolumeMounts[0].mountPath | string | `"/tmp"` |  |
+| openvtb.extraVolumeMounts[0].name | string | `"tmp"` |  |
+| openvtb.extraVolumeMounts[1].mountPath | string | `"/app/tmp"` |  |
+| openvtb.extraVolumeMounts[1].name | string | `"app-tmp"` |  |
+| openvtb.extraVolumeMounts[2].mountPath | string | `"/app/celerybeat"` |  |
+| openvtb.extraVolumeMounts[2].name | string | `"celerybeat"` |  |
+| openvtb.extraVolumes[0].emptyDir.sizeLimit | string | `"256Mi"` |  |
+| openvtb.extraVolumes[0].name | string | `"tmp"` |  |
+| openvtb.extraVolumes[1].emptyDir.sizeLimit | string | `"64Mi"` |  |
+| openvtb.extraVolumes[1].name | string | `"app-tmp"` |  |
+| openvtb.extraVolumes[2].emptyDir.sizeLimit | string | `"64Mi"` |  |
+| openvtb.extraVolumes[2].name | string | `"celerybeat"` |  |
 | openvtb.fullnameOverride | string | `"openvtb"` |  |
 | openvtb.image.pullPolicy | string | `"IfNotPresent"` |  |
 | openvtb.image.repository | string | `"maykinmedia/open-vtb"` |  |
 | openvtb.image.tag | string | `"0.2.0@sha256:b382b2fdeb052994d6a785864f1277bffb2490e61de2a0222ad74379dede2f01"` |  |
 | openvtb.nameOverride | string | `"openvtb"` |  |
+| openvtb.pdb.create | bool | `true` |  |
+| openvtb.pdb.maxUnavailable | int | `1` |  |
+| openvtb.pdb.minAvailable | string | `""` |  |
 | openvtb.persistence.enabled | bool | `true` |  |
 | openvtb.persistence.existingClaim | string | `"openvtb"` |  |
 | openvtb.persistence.mediaMountSubpath | string | `"openvtb/media"` |  |
@@ -1213,12 +1275,16 @@ PodiumD Helm chart
 | openvtb.persistence.storageClassName | string | `"podiumd-standard"` |  |
 | openvtb.persistentVolume.storageClassName | string | `"podiumd-standard"` |  |
 | openvtb.persistentVolume.volumeAttributeShareName | string | `"openvtb"` |  |
+| openvtb.podSecurityContext.seccompProfile.type | string | `"RuntimeDefault"` |  |
 | openvtb.replicaCount | int | `2` |  |
 | openvtb.resources | object | `{"limits":{"cpu":"500m","memory":"768Mi"},"requests":{"cpu":"100m","memory":"256Mi"}}` | Measured on johnb00: about 260Mi per pod idle (uWSGI 2 processes x 2 threads); the limit leaves room for load. |
+| openvtb.securityContext.allowPrivilegeEscalation | bool | `false` |  |
 | openvtb.securityContext.capabilities.drop[0] | string | `"ALL"` |  |
-| openvtb.securityContext.readOnlyRootFilesystem | bool | `false` |  |
+| openvtb.securityContext.readOnlyRootFilesystem | bool | `true` |  |
 | openvtb.securityContext.runAsNonRoot | bool | `true` |  |
 | openvtb.securityContext.runAsUser | int | `1000` |  |
+| openvtb.serviceAccount.create | bool | `false` |  |
+| openvtb.serviceAccount.name | string | `"openvtb"` |  |
 | openvtb.settings.allowedHosts | string | `".svc.cluster.local"` |  |
 | openvtb.settings.cache.axes | string | `"redis-ha-master:6379/19"` |  |
 | openvtb.settings.cache.default | string | `"redis-ha-master:6379/19"` |  |
@@ -1251,14 +1317,17 @@ PodiumD Helm chart
 | openvtb.settings.uwsgi.processes | string | `"2"` |  |
 | openvtb.settings.uwsgi.threads | string | `"2"` |  |
 | openvtb.tags.redis | bool | `false` |  |
+| openzaak.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.labelSelector.matchLabels."app.kubernetes.io/name" | string | `"openzaak"` |  |
+| openzaak.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].podAffinityTerm.topologyKey | string | `"kubernetes.io/hostname"` |  |
+| openzaak.affinity.podAntiAffinity.preferredDuringSchedulingIgnoredDuringExecution[0].weight | int | `100` |  |
 | openzaak.beat.resources.requests.cpu | string | `"10m"` |  |
 | openzaak.beat.resources.requests.memory | string | `"160Mi"` |  |
 | openzaak.configuration.data | string | `""` |  |
 | openzaak.configuration.enabled | bool | `true` |  |
 | openzaak.configuration.initContainer.enabled | bool | `false` |  |
 | openzaak.configuration.job.backoffLimit | int | `12` |  |
-| openzaak.configuration.job.enabled | bool | `true` |  |
-| openzaak.configuration.job.resources | object | `{}` |  |
+| openzaak.configuration.job.enabled | bool | `false` |  |
+| openzaak.configuration.job.resources | object | `{"limits":{"cpu":"500m","memory":"512Mi"},"requests":{"cpu":"50m","memory":"256Mi"}}` | Resources of the setup_configuration Job (one Django process). podiumd renders this Job (podiumd-chart-50), so it sets them. Peak measured on minikube 2026-11-18: 119-257 MiB. |
 | openzaak.configuration.job.restartPolicy | string | `"Never"` |  |
 | openzaak.configuration.job.ttlSecondsAfterFinished | int | `600` |  |
 | openzaak.configuration.notificaties.enabled | bool | `true` |  |
@@ -1276,10 +1345,11 @@ PodiumD Helm chart
 | openzaak.create_required_catalogi_job.resources.requests.cpu | string | `"50m"` |  |
 | openzaak.create_required_catalogi_job.resources.requests.memory | string | `"64Mi"` |  |
 | openzaak.create_required_catalogi_job.secret | string | `"<openzaak_secret>"` |  |
-| openzaak.extraEnvVars | list | `[{"name":"OPENZAAK_PORT","value":"8000"}]` | Override OPENZAAK_PORT to prevent Kubernetes service-discovery injection (tcp://<ip>:80) from being passed to uwsgi as the port number. Since Open Zaak 1.27.3 the app reads OPENZAAK_PORT for uwsgi_port; K8s auto-injects OPENZAAK_PORT=tcp://<svc-ip>:80 for the openzaak Service, which uwsgi cannot parse. See https://github.com/open-zaak/open-zaak/issues/2415 |
+| openzaak.enableServiceLinks | bool | `false` | Off: with service links Kubernetes injects OPENZAAK_PORT=tcp://<service-ip>:80 into the web pod, and the image's /start.sh reads that variable as uWSGI's port, so uWSGI fails to start (podiumd-chart-53). The chart sets this on the web pod only; the worker, beat and Job pods get the variable but nothing there reads it. Turning it back on needs OPENZAAK_PORT: "8000" in the environment's own openzaak.extraEnvVars. |
+| openzaak.extraEnvVars | list | `[{"name":"CELERY_MAX_AGE","value":"315360000"},{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"}]` | CELERY_MAX_AGE turns off the event-loop file check of the worker's liveness probe (maykin-common-1), see the CELERY_MAX_AGE entry of this list. UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); every Maykin app's list has it, and an own list repeats it. |
 | openzaak.flower.enabled | bool | `false` |  |
 | openzaak.fullnameOverride | string | `"openzaak"` |  |
-| openzaak.image.tag | string | `"1.29.3@sha256:7ac22da287ac190a0e1c14849a370c433d3511678dcc8f3897007fd6de6dd4ac"` |  |
+| openzaak.image.tag | string | `"1.31.1@sha256:63448221142145b0f56eabadaa9ef9578dd4aacc7f95476bd5368f767883ada0"` |  |
 | openzaak.nameOverride | string | `"openzaak"` |  |
 | openzaak.nginx.config.proxyConnectTimeoutSeconds | int | `1800` | Same as ZAC's nginx proxy_timeout: ZAC uploads large documents to Open Zaak in parts (bestandsdelen) through this nginx; the chart default is 300. |
 | openzaak.nginx.config.proxyReadTimeoutSeconds | int | `1800` | See proxyConnectTimeoutSeconds. |
@@ -1289,7 +1359,6 @@ PodiumD Helm chart
 | openzaak.nginx.resources.requests.cpu | string | `"10m"` |  |
 | openzaak.nginx.resources.requests.memory | string | `"16Mi"` |  |
 | openzaak.nginx.securityContext.allowPrivilegeEscalation | bool | `false` |  |
-| openzaak.otel.disabled | bool | `true` |  |
 | openzaak.pdb.create | bool | `true` |  |
 | openzaak.pdb.maxUnavailable | int | `1` |  |
 | openzaak.pdb.minAvailable | string | `""` |  |
@@ -1299,8 +1368,9 @@ PodiumD Helm chart
 | openzaak.persistentVolume.storageClassName | string | `"podiumd-standard"` |  |
 | openzaak.persistentVolume.volumeAttributeShareName | string | `"openzaak"` |  |
 | openzaak.podSecurityContext.seccompProfile.type | string | `"RuntimeDefault"` |  |
-| openzaak.resources.requests.cpu | string | `"250m"` |  |
-| openzaak.resources.requests.memory | string | `"1Gi"` |  |
+| openzaak.replicaCount | int | `2` |  |
+| openzaak.resources.requests.cpu | string | `"1"` |  |
+| openzaak.resources.requests.memory | string | `"1280Mi"` |  |
 | openzaak.securityContext.allowPrivilegeEscalation | bool | `false` |  |
 | openzaak.settings.allowedHosts | string | `".svc.cluster.local"` |  |
 | openzaak.settings.cache.axes | string | `"redis-ha-master:6379/4"` |  |
@@ -1315,11 +1385,10 @@ PodiumD Helm chart
 | openzaak.settings.email.useTLS | bool | `true` |  |
 | openzaak.settings.uwsgi.harakiri | string | `"120"` | Seconds after which uWSGI restarts a process with a request still running (open-zaak-21). |
 | openzaak.settings.uwsgi.maxRequests | string | `"1000"` |  |
-| openzaak.settings.uwsgi.processes | string | `"2"` |  |
+| openzaak.settings.uwsgi.processes | string | `"3"` |  |
 | openzaak.settings.uwsgi.threads | string | `"4"` |  |
 | openzaak.tags.redis | bool | `false` |  |
 | openzaak.worker.livenessProbe.enabled | bool | `true` |  |
-| openzaak.worker.maxWorkerLivenessDelta | string | `"300"` |  |
 | openzaak.worker.replicaCount | int | `1` |  |
 | openzaak.worker.resources.requests.cpu | string | `"200m"` |  |
 | openzaak.worker.resources.requests.memory | string | `"1Gi"` |  |
@@ -1329,12 +1398,12 @@ PodiumD Helm chart
 | pabc.image.repository | string | `"ghcr.io/platform-autorisatie-beheer-component/pabc-api"` |  |
 | pabc.image.tag | string | `"2.1.0@sha256:7e4f906ea46ba4eace1997a074099a5a54038e38901890d486d117583861a61d"` |  |
 | pabc.initContainers.waitFor.image.pullPolicy | string | `"IfNotPresent"` |  |
-| pabc.initContainers.waitFor.image.repository | string | `"ghcr.io/groundnuty/k8s-wait-for"` |  |
-| pabc.initContainers.waitFor.image.tag | string | `"v2.0@sha256:c14d7271e4013b24b34ef0d7144c4610577d0e9110ccc26b163fa28089fa1f4e"` |  |
+| pabc.initContainers.waitFor.image.repository | string | `"docker.io/reportportal/k8s-wait-for"` |  |
+| pabc.initContainers.waitFor.image.tag | string | `"2.1.7@sha256:21394b3462857f17b6cbfa12bd89d70feace9c663507866fde0428cceadf3d1e"` |  |
 | pabc.migrations.image.repository | string | `"ghcr.io/platform-autorisatie-beheer-component/pabc-migrations"` |  |
 | pabc.migrations.image.tag | string | `"2.1.0@sha256:75640f1ee9dc6a155800a31457574b9c36eb0cd41827c45333b9f39d05c94abb"` |  |
 | pabc.migrations.nodeSelector | object | `{}` |  |
-| pabc.migrations.prefill | object | `{"applications":[{"name":"zaakafhandelcomponent","roles":["behandelaar","beheerder","brp_zoeken","coordinator","raadpleger","recordmanager"]}]}` | Applications and application roles the migrations job creates when they do not exist yet (PABC 2.1.0 prefill, PREFILL_PATH). Non-destructive: an existing application is skipped as a whole, with its roles, and nothing is ever changed or removed, so it is safe on curated environments. The default is the application roles ZAC 5.9.1 checks (policies/rollen.rego); functional roles, domains and mappings are not part of prefill. Set to [] per environment to turn it off. |
+| pabc.migrations.prefill | object | `{"applications":[{"name":"zaakafhandelcomponent","roles":["behandelaar","beheerder","brp_zoeken","coordinator","raadpleger","recordmanager","zaakspecifiek_geautoriseerd"]}]}` | Applications and application roles the migrations job creates when they do not exist yet (PABC 2.1.0 prefill, PREFILL_PATH). Non-destructive: an existing application is skipped as a whole, with its roles, and nothing is ever changed or removed, so it is safe on curated environments. The default is the application roles ZAC 5.13.0 checks (policies/rollen.rego); functional roles, domains and mappings are not part of prefill. Set to [] per environment to turn it off. |
 | pabc.nodeSelector | object | `{}` |  |
 | pabc.podSecurityContext.runAsGroup | int | `1000` |  |
 | pabc.podSecurityContext.runAsNonRoot | bool | `true` |  |
@@ -1347,7 +1416,7 @@ PodiumD Helm chart
 | pabc.resources.requests.memory | string | `"384Mi"` |  |
 | pabc.securityContext.allowPrivilegeEscalation | bool | `false` |  |
 | pabc.seedJob | object | `{"enabled":false,"keycloak":{"enabled":true,"resources":{"limits":{"memory":"512Mi"},"requests":{"cpu":"50m","memory":"256Mi"}}},"resources":{"limits":{"memory":"512Mi"},"requests":{"cpu":"10m","memory":"128Mi"}}}` | One-shot Job that seeds the PABC database from the pabc-dataset ConfigMap. Enable together with datasetConfigMap on an environment whose PABC is still empty: without it ZAC resolves no application roles at all and every user lands on "u heeft geen toestemming om deze pagina te bekijken".  The Job name carries a checksum of the dataset and of the rendered pod template, so it runs once and stays put across upgrades; editing files/pabc-dataset.json re-seeds on purpose, and so does a change that alters the Job itself, such as a migrations image tag bump. Seeding REPLACES all PABC content. On an environment that has already been curated through the PABC UI, leave this disabled. |
-| pabc.settings.apiKeys[0] | string | `""` |  |
+| pabc.settings.apiKeys | list | `[]` | API keys that PABC accepts in X-API-KEY, as quoted strings. Required (unless pabc.existingSecret holds them): the render fails when the list is empty, holds an empty key or a key with \ or ", or lacks zac.pabcApi.apiKey. |
 | pabc.settings.database.host | string | `""` |  |
 | pabc.settings.database.name | string | `"pabc"` |  |
 | pabc.settings.database.password | string | `""` |  |
@@ -1362,7 +1431,6 @@ PodiumD Helm chart
 | pabc.settings.oidc.functioneelBeheerderRole | string | `"administrator"` |  |
 | pabc.settings.oidc.nameClaimType | string | `"name"` |  |
 | pabc.settings.oidc.oidcUrl | string | `""` | Public https URL of this component; the Keycloak client's redirect URIs are built from it. No default: the render fails while the component is enabled and this is empty or an example.nl URL. E.g. `https://pabc.example.nl`. |
-| pabc.settings.oidc.pkceEnabled | bool | `false` | Enable PKCE (S256) on the Keycloak client. PABC is a .NET app; enable when OpenIdConnect PKCE is configured in the application. |
 | pabc.settings.oidc.roleClaimType | string | `"roles"` |  |
 | pabc.settings.zgwZaakregister | object | `{"catalogiBaseUrl":"","catalogusDomein":"","clientId":"pabc","clientSecret":"","enabled":false}` | Import zaaktypes from Open Zaak as PABC entity types (a button in the PABC UI). PABC authenticates as its own Open Zaak application (see the commented `pabc` entry under openzaak's vng_api_common_applicaties) and needs read access to the Catalogi API. When enabled, the render fails while catalogiBaseUrl, clientId, clientSecret or catalogusDomein is empty. |
 | pabc.settings.zgwZaakregister.catalogiBaseUrl | string | `""` | Full base URL of the Open Zaak Catalogi API, with trailing slash. E.g. `https://openzaak.example.nl/catalogi/api/v1/`. |
@@ -1376,21 +1444,30 @@ PodiumD Helm chart
 | persistentVolume.volumeAttributeShareName | string | `""` |  |
 | redis-operator.enabled | bool | `true` |  |
 | redis-operator.featureGates.GenerateConfigInInitContainer | bool | `true` |  |
-| redis-operator.redis-ha | object | `{"databases":32,"enabled":true,"image":{"repository":"quay.io/opstree/redis","tag":"v8.10.1@sha256:d3ef5a7f11eb501034b6612b842c864e1946088c52c04b29a22f38b1fe37c99b"},"initContainerImage":{"pullPolicy":"IfNotPresent","repository":"library/busybox","tag":"1.38.0-glibc@sha256:e4d2621adcb9d3faccbe09f959971a16c1b34e1fdeafa8b62d37f8b139abf67b"},"initContainerResources":{"limits":{"cpu":"50m","memory":"32Mi"},"requests":{"cpu":"10m","memory":"16Mi"}},"labelMasterCronJob":{"enabled":true,"image":{"repository":"docker.io/alpine/k8s","tag":"1.38.0@sha256:458c9a0c7d1d2b41405b932f03a55d0564b303d29ef65b6e7fbfdd0c989b47a9"},"nodeSelector":{},"resources":{"limits":{"cpu":"100m","memory":"64Mi"},"requests":{"cpu":"10m","memory":"32Mi"}},"schedule":"*/2 * * * *"},"masterReadinessCheck":{"enabled":true},"pdb":{"enabled":true,"maxUnavailable":1},"podSecurityContext":{"fsGroup":1000,"runAsGroup":1000,"runAsNonRoot":true,"runAsUser":1000,"seccompProfile":{"type":"RuntimeDefault"}},"preDeleteJob":{"image":{"repository":"docker.io/alpine/k8s","tag":"1.38.0@sha256:458c9a0c7d1d2b41405b932f03a55d0564b303d29ef65b6e7fbfdd0c989b47a9"},"nodeSelector":{}},"redisConfig":{"additionalRedisConfig":""},"redisExporter":{"enabled":false,"image":{"repository":"quay.io/opstree/redis-exporter","tag":"v1.89.0@sha256:00a3628bdd3bb3423a15c5daefa328c471ee609798eed1744fe578c906d20cab"},"podMonitor":{"enabled":false,"interval":"30s","scrapeTimeout":"10s"},"resources":{"limits":{"cpu":"100m","memory":"64Mi"},"requests":{"cpu":"10m","memory":"32Mi"}}},"replicaCount":3,"resources":{"limits":{"cpu":"500m","memory":"512Mi"},"requests":{"cpu":"100m","memory":"256Mi"}},"serviceName":"redis-ha","storage":{"volumeClaimTemplate":{"spec":{"accessModes":["ReadWriteOnce"],"resources":{"requests":{"storage":"2Gi"}},"storageClassName":"managed-csi-premiumv2"}}},"topologySpreadConstraints":[{"maxSkew":1,"topologyKey":"kubernetes.io/hostname","whenUnsatisfiable":"ScheduleAnyway"}]}` | Shared Redis HA cluster using the RedisReplication CRD from the OT Redis Operator. When redis-operator.redis-ha.enabled is true, individual Redis subcharts per service should be disabled:   servicename:     tags:       redis: false   # disables template references to .Subcharts.redis     redis:       enabled: false # prevents subchart installation  Database allocation:   objecten           : db 1  (cache), db 2  (celery) — since the objecten/objecttypen                        merge (H.3), also covers what used to be objecttypen's traffic;                        db 0 is freed.   opennotificaties   : db 3  (cache), db 6  (celery result backend; broker nu ook Redis i.p.v. RabbitMQ vanaf chart 2.0.0)   openzaak           : db 4  (cache), db 5  (celery)   openklant          : db 7  (cache), db 8  (celery)   openformulieren    : db 9  (cache), db 10 (celery)   openinwoner        : db 11 (cache), db 12 (celery)   openarchiefbeheer  : db 13 (cache+axes), db 14 (choices + celery)   referentielijsten  : db 15 (cache), db 16 (reserved — celery not yet used)   openbeheer         : db 17 (cache), db 18 (reserved — celery not yet used)   openvtb            : db 19 (cache+axes), db 20 (celery broker/result; no worker deployed)   <future component> : db 21 (cache), db 22 (celery)   db 23–31           : unallocated See docs/apps/redis/redis-ha-databases.md for the full allocation table and guidance. |
+| redis-operator.redis-ha | object | `{"databases":32,"enabled":true,"image":{"repository":"quay.io/opstree/redis","tag":"v8.10.1@sha256:d3ef5a7f11eb501034b6612b842c864e1946088c52c04b29a22f38b1fe37c99b"},"initContainerImage":{"pullPolicy":"IfNotPresent","repository":"library/busybox","tag":"1.38.0-glibc@sha256:e4d2621adcb9d3faccbe09f959971a16c1b34e1fdeafa8b62d37f8b139abf67b"},"initContainerResources":{"limits":{"cpu":"50m","memory":"32Mi"},"requests":{"cpu":"10m","memory":"16Mi"}},"labelMasterCronJob":{"enabled":true,"image":{"repository":"docker.io/alpine/k8s","tag":"1.38.0@sha256:458c9a0c7d1d2b41405b932f03a55d0564b303d29ef65b6e7fbfdd0c989b47a9"},"nodeSelector":{},"resources":{"limits":{"cpu":"100m","memory":"64Mi"},"requests":{"cpu":"10m","memory":"32Mi"}},"schedule":"*/2 * * * *"},"masterReadinessCheck":{"enabled":true},"pdb":{"enabled":true,"maxUnavailable":1},"podSecurityContext":{"fsGroup":1000,"runAsGroup":1000,"runAsNonRoot":true,"runAsUser":1000,"seccompProfile":{"type":"RuntimeDefault"}},"preDeleteJob":{"image":{"repository":"docker.io/alpine/k8s","tag":"1.38.0@sha256:458c9a0c7d1d2b41405b932f03a55d0564b303d29ef65b6e7fbfdd0c989b47a9"},"nodeSelector":{}},"redisConfig":{"additionalRedisConfig":""},"redisExporter":{"enabled":false,"image":{"repository":"quay.io/opstree/redis-exporter","tag":"v1.89.0@sha256:00a3628bdd3bb3423a15c5daefa328c471ee609798eed1744fe578c906d20cab"},"podMonitor":{"enabled":false,"interval":"30s","scrapeTimeout":"10s"},"resources":{"limits":{"cpu":"100m","memory":"64Mi"},"requests":{"cpu":"10m","memory":"32Mi"}}},"replicaCount":3,"resources":{"limits":{"cpu":"500m","memory":"512Mi"},"requests":{"cpu":"100m","memory":"256Mi"}},"sentinel":{"downAfterMilliseconds":"5000","enabled":true,"failoverTimeout":"10000","image":{"repository":"quay.io/opstree/redis-sentinel","tag":"v8.10.1@sha256:99c6953e947b8e958198b6670d44800f388240a5e1939414be39a74c05953c0e"},"labeller":{"image":{"repository":"docker.io/alpine/k8s","tag":"1.38.0@sha256:458c9a0c7d1d2b41405b932f03a55d0564b303d29ef65b6e7fbfdd0c989b47a9"},"interval":2,"nodeSelector":{},"repairAfter":10,"replicaCount":2,"resources":{"limits":{"cpu":"100m","memory":"64Mi"},"requests":{"cpu":"10m","memory":"32Mi"}}},"pdb":{"maxUnavailable":1},"resources":{"limits":{"cpu":"100m","memory":"64Mi"},"requests":{"cpu":"10m","memory":"32Mi"}},"size":3,"topologySpreadConstraints":[{"maxSkew":1,"topologyKey":"kubernetes.io/hostname","whenUnsatisfiable":"ScheduleAnyway"},{"maxSkew":1,"topologyKey":"topology.kubernetes.io/zone","whenUnsatisfiable":"ScheduleAnyway"}]},"serviceName":"redis-ha","storage":{"volumeClaimTemplate":{"spec":{"accessModes":["ReadWriteOnce"],"resources":{"requests":{"storage":"2Gi"}},"storageClassName":"managed-csi-premiumv2"}}},"topologySpreadConstraints":[{"maxSkew":1,"topologyKey":"kubernetes.io/hostname","whenUnsatisfiable":"ScheduleAnyway"},{"maxSkew":1,"topologyKey":"topology.kubernetes.io/zone","whenUnsatisfiable":"ScheduleAnyway"}]}` | Shared Redis HA cluster using the RedisReplication CRD from the OT Redis Operator. When redis-operator.redis-ha.enabled is true, individual Redis subcharts per service should be disabled:   servicename:     tags:       redis: false   # disables template references to .Subcharts.redis     redis:       enabled: false # prevents subchart installation  Database allocation:   objecten           : db 1  (cache), db 2  (celery) — since the objecten/objecttypen                        merge (H.3), also covers what used to be objecttypen's traffic;                        db 0 is freed.   opennotificaties   : db 3  (cache), db 6  (celery result backend; broker nu ook Redis i.p.v. RabbitMQ vanaf chart 2.0.0)   openzaak           : db 4  (cache), db 5  (celery)   openklant          : db 7  (cache), db 8  (celery)   openformulieren    : db 9  (cache), db 10 (celery)   openinwoner        : db 11 (cache), db 12 (celery)   openarchiefbeheer  : db 13 (cache+axes), db 14 (choices + celery)   referentielijsten  : db 15 (cache), db 16 (reserved — celery not yet used)   openbeheer         : db 17 (cache), db 18 (reserved — celery not yet used)   openvtb            : db 19 (cache+axes), db 20 (celery broker/result)   <future component> : db 21 (cache), db 22 (celery)   db 23–31           : unallocated See docs/apps/redis/redis-ha-databases.md for the full allocation table and guidance. |
 | redis-operator.redis-ha.databases | int | `32` | Number of Redis databases to configure. Applied via an initContainer because `databases` is a startup-only parameter and the OT redis-operator does not include the additionalRedisConfig ConfigMap in the main redis.conf (operator limitation in v0.24.0). |
 | redis-operator.redis-ha.initContainerImage | object | `{"pullPolicy":"IfNotPresent","repository":"library/busybox","tag":"1.38.0-glibc@sha256:e4d2621adcb9d3faccbe09f959971a16c1b34e1fdeafa8b62d37f8b139abf67b"}` | Image used by the initContainer that appends `databases N` to redis.conf. Override this in environments that restrict public Docker Hub pulls (e.g. point to an ACR mirror). |
 | redis-operator.redis-ha.initContainerResources | object | `{"limits":{"cpu":"50m","memory":"32Mi"},"requests":{"cpu":"10m","memory":"16Mi"}}` | Resources for the initContainer that configures redis.conf. |
-| redis-operator.redis-ha.labelMasterCronJob | object | `{"enabled":true,"image":{"repository":"docker.io/alpine/k8s","tag":"1.38.0@sha256:458c9a0c7d1d2b41405b932f03a55d0564b303d29ef65b6e7fbfdd0c989b47a9"},"nodeSelector":{},"resources":{"limits":{"cpu":"100m","memory":"64Mi"},"requests":{"cpu":"10m","memory":"32Mi"}},"schedule":"*/2 * * * *"}` | CronJob that reconciles the redis-role labels on the redis-ha pods from RedisReplication.status.masterNode, every 2 minutes; it changes nothing when the labels already match. Required while masterReadinessCheck is on: an old master that comes back as a replica but keeps redis-role=master is NotReady, the operator then skips it, and only this Job removes the stale label. The render fails when masterReadinessCheck is on and this Job is off. It was first a workaround for an OT Redis Operator 0.24.0 bug (PR #1720, missing labels after a simultaneous pod restart), fixed since operator 0.25.0. See docs/apps/redis/redis-ha.md. |
+| redis-operator.redis-ha.labelMasterCronJob | object | `{"enabled":true,"image":{"repository":"docker.io/alpine/k8s","tag":"1.38.0@sha256:458c9a0c7d1d2b41405b932f03a55d0564b303d29ef65b6e7fbfdd0c989b47a9"},"nodeSelector":{},"resources":{"limits":{"cpu":"100m","memory":"64Mi"},"requests":{"cpu":"10m","memory":"32Mi"}},"schedule":"*/2 * * * *"}` | CronJob that reconciles the redis-role labels on the redis-ha pods from RedisReplication.status.masterNode, every 2 minutes; it changes nothing when the labels already match. Required while masterReadinessCheck is on: an old master that comes back as a replica but keeps redis-role=master is NotReady, the operator then skips it, and only this Job removes the stale label. The render fails when masterReadinessCheck is on and neither this Job nor Sentinel is on. It was first a workaround for an OT Redis Operator 0.24.0 bug (PR #1720, missing labels after a simultaneous pod restart), fixed since operator 0.25.0. Not rendered while Sentinel is on: its master, status.masterNode, is stale during a failover, and the sentinel labeller takes over. See docs/apps/redis/redis-ha.md. |
 | redis-operator.redis-ha.masterReadinessCheck | object | `{"enabled":true}` | Readiness check that keeps the `redis-ha-master` Service on the real master (IN-2961). During a failover the operator sets the new `redis-role=master` label before it removes the old one, so for some seconds the Service also points at a replica, and clients that connect then write to a read-only replica (IN-2869). With this check a pod labelled master that reports `role:slave` itself is NotReady and drops out of the Service. The pod reads its own labels through a downward API volume (/etc/podinfo). A correctly labelled replica is never NotReady, so rolling updates are not blocked. A replica also closes its app connections older than 10 s: apps that connected before replication was set up (fresh install) or during a failover keep them otherwise, and every write fails with READONLY (podiumd-chart-28). Disable to fall back to the operator's PING probe. |
-| redis-operator.redis-ha.pdb | object | `{"enabled":true,"maxUnavailable":1}` | PodDisruptionBudget the redis-operator creates for the Redis pods: a node drain evicts one Redis pod at a time, so a replica is always left to take over as master. The operator selects the pods with `app: redis-ha` (the CR name), so the render fails when it is enabled with another `serviceName`. |
+| redis-operator.redis-ha.pdb | object | `{"enabled":true,"maxUnavailable":1}` | PodDisruptionBudget the redis-operator creates for the Redis pods: a node drain evicts one Redis pod at a time, so a replica is always left to take over as master. The operator selects the pods with `app: redis-ha` (the CR name) and `role: replication`, so the sentinel pods are not in it (they have redis-ha-sentinel). |
 | redis-operator.redis-ha.podSecurityContext | object | `{"fsGroup":1000,"runAsGroup":1000,"runAsNonRoot":true,"runAsUser":1000,"seccompProfile":{"type":"RuntimeDefault"}}` | Pod security context for Redis pods. fsGroup must match the redis container's GID (1000) so that mounted PVC data directories are writable by the redis process. runAsUser 1000 also covers the operator's init-config, the busybox init and the redis-exporter (their images default to root or 65532); they only write the /etc/redis emptyDir and /data. |
 | redis-operator.redis-ha.preDeleteJob | object | `{"image":{"repository":"docker.io/alpine/k8s","tag":"1.38.0@sha256:458c9a0c7d1d2b41405b932f03a55d0564b303d29ef65b6e7fbfdd0c989b47a9"},"nodeSelector":{}}` | pre-delete hook Job (templates/redis-ha-pre-delete.yaml) that drains the RedisReplication CR before the redis-operator's Deployment is torn down. |
 | redis-operator.redis-ha.redisConfig.additionalRedisConfig | string | `""` | Optional extra redis.conf directives for runtime-configurable parameters. Note: startup-only parameters (e.g. databases) will NOT take effect here due to an operator limitation; use the databases field above instead. |
 | redis-operator.redis-ha.redisExporter.podMonitor | object | `{"enabled":false,"interval":"30s","scrapeTimeout":"10s"}` | PodMonitor for the redis_exporter sidecar (port 9121). Requires Prometheus Operator CRDs (monitoring.coreos.com/v1). Enable via values-enable-observability.yaml. |
 | redis-operator.redis-ha.redisExporter.resources | object | `{"limits":{"cpu":"100m","memory":"64Mi"},"requests":{"cpu":"10m","memory":"32Mi"}}` | Resources of the redis_exporter sidecar. |
-| redis-operator.redis-ha.serviceName | string | `"redis-ha"` | Grafana/Loki `app` + `service_name` label for the redis-ha pods (IN-2060). Without an explicit value the pods inherit `app.kubernetes.io/name: podiumd` from the shared chart labels and show up in Grafana as "podiumd" instead of "redis-ha". Set to "" to omit the override. |
+| redis-operator.redis-ha.sentinel | object | `{"downAfterMilliseconds":"5000","enabled":true,"failoverTimeout":"10000","image":{"repository":"quay.io/opstree/redis-sentinel","tag":"v8.10.1@sha256:99c6953e947b8e958198b6670d44800f388240a5e1939414be39a74c05953c0e"},"labeller":{"image":{"repository":"docker.io/alpine/k8s","tag":"1.38.0@sha256:458c9a0c7d1d2b41405b932f03a55d0564b303d29ef65b6e7fbfdd0c989b47a9"},"interval":2,"nodeSelector":{},"repairAfter":10,"replicaCount":2,"resources":{"limits":{"cpu":"100m","memory":"64Mi"},"requests":{"cpu":"10m","memory":"32Mi"}}},"pdb":{"maxUnavailable":1},"resources":{"limits":{"cpu":"100m","memory":"64Mi"},"requests":{"cpu":"10m","memory":"32Mi"}},"size":3,"topologySpreadConstraints":[{"maxSkew":1,"topologyKey":"kubernetes.io/hostname","whenUnsatisfiable":"ScheduleAnyway"},{"maxSkew":1,"topologyKey":"topology.kubernetes.io/zone","whenUnsatisfiable":"ScheduleAnyway"}]}` | Automatic failover (podiumd-chart-24): three sentinels promote a replica when the master pod or its node goes, and the labeller moves `redis-ha-master` to it. Only with more than one Redis pod; with one pod nothing of this is rendered. The operator leaves the sentinels running when this is turned off or redis-ha goes back to one pod; labelMasterCronJob deletes them. See docs/apps/redis/redis-ha.md. |
+| redis-operator.redis-ha.sentinel.downAfterMilliseconds | string | `"5000"` | Time without an answer from the master before a sentinel calls it down. |
+| redis-operator.redis-ha.sentinel.labeller | object | `{"image":{"repository":"docker.io/alpine/k8s","tag":"1.38.0@sha256:458c9a0c7d1d2b41405b932f03a55d0564b303d29ef65b6e7fbfdd0c989b47a9"},"interval":2,"nodeSelector":{},"repairAfter":10,"replicaCount":2,"resources":{"limits":{"cpu":"100m","memory":"64Mi"},"requests":{"cpu":"10m","memory":"32Mi"}}}` | Deployment that labels the master that a majority of sentinels reports (files/redis-ha/labeller.sh). It replaces labelMasterCronJob while Sentinel is on. |
+| redis-operator.redis-ha.sentinel.labeller.interval | int | `2` | Seconds between two checks. |
+| redis-operator.redis-ha.sentinel.labeller.repairAfter | int | `10` | Seconds a replica may follow another address than the master before the labeller points it at the master. |
+| redis-operator.redis-ha.sentinel.labeller.replicaCount | int | `2` | Two pods, spread over the nodes as a preference: the labeller must also run when the master's node fails. |
+| redis-operator.redis-ha.sentinel.pdb | object | `{"maxUnavailable":1}` | PodDisruptionBudget of the sentinel pods (the operator makes none for them). |
+| redis-operator.redis-ha.sentinel.size | int | `3` | Number of sentinel pods, odd and at least 3; a failover needs a majority of them (the operator sets the quorum to size/2+1, and so does the labeller). |
+| redis-operator.redis-ha.sentinel.topologySpreadConstraints | list | `[{"maxSkew":1,"topologyKey":"kubernetes.io/hostname","whenUnsatisfiable":"ScheduleAnyway"},{"maxSkew":1,"topologyKey":"topology.kubernetes.io/zone","whenUnsatisfiable":"ScheduleAnyway"}]` | Spread the sentinels over the nodes and the zones, so one node or zone failure leaves a majority. On a multi-node cluster without zone labels, set this list to the hostname item only, as for the Redis pods. The template adds the sentinel pods' selector to an item without its own labelSelector. |
+| redis-operator.redis-ha.serviceName | string | `"redis-ha"` | Grafana/Loki `app` + `service_name` label for the redis-ha pods (IN-2060). Without an explicit value the pods inherit `app.kubernetes.io/name: podiumd` from the shared chart labels and show up in Grafana as "podiumd" instead of "redis-ha". Set to "" to omit the override. redis-operator 0.28 labels the pods app: redis-ha (the CR name) and the sentinels app: redis-ha-s whatever this is set to. |
 | redis-operator.redis-ha.storage.volumeClaimTemplate.spec.resources.requests.storage | string | `"2Gi"` | Default storage per Redis replica. To increase, override in your environment values file. Note: managed-csi-premiumv2 supports online volume expansion — patch the PVC directly after resizing:   kubectl patch pvc <pvc-name> -n <namespace> -p '{"spec":{"resources":{"requests":{"storage":"8Gi"}}}}' |
-| redis-operator.redis-ha.topologySpreadConstraints | list | `[{"maxSkew":1,"topologyKey":"kubernetes.io/hostname","whenUnsatisfiable":"ScheduleAnyway"}]` | Spread the Redis pods over the nodes, so one node failure or drain takes out at most one of them. ScheduleAnyway: on a cluster with fewer nodes than replicas the pods still start. The template adds the selector (app: redis-ha) to an item without its own labelSelector. Set to [] to schedule freely. |
+| redis-operator.redis-ha.topologySpreadConstraints | list | `[{"maxSkew":1,"topologyKey":"kubernetes.io/hostname","whenUnsatisfiable":"ScheduleAnyway"},{"maxSkew":1,"topologyKey":"topology.kubernetes.io/zone","whenUnsatisfiable":"ScheduleAnyway"}]` | Spread the Redis pods over the nodes and the zones, so one node or zone failure or drain takes out at most one of them. The zone matters for the disks: a Redis volume is a zonal disk, created in the zone of the pod's first node, and keeps its pod in that zone (podiumd-chart-79). ScheduleAnyway: on a cluster with fewer nodes or zones than replicas, or without zone labels (minikube), the pods still start. The scheduler ignores a node without a zone label for both items, so on a multi-node cluster without zone labels the hostname spread stops working too: there, set this list to the hostname item only. The template adds the selector (app: redis-ha; the sentinel pods carry app: redis-ha-s) to an item without its own labelSelector. Set to [] to schedule freely. |
 | redis-operator.redisOperator.imageName | string | `"quay.io/opstree/redis-operator"` |  |
 | redis-operator.redisOperator.imageTag | string | `"v0.28.1@sha256:2edc1b2564876aa6be16ae4fe09fe450c4b6b7ff3eca09a52ee36882a735f429"` |  |
 | redis-operator.redisOperator.initContainerImageTag | string | `"v0.28.1@sha256:2edc1b2564876aa6be16ae4fe09fe450c4b6b7ff3eca09a52ee36882a735f429"` | Chart default for initContainerImageTag is a plain (non-digest-pinned) "v0.28.1"; override explicitly so the init container is digest-pinned like every other image here. It runs the operator image, so it aliases imageTag (a lockstep pair). |
@@ -1403,18 +1480,22 @@ PodiumD Helm chart
 | referentielijsten.configuration.enabled | bool | `true` |  |
 | referentielijsten.configuration.initContainer.enabled | bool | `false` |  |
 | referentielijsten.configuration.job.backoffLimit | int | `12` |  |
-| referentielijsten.configuration.job.enabled | bool | `true` |  |
-| referentielijsten.configuration.job.resources | object | `{}` |  |
+| referentielijsten.configuration.job.enabled | bool | `false` |  |
+| referentielijsten.configuration.job.resources | object | `{"limits":{"cpu":"500m","memory":"512Mi"},"requests":{"cpu":"50m","memory":"256Mi"}}` | Resources of the setup_configuration Job (one Django process). podiumd renders this Job (podiumd-chart-50), so it sets them. Peak measured on minikube 2026-11-18: 119-257 MiB. |
 | referentielijsten.configuration.job.restartPolicy | string | `"OnFailure"` |  |
 | referentielijsten.configuration.job.ttlSecondsAfterFinished | int | `600` |  |
 | referentielijsten.configuration.oidcUrl | string | `""` | Public https URL of this component; the Keycloak client's redirect URIs are built from it. No default: the render fails while the component is enabled and this is empty or an example.nl URL. E.g. `https://referentielijsten.example.nl`. |
 | referentielijsten.configuration.pkceEnabled | bool | `false` | Enable PKCE (S256) on the Keycloak client. Keep false: the app cannot send PKCE yet (mozilla-django-oidc-db has no OIDC_USE_PKCE setting, and oidc_use_pkce in configuration.data is not read), so with this on the login fails. See docs/apps/keycloak/keycloak-security-updates.md, PKCE Enforcement. |
 | referentielijsten.configuration.secrets.keycloak_client_secret | string | `""` |  |
 | referentielijsten.enabled | bool | `false` |  |
+| referentielijsten.extraEnvVars | list | `[{"name":"UWSGI_HOOK_MASTER_START","value":"unix_signal:15 gracefully_kill_them_all"}]` | UWSGI_HOOK_MASTER_START lets uWSGI finish requests in progress on SIGTERM (podiumd-chart-56); an own list repeats it, see openzaak.extraEnvVars. |
 | referentielijsten.fullnameOverride | string | `"referentielijsten"` |  |
 | referentielijsten.image.pullPolicy | string | `"IfNotPresent"` |  |
 | referentielijsten.image.repository | string | `"maykinmedia/referentielijsten-api"` |  |
 | referentielijsten.image.tag | string | `"0.7.5@sha256:d4d86ff802eec5272724e7f9ad7db3cb32ed667bd268e9b92c07630d8a3325f1"` |  |
+| referentielijsten.pdb.create | bool | `true` |  |
+| referentielijsten.pdb.maxUnavailable | int | `1` |  |
+| referentielijsten.pdb.minAvailable | string | `""` |  |
 | referentielijsten.persistence.enabled | bool | `true` |  |
 | referentielijsten.persistence.existingClaim | string | `"referentielijsten"` |  |
 | referentielijsten.persistence.size | string | `"10Gi"` |  |
@@ -1434,6 +1515,7 @@ PodiumD Helm chart
 | referentielijsten.settings.email.useTLS | bool | `true` |  |
 | referentielijsten.settings.environment | string | `""` |  |
 | referentielijsten.settings.isHttps | bool | `true` |  |
+| referentielijsten.settings.logging.outgoingRequests.resetDBSaveAfter | string | `"0"` | "0" (a string: the subchart drops a numeric 0) turns off the reset task, which needs a Celery broker that referentielijsten does not have; with 60 every log save fails with log_saving_failed (podiumd-chart-64) |
 | referentielijsten.settings.secretKey | string | `""` |  |
 | referentielijsten.settings.useXForwardedHost | bool | `false` |  |
 | referentielijsten.settings.uwsgi.maxRequests | string | `"1000"` |  |
@@ -1490,7 +1572,7 @@ PodiumD Helm chart
 | zac.global.curlImage.repository | string | `"curlimages/curl"` |  |
 | zac.global.curlImage.tag | string | `"8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c"` |  |
 | zac.image.pullPolicy | string | `"IfNotPresent"` |  |
-| zac.image.tag | string | `"5.9.1@sha256:d2b43634c21205183ed7ce9591791fa0112501bb2e4b04baff0362da9e001da4"` |  |
+| zac.image.tag | string | `"5.14.0@sha256:d8f14297b7a850e287ccb9fe68b40c9aa2b9e386adc01d9230d714e437a0658f"` |  |
 | zac.initContainer.enabled | bool | `true` |  |
 | zac.initContainer.resources.requests.cpu | string | `"50m"` |  |
 | zac.initContainer.resources.requests.memory | string | `"256Mi"` |  |
@@ -1503,10 +1585,6 @@ PodiumD Helm chart
 | zac.klantinteractiesApi.url | string | `"https://open-klant.example.nl"` |  |
 | zac.kvkApi.apiKey | string | `"dummy"` |  |
 | zac.kvkApi.url | string | `"https://kvk.example.nl"` |  |
-| zac.livenessProbe.failureThreshold | int | `16` |  |
-| zac.livenessProbe.path | string | `"/health/ready"` |  |
-| zac.livenessProbe.periodSeconds | int | `30` |  |
-| zac.livenessProbe.timeoutSeconds | int | `1` |  |
 | zac.mail.smtp.password | string | `"dummy"` |  |
 | zac.mail.smtp.port | string | `"587"` |  |
 | zac.mail.smtp.server | string | `"mail.example.nl"` |  |
@@ -1523,7 +1601,8 @@ PodiumD Helm chart
 | zac.notificationsSecretKey | string | `"changeme"` |  |
 | zac.objectenApi.token | string | `"objectentoken"` |  |
 | zac.objectenApi.url | string | `"https://objecten.example.nl"` |  |
-| zac.office_converter.image.tag | string | `"8.38.1@sha256:aa552cc115db488e0f0bcb07446aac13071ad51505b642c84bb894500907b42b"` |  |
+| zac.office_converter.env.API_TIMEOUT | string | `"50s"` |  |
+| zac.office_converter.image.tag | string | `"9.10.2@sha256:daede2c52129da3b9eef655fdad5de0c0a978f1119bb1c459ee88388982b1b70"` |  |
 | zac.office_converter.password | string | `"dummy"` | Basic auth password for the office converter; see username. |
 | zac.office_converter.resources.limits.memory | string | `"2Gi"` |  |
 | zac.office_converter.resources.requests.cpu | string | `"100m"` |  |
@@ -1532,7 +1611,7 @@ PodiumD Helm chart
 | zac.office_converter.securityContext.runAsNonRoot | bool | `true` |  |
 | zac.office_converter.securityContext.runAsUser | int | `1001` |  |
 | zac.office_converter.username | string | `"dummy"` | Basic auth user shared by ZAC and its office converter (Gotenberg). Override per environment: the converter Service is reachable from any pod in the cluster. |
-| zac.opa.image.tag | string | `"1.21.3-static@sha256:bf27411c17e72f3d16063725a74c69f711fb267eb9a4cebdae78028b72adc847"` |  |
+| zac.opa.image.tag | string | `"1.23.0-static@sha256:5eda3af02ff7b2c5f12bbf893a5bdebfde3adb8d6338e7fcf1f37d90b819e88d"` |  |
 | zac.opa.resources.requests.cpu | string | `"10m"` |  |
 | zac.opa.resources.requests.memory | string | `"20Mi"` |  |
 | zac.opa.securityContext.runAsGroup | string | `nil` |  |
@@ -1541,12 +1620,12 @@ PodiumD Helm chart
 | zac.opa.sidecar | bool | `true` |  |
 | zac.openForms.url | string | `"https://open-forms.example.nl"` |  |
 | zac.opentelemetry-collector.image.repository | string | `"otel/opentelemetry-collector-contrib"` |  |
-| zac.opentelemetry-collector.image.tag | string | `"0.161.0@sha256:fd328de2552466ad78385e1b1289c3f2402b1c45f265b252aab1955b42845ac1"` |  |
+| zac.opentelemetry-collector.image.tag | string | `"0.166.0@sha256:3e18fe04181de50bdd72e23ad4a4d6214b54351e63d496f1c58127cc4541ad7f"` |  |
 | zac.organizations.bron.rsin | string | `"000000000"` |  |
 | zac.organizations.verantwoordelijke.rsin | string | `"000000000"` |  |
 | zac.pabcApi.apiKey | string | `""` |  |
 | zac.pabcApi.url | string | `""` |  |
-| zac.restartAfterOpenzaakConfig | object | `{"enabled":true,"image":{"repository":"docker.io/alpine/k8s","tag":"1.38.0@sha256:458c9a0c7d1d2b41405b932f03a55d0564b303d29ef65b6e7fbfdd0c989b47a9"},"nodeSelector":{},"resources":{"limits":{"cpu":"100m","memory":"64Mi"},"requests":{"cpu":"10m","memory":"32Mi"}},"timeoutSeconds":1200}` | Job (templates/zac-restart-after-openzaak-config.yaml) that restarts ZAC when its deployment failed because ZAC started before Open Zaak had its client and catalogus (podiumd-chart-30). Without it, only the liveness probe above restarts ZAC, 8 minutes later. |
+| zac.restartAfterOpenzaakConfig | object | `{"enabled":true,"image":{"repository":"docker.io/alpine/k8s","tag":"1.38.0@sha256:458c9a0c7d1d2b41405b932f03a55d0564b303d29ef65b6e7fbfdd0c989b47a9"},"nodeSelector":{},"resources":{"limits":{"cpu":"100m","memory":"64Mi"},"requests":{"cpu":"10m","memory":"32Mi"}},"timeoutSeconds":1200}` | Job (templates/zac-restart-after-openzaak-config.yaml) that restarts ZAC when its deployment failed because ZAC started before Open Zaak had its client and catalogus (podiumd-chart-30). Keep it on: /health/live does not fail on a failed deployment, so without it nothing restarts ZAC. |
 | zac.restartAfterOpenzaakConfig.timeoutSeconds | int | `1200` | Seconds to wait for openzaak-config and create-required-catalogi-job; after that the Job gives up without restarting ZAC. |
 | zac.securityContext.runAsGroup | string | `nil` |  |
 | zac.securityContext.runAsNonRoot | bool | `true` |  |
@@ -1573,9 +1652,9 @@ PodiumD Helm chart
 | zac.solr-operator.solr.resources.limits.cpu | string | `"2000m"` |  |
 | zac.solr-operator.solr.resources.limits.memory | string | `"2Gi"` |  |
 | zac.solr-operator.solr.resources.requests.cpu | string | `"500m"` |  |
-| zac.solr-operator.solr.resources.requests.memory | string | `"1Gi"` |  |
+| zac.solr-operator.solr.resources.requests.memory | string | `"512Mi"` |  |
 | zac.solr-operator.watchNamespaces | string | `"podiumd"` | Namespaces to watch for solr-operator. MUST equal the namespace the chart is deployed into (Helm cannot template values.yaml with `.Release.Namespace`). Default assumes `podiumd`; override when deploying elsewhere (e.g. `--set zac.solr-operator.watchNamespaces=<namespace>` or ci/values-namespace-scope.example.yaml). Empty ("") watches ALL namespaces and needs cluster-scoped RBAC — avoided by design. See docs/misc/deploying-to-a-custom-namespace.md. |
-| zac.solr-operator.zookeeper-operator | object | `{"crd":{"create":false},"hooks":{"image":{"repository":"docker.io/alpine/k8s","tag":"1.38.0@sha256:458c9a0c7d1d2b41405b932f03a55d0564b303d29ef65b6e7fbfdd0c989b47a9"},"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"runAsGroup":65534,"runAsNonRoot":true,"runAsUser":65534,"seccompProfile":{"type":"RuntimeDefault"}}},"image":{"tag":"0.2.15@sha256:b2bc4042fdd8fea6613b04f2f602ba4aff1201e79ba35cd0e2df9f3327111b0e"},"resources":{"limits":{"cpu":"200m","memory":"128Mi"},"requests":{"cpu":"50m","memory":"64Mi"}},"watchNamespace":"podiumd","zookeeper":{"image":{"tag":"0.2.15@sha256:c498ebfb76a66f038075e2fa6148528d74d31ca1664f3257fdf82ee779eec9c8"},"resources":{"limits":{"cpu":"500m","memory":"512Mi"},"requests":{"cpu":"100m","memory":"256Mi"}},"storage":{"reclaimPolicy":"Retain"}}}` | install crds using https://github.com/pravega/zookeeper-operator/blob/master/charts/zookeeper-operator/templates/zookeeper.pravega.io_zookeeperclusters_crd.yaml |
+| zac.solr-operator.zookeeper-operator | object | `{"crd":{"create":false},"hooks":{"image":{"repository":"docker.io/alpine/k8s","tag":"1.38.0@sha256:458c9a0c7d1d2b41405b932f03a55d0564b303d29ef65b6e7fbfdd0c989b47a9"},"resources":{"limits":{"cpu":"100m","memory":"64Mi"},"requests":{"cpu":"10m","memory":"32Mi"}},"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"runAsGroup":65534,"runAsNonRoot":true,"runAsUser":65534,"seccompProfile":{"type":"RuntimeDefault"}}},"image":{"tag":"0.2.15@sha256:b2bc4042fdd8fea6613b04f2f602ba4aff1201e79ba35cd0e2df9f3327111b0e"},"install":false,"resources":{"limits":{"cpu":"200m","memory":"128Mi"},"requests":{"cpu":"50m","memory":"64Mi"}},"use":true,"watchNamespace":"podiumd","zookeeper":{"image":{"tag":"0.2.15@sha256:c498ebfb76a66f038075e2fa6148528d74d31ca1664f3257fdf82ee779eec9c8"},"resources":{"limits":{"cpu":"500m","memory":"512Mi"},"requests":{"cpu":"100m","memory":"256Mi"}},"storage":{"reclaimPolicy":"Retain"}}}` | install crds using https://github.com/pravega/zookeeper-operator/blob/master/charts/zookeeper-operator/templates/zookeeper.pravega.io_zookeeperclusters_crd.yaml |
 | zac.solr-operator.zookeeper-operator.watchNamespace | string | `"podiumd"` | Namespaces to watch for zookeeper-operator. MUST equal the namespace the chart is deployed into (Helm cannot template values.yaml with `.Release.Namespace`). Default assumes `podiumd`; override when deploying elsewhere (e.g. `--set zac.solr-operator.zookeeper-operator.watchNamespace=<namespace>` or ci/values-namespace-scope.example.yaml). Empty ("") watches ALL namespaces and needs cluster-scoped RBAC — avoided by design. See docs/misc/deploying-to-a-custom-namespace.md. |
 | zac.solr-operator.zookeeper-operator.zookeeper.storage.reclaimPolicy | string | `"Retain"` | Retain PVCs when the operator scales down ZooKeeper (e.g. during node rotation). The default "Delete" causes the operator to destroy PVC data on scale-down, which prevents the cluster from recovering quorum after a node replacement event. |
 | zac.solr.password | string | `""` | Basic auth password of the external Solr; required when url is set. |
@@ -1584,7 +1663,7 @@ PodiumD Helm chart
 | zac.zacInternalEndpointsApiKey | string | `"dummy"` |  |
 | zac.zgwApis.clientId | string | `"zac"` |  |
 | zac.zgwApis.secret | string | `"changeme"` |  |
-| zac.zgwApis.url | string | `"http://open-zaak.internal"` |  |
+| zac.zgwApis.url | string | `"https://open-zaak.example.nl"` | Open Zaak base URL ZAC calls. Override per environment; an https example, so a copied default does not make plaintext ZGW calls (security review NW-18). |
 | zac.zgwApis.urlExtern | string | `"https://open-zaak.example.nl"` |  |
 | zgw-office-addin.backend.image.tag | string | `"0.12.0@sha256:886c4616c7cb88769013c8b96d72fbde8b6db6c8947e49e83cd2d2d538175bca"` |  |
 | zgw-office-addin.backend.msalSecret | string | `""` |  |

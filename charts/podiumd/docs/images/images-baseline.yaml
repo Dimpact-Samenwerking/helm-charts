@@ -77,10 +77,15 @@
   version: "v1.89.0"
   digest: "sha256:00a3628bdd3bb3423a15c5daefa328c471ee609798eed1744fe578c906d20cab"
 
+- name: opstree/redis-sentinel
+  url: quay.io/opstree/redis-sentinel
+  version: "v8.10.1"
+  digest: "sha256:99c6953e947b8e958198b6670d44800f388240a5e1939414be39a74c05953c0e"
+
 - name: openzaak/open-zaak
   url: docker.io/openzaak/open-zaak
-  version: "1.29.3"
-  digest: "sha256:7ac22da287ac190a0e1c14849a370c433d3511678dcc8f3897007fd6de6dd4ac"
+  version: "1.31.1"
+  digest: "sha256:63448221142145b0f56eabadaa9ef9578dd4aacc7f95476bd5368f767883ada0"
 
 - name: openzaak/open-notificaties
   url: docker.io/openzaak/open-notificaties
@@ -94,13 +99,13 @@
 
 - name: maykinmedia/open-archiefbeheer
   url: docker.io/maykinmedia/open-archiefbeheer
-  version: "2.0.0"
-  digest: "sha256:e5217d748869c62d26393311c3cfdcaacf69d8dde80ca3bc172ff41f3885f0ff"
+  version: "2.2.0"
+  digest: "sha256:890a7f77c0bd1483b96796d5dee9c71bf4c835a0868b026e20a6fc12d54c1468"
 
 - name: maykinmedia/open-klant
   url: docker.io/maykinmedia/open-klant
-  version: "2.15.0"
-  digest: "sha256:ce59a2c60dab1c14e62fe34a99511839390dd2d482983c27334241e0d60c693d"
+  version: "2.19.2"
+  digest: "sha256:f85ef0b31610cbf3ef6c09cbe217f113145e11623aa9ba140abd2e4ffb7bddff"
 
 - name: openformulieren/open-forms
   url: docker.io/openformulieren/open-forms
@@ -111,6 +116,11 @@
   url: docker.io/maykinmedia/open-inwoner
   version: "2.5.2"
   digest: "sha256:e4e79a260a628517bd7f3654eed76e7fe76d59715a79aebfee0ad65863f34bef"
+
+- name: elasticsearch/elasticsearch
+  url: docker.elastic.co/elasticsearch/elasticsearch
+  version: "9.2.0"
+  digest: "sha256:5dde04a980faf9105d6380c39469c645579684f1eab571f224989c22253c13e3"
 
 - name: maykinmedia/referentielijsten-api
   url: docker.io/maykinmedia/referentielijsten-api
@@ -129,8 +139,8 @@
 
 - name: eck/eck-operator
   url: docker.elastic.co/eck/eck-operator
-  version: "3.5.0"
-  digest: "sha256:b6f261372d9d9af7b00aab03efea25263314d16063c4d440ac322e52c2fdf314"
+  version: "3.6.0"
+  digest: "sha256:1090615b10ed356ec8094ef03fe6acb468be7ed2c7e9ce35e6776697ad7ed64f"
 
 - name: elasticsearch/elasticsearch
   url: docker.elastic.co/elasticsearch/elasticsearch
@@ -169,23 +179,23 @@
 
 - name: infonl/zaakafhandelcomponent
   url: ghcr.io/infonl/zaakafhandelcomponent
-  version: "5.9.1"
-  digest: "sha256:d2b43634c21205183ed7ce9591791fa0112501bb2e4b04baff0362da9e001da4"
+  version: "5.14.0"
+  digest: "sha256:d8f14297b7a850e287ccb9fe68b40c9aa2b9e386adc01d9230d714e437a0658f"
 
 - name: gotenberg/gotenberg
   url: docker.io/gotenberg/gotenberg
-  version: "8.38.1"
-  digest: "sha256:aa552cc115db488e0f0bcb07446aac13071ad51505b642c84bb894500907b42b"
+  version: "9.10.2"
+  digest: "sha256:daede2c52129da3b9eef655fdad5de0c0a978f1119bb1c459ee88388982b1b70"
 
 - name: openpolicyagent/opa
   url: docker.io/openpolicyagent/opa
-  version: "1.21.3-static"
-  digest: "sha256:bf27411c17e72f3d16063725a74c69f711fb267eb9a4cebdae78028b72adc847"
+  version: "1.23.0-static"
+  digest: "sha256:5eda3af02ff7b2c5f12bbf893a5bdebfde3adb8d6338e7fcf1f37d90b819e88d"
 
 - name: otel/opentelemetry-collector-contrib
   url: docker.io/otel/opentelemetry-collector-contrib
-  version: "0.161.0"
-  digest: "sha256:fd328de2552466ad78385e1b1289c3f2402b1c45f265b252aab1955b42845ac1"
+  version: "0.166.0"
+  digest: "sha256:3e18fe04181de50bdd72e23ad4a4d6214b54351e63d496f1c58127cc4541ad7f"
 
 - name: apache/solr-operator
   url: docker.io/apache/solr-operator
@@ -247,15 +257,15 @@
   version: "2.1.0"
   digest: "sha256:75640f1ee9dc6a155800a31457574b9c36eb0cd41827c45333b9f39d05c94abb"
 
-- name: groundnuty/k8s-wait-for
-  url: ghcr.io/groundnuty/k8s-wait-for
-  version: "v2.0"
-  digest: "sha256:c14d7271e4013b24b34ef0d7144c4610577d0e9110ccc26b163fa28089fa1f4e"
+- name: reportportal/k8s-wait-for
+  url: docker.io/reportportal/k8s-wait-for
+  version: "2.1.7"
+  digest: "sha256:21394b3462857f17b6cbfa12bd89d70feace9c663507866fde0428cceadf3d1e"
 
 - name: worthnl/notifynl-omc
   url: docker.io/worthnl/notifynl-omc
-  version: "2.3.1"
-  digest: "sha256:e4e232b4aab94c897604e23e9c2f02835cf32dd6ff1d5e561a9d6f1197b15338"
+  version: "2.4.3"
+  digest: "sha256:c5cf317953db6d3f89af50c9bd0ce8d2c30cd4e55876f657bf9e92da2b6a83ee"
 
 - name: wearefrank/frank-gateway
   url: ghcr.io/wearefrank/frank-gateway
@@ -309,5 +319,5 @@
 
 - name: openbao/openbao-snapshot-agent
   url: ghcr.io/openbao/openbao-snapshot-agent
-  version: "0.4.5"
-  digest: "sha256:ef2c80770e30bba3fcf4d7911cb829607efcea7e7c1a917210c9fa1ba55a8249"
+  version: "0.5.0"
+  digest: "sha256:2e46a7a265c321dde2988c7e2df8573ad76ed76ca55439caa134dfeda63fdb06"

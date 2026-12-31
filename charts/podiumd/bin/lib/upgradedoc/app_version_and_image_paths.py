@@ -1,5 +1,7 @@
 """Resolve a component's app version and find every image-tag/version path pinned in a values tree."""
 
+import re
+
 from collections.abc import Collection
 from collections.abc import Iterator
 from collections.abc import Mapping
@@ -10,28 +12,51 @@ from typing import overload
 from lib.chart.chart_yaml import ChartDependency
 from lib.chart.pull_and_subchart_resolution import global_image_paths
 from lib.chart.pull_and_subchart_resolution import subchart_app_version
+from lib.chart.registered_paths import PinPath
 from lib.chart.registered_paths import component_image_paths
+from lib.chart.registered_paths import image_references
 from lib.chart.registered_paths import pin_paths_for
+from lib.chart.registered_paths import registered_image_reference
 from lib.chart.registered_paths import version_paths_for
+from lib.chart.repo_and_path_resolution import RepoGroupKey
+from lib.chart.repo_and_path_resolution import group_repositories
 from lib.chart.values_tree_primitives import ValuesPath
 from lib.chart.values_tree_primitives import get_path
 from lib.chart.values_tree_primitives import text_at
 from lib.chart.values_tree_primitives import values_key_of
+from lib.chart.values_tree_primitives import version_of
+from lib.images_manifest import ManifestEntry
 from lib.upgradedoc.string_and_parsing_basics import words_of
 from lib.yaml_types import YamlMapping
 from lib.yaml_types import YamlValue
 from lib.yaml_types import scalar_text
 
 
+def _first_pin(
+    values: YamlMapping | None, values_key: str, component: str, chart_dir: Path | None
+) -> tuple[PinPath, str] | None:
+    """The first pin of pin_paths_for(component) with a non-empty version under `values_key`, and that version."""
+    for pin in pin_paths_for(component, chart_dir):
+        version = text_at(values, f"{values_key}.{pin.version_key}")
+        if version:
+            return pin, version
+    return None
+
+
+def pinned_app_path(
+    values: YamlMapping | None, values_key: str, component: str, chart_dir: Path | None
+) -> ValuesPath | None:
+    """The path (as chart_image_paths keys it) of _first_pin; None if none."""
+    first = _first_pin(values, values_key, component, chart_dir)
+    return None if first is None else (values_key, *first[0].path.split("."))
+
+
 def _pinned_app_version(
     values: YamlMapping | None, values_key: str, component: str, chart_dir: Path | None
 ) -> str | None:
-    """The first non-empty pin of pin_paths_for(component) under `values_key`, digest dropped; None if none."""
-    for pin in pin_paths_for(component, chart_dir):
-        version = text_at(values, f"{values_key}.{pin.version_key}")
-        if isinstance(version, str) and version:
-            return version.split("@")[0]
-    return None
+    """The version of _first_pin, digest dropped; None if none."""
+    first = _first_pin(values, values_key, component, chart_dir)
+    return None if first is None else version_of(first[1])
 
 
 def actual_app_version(
@@ -147,14 +172,37 @@ def find_component_version_tags(values: YamlMapping, deps: list[ChartDependency]
                 yield tuple(values_key.split(".")) + tuple(rel.split(".")), value
 
 
-def find_image_and_version_paths(values: YamlMapping, deps: list[ChartDependency]) -> list[tuple[ValuesPath, str]]:
-    """find_image_tag_paths plus find_component_version_tags: every pinned image tag and bare version.
+def find_image_reference_tags(values: YamlMapping, chart_dir: Path | None = None) -> Iterator[tuple[ValuesPath, str]]:
+    """(path, "<tag>[@sha256:<digest>]") for every registered image reference string (image_references).
+
+    find_image_tag_paths can't see these whole "<repository>:<tag>@sha256:<digest>"
+    strings; the repository is own_full_repository's. Without the string the
+    chart runs its registered version, so a tree that predates the string (a
+    baseline) gives that version at the same path."""
+    for path, version_path in image_references(chart_dir).items():
+        reference = registered_image_reference(values, path, chart_dir)
+        tag = text_at(values, ".".join(version_path)) if reference is None else reference.pinned_tag
+        if tag:
+            yield path, tag
+
+
+def find_image_and_version_paths(
+    values: YamlMapping, deps: list[ChartDependency], chart_dir: Path | None = None
+) -> list[tuple[ValuesPath, str]]:
+    """find_image_tag_paths, find_component_version_tags and find_image_reference_tags: every pinned
+    image tag and bare version.
 
     Use this wherever the complete set matters, e.g. detecting image changes vs baseline."""
-    return list(find_image_tag_paths(values)) + list(find_component_version_tags(values, deps))
+    return [
+        *find_image_tag_paths(values),
+        *find_component_version_tags(values, deps),
+        *find_image_reference_tags(values, chart_dir),
+    ]
 
 
-def chart_image_paths(values: YamlMapping | None, deps: list[ChartDependency]) -> dict[ValuesPath, str]:
+def chart_image_paths(
+    values: YamlMapping | None, deps: list[ChartDependency], chart_dir: Path | None = None
+) -> dict[ValuesPath, str]:
     """{path: tag} for every pinned image tag, bare version field and global.images anchor; {} without values.
 
     The one complete path set: every writer, the checker and the name/repository
@@ -162,7 +210,7 @@ def chart_image_paths(values: YamlMapping | None, deps: list[ChartDependency]) -
     """
     if not values:
         return {}
-    return {**dict(find_image_and_version_paths(values, deps)), **dict(global_image_paths(values))}
+    return {**dict(find_image_and_version_paths(values, deps, chart_dir)), **dict(global_image_paths(values))}
 
 
 def resolve_entry_path(entry_name: str, paths: Collection[tuple[str, ...]]):
@@ -207,16 +255,63 @@ def _descriptive_words(path: tuple[str, ...]) -> list[str]:
     return [word for segment in descriptive for word in words_of(segment)]
 
 
-def resolve_entry_image_path(
-    name: str, paths: Collection[ValuesPath], repo_map: Mapping[str, ValuesPath] | None = None
-) -> ValuesPath | None:
-    """Match an images-manifest entry's "name:" to a values-tree path.
+# A split entry's comment starts with its component: the top-level values key, then a
+# space, " - <image>" or ".<path>"; a sidecar header has "sidecar:" first.
+_ENTRY_COMPONENT_RE = re.compile(r"^(?:sidecar:\s*)?(?P<component>[\w-]+)(?=[\s.]|$)", re.IGNORECASE)
 
-    Exact repo_map lookup first; falls back to resolve_entry_path's fuzzy matching
-    for entries repo_map doesn't cover (legacy slugs, sidecars without their own
-    dependency)."""
-    if repo_map:
-        path = repo_map.get(name)
-        if path is not None and path in paths:
-            return path
-    return resolve_entry_path(name, paths)
+
+def entry_component_prefix(entry: ManifestEntry) -> str | None:
+    """The component an entry's own comment starts with (ManifestEntry.comment), or None without one."""
+    match = _ENTRY_COMPONENT_RE.match(entry.get("comment", ""))
+    return None if match is None else match.group("component")
+
+
+def entry_group(entry: ManifestEntry, repo_map: Mapping[RepoGroupKey, ValuesPath]) -> RepoGroupKey | None:
+    """The repository group an images-manifest entry lists: its "name:" is the group's repository.
+
+    A split_repositories repository has a group per component, all with the
+    same name; the component the entry's own comment starts with
+    (entry_component_prefix) picks one, by exact match. None when no group, or
+    not exactly one, matches."""
+    groups = [group for group in repo_map if group.repository == entry["name"]]
+    if any(group.component for group in groups):
+        component = entry_component_prefix(entry)
+        groups = [group for group in groups if group.component == component]
+    return groups[0] if len(groups) == 1 else None
+
+
+def is_unprefixed_split_entry(entry: ManifestEntry, repo_map: Mapping[RepoGroupKey, ValuesPath]) -> bool:
+    """Whether `entry` lists a split_repositories repository but its comment names none of its components.
+
+    The checker reports it; fix-doc-consistency removes it and adds the entry again with the prefix."""
+    split = any(group.component and group.repository == entry["name"] for group in repo_map)
+    return split and entry_group(entry, repo_map) is None
+
+
+def resolve_entry_image_path(
+    entry: ManifestEntry,
+    paths: Mapping[ValuesPath, str | None],
+    repo_map: Mapping[RepoGroupKey, ValuesPath] | None = None,
+) -> ValuesPath | None:
+    """Match an images-manifest entry to a values-tree path in `paths`.
+
+    Its repository group first (entry_group); falls back to resolve_entry_path's
+    fuzzy matching only for an entry whose "name:" is no group's repository
+    (legacy slugs, sidecars without their own dependency)."""
+    group = entry_group(entry, repo_map) if repo_map else None
+    return entry_group_path(entry, group, paths, repo_map)
+
+
+def entry_group_path(
+    entry: ManifestEntry,
+    group: RepoGroupKey | None,
+    paths: Mapping[ValuesPath, str | None],
+    repo_map: Mapping[RepoGroupKey, ValuesPath] | None,
+) -> ValuesPath | None:
+    """resolve_entry_image_path with the entry's group (entry_group) already known."""
+    path = None if group is None or repo_map is None else repo_map[group]
+    if path is not None and path in paths:
+        return path
+    if repo_map and entry["name"] in group_repositories(repo_map):
+        return None
+    return resolve_entry_path(entry["name"], paths.keys())

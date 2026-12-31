@@ -1,8 +1,10 @@
-"""lib.upgradedoc -- find_images_manifest_list_diff (missing/stale/unmatched entries, digest-only repins)."""
+"""lib.upgradedoc -- find_images_manifest_list_diff (missing/stale/unmatched entries, digest changes)."""
 
 from pathlib import Path
 from types import ModuleType
 
+from lib.chart.repo_and_path_resolution import RepoGroupKey
+from lib.settings import digest_pinning_exceptions
 from tests.fixture_data import SHA256_A
 from tests.fixture_data import SHA256_B
 
@@ -51,7 +53,7 @@ def test_find_images_manifest_list_diff_finds_entry_for_unchanged_image(libupgra
         )
     )
     assert missing == []
-    assert stale == ["zac"]
+    assert [entry["name"] for entry in stale] == ["zac"]
     assert unmatched == []
 
 
@@ -68,10 +70,10 @@ def test_find_images_manifest_list_diff_finds_entry_matching_nothing(libupgraded
     )
     assert missing == []
     assert stale == []
-    assert unmatched == ["does-not-exist"]
+    assert [entry["name"] for entry in unmatched] == ["does-not-exist"]
 
 
-def test_find_images_manifest_list_diff_ignores_digest_only_repin_without_values(libupgradedocmanifestdiff: ModuleType):
+def test_find_images_manifest_list_diff_ignores_a_digest_change_without_values(libupgradedocmanifestdiff: ModuleType):
     """Without values/baseline_values the digest comparison cannot fire: version-only behaviour."""
     entries = []
     current_paths = {("zac",): "1.1.0@sha256:newdigest"}
@@ -86,7 +88,7 @@ def test_find_images_manifest_list_diff_ignores_digest_only_repin_without_values
     assert unmatched == []
 
 
-def test_find_images_manifest_list_diff_catches_digest_only_repin_when_both_sides_resolvable(
+def test_find_images_manifest_list_diff_catches_a_digest_change_when_both_sides_resolve(
     libupgradedocmanifestdiff: ModuleType,
 ):
     """Same version, different digest is reported missing: the manifest tracks exact mirroring
@@ -115,10 +117,10 @@ def test_find_images_manifest_list_diff_catches_digest_only_repin_when_both_side
     assert unmatched == []
 
 
-def test_find_images_manifest_list_diff_ignores_digest_only_repin_when_only_one_side_resolvable(
+def test_find_images_manifest_list_diff_ignores_a_digest_pinned_in_the_baseline_alone(
     libupgradedocmanifestdiff: ModuleType,
 ):
-    """A digest missing on one side is nothing to diff, so it is not treated as changed."""
+    """A digest missing on the target is nothing to diff, so it is not treated as changed."""
     entries = []
     current_paths = {("zac",): "1.1.0"}
     baseline_paths = {("zac",): f"1.1.0@{SHA256_A}"}
@@ -148,7 +150,7 @@ def test_find_images_manifest_list_diff_catches_split_tag_sha_digest_repin(
 ):
     """keycloak-operator's split tag:/sha: repin is caught like an embedded-digest repin.
 
-    chart_dir is required: without it sibling_fields is {} and the digest comparison never fires."""
+    The chart's sibling_fields are required: without them the digest comparison never fires."""
     entries = []
     path = ("keycloak", "image")
     current_paths = {path: "26.0.0"}
@@ -167,6 +169,7 @@ def test_find_images_manifest_list_diff_catches_split_tag_sha_digest_repin(
                 chart_dir=tmp_path,
                 values=values,
                 baseline_values=baseline_values,
+                sibling_fields=digest_pinning_exceptions(tmp_path),
             ),
         )
     )
@@ -191,7 +194,7 @@ def test_find_images_manifest_list_diff_still_catches_a_real_version_change(libu
 
 
 def test_find_images_manifest_list_diff_treats_brand_new_path_as_changed(libupgradedocmanifestdiff: ModuleType):
-    """A path with no baseline entry is reported missing; it cannot be a digest-only repin."""
+    """A path with no baseline entry is reported missing; it cannot be a digest change."""
     entries = []
     current_paths = {("newcomponent", "image"): "1.0.0@sha256:aaaa"}
     baseline_paths = {}
@@ -252,8 +255,8 @@ def test_find_images_manifest_list_diff_brand_new_path_always_changed_regardless
     entries = []
     current_paths = {("brppersonenmock", "image"): "2.7.0@sha256:aaaa"}
     baseline_paths = {}
-    repo_map = {"brp-api/personen-mock": ("brppersonenmock", "image")}
-    repo_groups = {"brp-api/personen-mock": [("brppersonenmock", "image")]}
+    repo_map = {RepoGroupKey("brp-api/personen-mock"): ("brppersonenmock", "image")}
+    repo_groups = {RepoGroupKey("brp-api/personen-mock"): [("brppersonenmock", "image")]}
     missing, stale, unmatched = libupgradedocmanifestdiff.find_images_manifest_list_diff(
         libupgradedocmanifestdiff.ManifestDiffInputs(
             entries, current_paths, baseline_paths, repo_map, repo_groups, unresolvable_paths=set()
@@ -269,8 +272,8 @@ def test_find_images_manifest_list_diff_uses_repo_map_for_resolution(libupgraded
     entries = [{"name": "infonl/zaakafhandelcomponent"}]
     current_paths = {("zac",): "1.2.0@sha256:new"}
     baseline_paths = {("zac",): "1.1.0@sha256:old"}
-    repo_map = {"infonl/zaakafhandelcomponent": ("zac",)}
-    repo_groups = {"infonl/zaakafhandelcomponent": [("zac",)]}
+    repo_map = {RepoGroupKey("infonl/zaakafhandelcomponent"): ("zac",)}
+    repo_groups = {RepoGroupKey("infonl/zaakafhandelcomponent"): [("zac",)]}
     missing, stale, unmatched = libupgradedocmanifestdiff.find_images_manifest_list_diff(
         libupgradedocmanifestdiff.ManifestDiffInputs(
             entries, current_paths, baseline_paths, repo_map, repo_groups, unresolvable_paths=set()
@@ -295,8 +298,8 @@ def test_find_images_manifest_list_diff_collapses_shared_repository_group(libupg
         ("openformulieren", "nginx", "image"): "1.31.3@sha256:old",
         ("openinwoner", "nginx", "image"): "1.31.3@sha256:old",
     }
-    repo_groups = {"nginxinc/nginx-unprivileged": list(current_paths.keys())}
-    repo_map = {"nginxinc/nginx-unprivileged": ("openinwoner", "nginx", "image")}
+    repo_groups = {RepoGroupKey("nginxinc/nginx-unprivileged"): list(current_paths.keys())}
+    repo_map = {RepoGroupKey("nginxinc/nginx-unprivileged"): ("openinwoner", "nginx", "image")}
 
     missing, stale, unmatched = libupgradedocmanifestdiff.find_images_manifest_list_diff(
         libupgradedocmanifestdiff.ManifestDiffInputs(
@@ -319,8 +322,8 @@ def test_find_images_manifest_list_diff_reports_shared_group_missing_once(libupg
         ("openzaak", "nginx", "image"): "1.31.3@sha256:old",
         ("openformulieren", "nginx", "image"): "1.31.3@sha256:old",
     }
-    repo_groups = {"nginxinc/nginx-unprivileged": list(current_paths.keys())}
-    repo_map = {"nginxinc/nginx-unprivileged": ("openformulieren", "nginx", "image")}
+    repo_groups = {RepoGroupKey("nginxinc/nginx-unprivileged"): list(current_paths.keys())}
+    repo_map = {RepoGroupKey("nginxinc/nginx-unprivileged"): ("openformulieren", "nginx", "image")}
 
     missing, stale, unmatched = libupgradedocmanifestdiff.find_images_manifest_list_diff(
         libupgradedocmanifestdiff.ManifestDiffInputs(
@@ -344,8 +347,8 @@ def test_find_images_manifest_list_diff_ignores_non_representative_new_usage(lib
         # no baseline entry: new usage, not a version bump
         ("global", "images", "curl"): "8.21.0@sha256:same",
     }
-    repo_groups = {"curlimages/curl": list(current_paths.keys())}
-    repo_map = {"curlimages/curl": ("global", "images", "curl")}
+    repo_groups = {RepoGroupKey("curlimages/curl"): list(current_paths.keys())}
+    repo_map = {RepoGroupKey("curlimages/curl"): ("global", "images", "curl")}
 
     missing, stale, unmatched = libupgradedocmanifestdiff.find_images_manifest_list_diff(
         libupgradedocmanifestdiff.ManifestDiffInputs(
@@ -370,8 +373,8 @@ def test_find_images_manifest_list_diff_representative_change_still_caught_despi
         ("frankgateway", "dashboard", "auth", "shim", "image"): "1.31.4@sha256:new",
         ("global", "images", "nginx"): "1.31.3@sha256:old",
     }
-    repo_groups = {"nginxinc/nginx-unprivileged": list(current_paths.keys())}
-    repo_map = {"nginxinc/nginx-unprivileged": ("global", "images", "nginx")}
+    repo_groups = {RepoGroupKey("nginxinc/nginx-unprivileged"): list(current_paths.keys())}
+    repo_map = {RepoGroupKey("nginxinc/nginx-unprivileged"): ("global", "images", "nginx")}
 
     missing, _stale, _unmatched = libupgradedocmanifestdiff.find_images_manifest_list_diff(
         libupgradedocmanifestdiff.ManifestDiffInputs(
@@ -420,7 +423,7 @@ def test_find_images_manifest_list_diff_flags_entry_for_unresolvable_path_as_sta
         )
     )
     assert missing == []
-    assert stale == ["adapter"]
+    assert [entry["name"] for entry in stale] == ["adapter"]
     assert unmatched == []
 
 
@@ -441,8 +444,8 @@ def test_find_images_manifest_list_diff_deps_given_rejects_stripped_name_collisi
     entries = []
     current_paths = {("global", "images", "redis"): "8.0@sha256:bbbb"}
     baseline_paths = {}
-    repo_map = {"redis": ("global", "images", "redis")}
-    repo_groups = {"redis": [("global", "images", "redis")]}
+    repo_map = {RepoGroupKey("redis"): ("global", "images", "redis")}
+    repo_groups = {RepoGroupKey("redis"): [("global", "images", "redis")]}
     values = {"global": {"images": {"redis": {"repository": "redis", "tag": "8.0@sha256:bbbb"}}}}
 
     missing, stale, unmatched = libupgradedocmanifestdiff.find_images_manifest_list_diff(
@@ -481,8 +484,8 @@ def test_find_images_manifest_list_diff_without_deps_keeps_old_name_only_behavio
     entries = []
     current_paths = {("global", "images", "redis"): "8.0@sha256:bbbb"}
     baseline_paths = {}
-    repo_map = {"redis": ("global", "images", "redis")}
-    repo_groups = {"redis": [("global", "images", "redis")]}
+    repo_map = {RepoGroupKey("redis"): ("global", "images", "redis")}
+    repo_groups = {RepoGroupKey("redis"): [("global", "images", "redis")]}
     values = {"global": {"images": {"redis": {"repository": "redis", "tag": "8.0@sha256:bbbb"}}}}
 
     missing, stale, unmatched = libupgradedocmanifestdiff.find_images_manifest_list_diff(
@@ -522,8 +525,8 @@ def test_find_images_manifest_list_diff_deps_given_preserves_real_historical_mat
     entries = []
     current_paths = {("brppersonenmock", "image"): "2.7.0@sha256:aaaa"}
     baseline_paths = {}
-    repo_map = {"brp-api/personen-mock": ("brppersonenmock", "image")}
-    repo_groups = {"brp-api/personen-mock": [("brppersonenmock", "image")]}
+    repo_map = {RepoGroupKey("brp-api/personen-mock"): ("brppersonenmock", "image")}
+    repo_groups = {RepoGroupKey("brp-api/personen-mock"): [("brppersonenmock", "image")]}
     values = {"brppersonenmock": {"image": {"repository": "ghcr.io/brp-api/personen-mock", "tag": "2.7.0@sha256:aaaa"}}}
 
     missing, stale, unmatched = libupgradedocmanifestdiff.find_images_manifest_list_diff(
@@ -546,3 +549,25 @@ def test_find_images_manifest_list_diff_deps_given_preserves_real_historical_mat
     assert missing == []
     assert stale == []
     assert unmatched == []
+
+
+def test_find_images_manifest_list_diff_counts_a_newly_pinned_digest(libupgradedocmanifestdiff: ModuleType):
+    """Same version, but only the target pins a digest: a change that needs an entry."""
+    path = ("zac", "image")
+    current_paths = {path: f"1.2.0@{SHA256_A}"}
+    baseline_paths = {path: "1.2.0"}
+    missing, _stale, _unmatched = libupgradedocmanifestdiff.find_images_manifest_list_diff(
+        libupgradedocmanifestdiff.ManifestDiffInputs(
+            [],
+            current_paths,
+            baseline_paths,
+            repo_map={},
+            repo_groups={},
+            unresolvable_paths=set(),
+            context=libupgradedocmanifestdiff.ManifestDiffContext(
+                values={"zac": {"image": {"tag": f"1.2.0@{SHA256_A}"}}},
+                baseline_values={"zac": {"image": {"tag": "1.2.0"}}},
+            ),
+        )
+    )
+    assert missing == [path]

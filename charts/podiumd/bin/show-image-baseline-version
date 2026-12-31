@@ -46,19 +46,21 @@ from lib.chart.release_baseline_basics import upgrade_docs_baseline as read_upgr
 from lib.cli import positional_args
 from lib.image.version import resolve_key_scope
 from lib.image.version import resolve_scoped_matches
-from lib.release_baseline import resolve_baseline_values
+from lib.image.version import version_digest_pins
+from lib.release_baseline import resolve_baseline_chart_state
 
 
 def show_at_baseline(chart_dir: Path, label: str, baseline: str | None, key: str, basename: str):
     """Print the image pin(s) at `baseline`; True if shown."""
 
     def resolve(baseline_value: str):
-        resolved = resolve_baseline_values(chart_dir, baseline_value)
+        resolved = resolve_baseline_chart_state(chart_dir, baseline_value)
         if resolved.error:
             return f"error: {resolved.error}"
 
+        pins = version_digest_pins(chart_dir, "\n".join(resolved.lines), resolved.deps)
         try:
-            matches = resolve_scoped_matches(resolved.lines, key, basename)
+            matches = resolve_scoped_matches(pins, key, basename)
         except SystemExit as resolve_error:
             return str(resolve_error)  # already prefixed with "error: "
 

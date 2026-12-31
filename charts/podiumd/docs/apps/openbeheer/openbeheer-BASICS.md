@@ -32,8 +32,9 @@ roughly 250–270 MiB memory each and near-idle CPU.
   - web Deployment, `replicaCount: 2` (uWSGI; the chart forces `UWSGI_MASTER=1` — see
     known issues)
   - nginx sidecar serving static/media in front of uWSGI
-  - `django-setup-configuration` Job on install/upgrade
-    (`openbeheer.configuration.job.enabled: true`)
+  - `django-setup-configuration` Job on install/upgrade: a plain Job
+    `openbeheer-config-<revision>` that podiumd renders with the other Maykin
+    apps' configuration Jobs (`openbeheer.configuration.job.enabled: false`)
 - Runs as non-root uid `1000`, all capabilities dropped.
 
 ## Required resources

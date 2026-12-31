@@ -97,6 +97,8 @@ packaging==26.4
     #   requirements-parser
 pathspec==1.1.1
     # via yamllint
+pglast==8.9
+    # via -r requirements.in
 pip==26.3
     # via pip-api
 pip-api==0.0.35

@@ -104,7 +104,7 @@ ClusterIP service. In-cluster the app answers on
   Formulieren and a token for Open Archiefbeheer; add one item per consuming app
   (KISS, OMC, ZAC, ...).
 - **SMTP** — `objecten.settings.email` (port 587, TLS).
-- **OpenTelemetry** — disabled by default (`objecten.otel.disabled: true`);
+- **OpenTelemetry** — disabled by default (`objecten.settings.otel.disabled: true`);
   the `values-enable-observability.yaml` override enables it.
 
 ## CPU and memory

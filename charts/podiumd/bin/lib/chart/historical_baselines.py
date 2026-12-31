@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Protocol
 
 from lib.chart.chart_yaml import ChartDependency
+from lib.chart.repo_and_path_resolution import RepoGroupKey
 from lib.chart.repo_and_path_resolution import full_repository_for_path
 from lib.chart.repo_and_path_resolution import paths_by_repository
 from lib.chart.repo_and_path_resolution import repo_group_representative
@@ -97,16 +98,18 @@ def historical_path_app_version(
     """historical_repo_app_version for `path`'s resolved repository.
 
     Cross-checks against `path`'s current fully-qualified repository; None
-    (no name-only fallback) when that can't be resolved.
+    (no name-only fallback) when that can't be resolved. None for a
+    split_repositories repository too: a past entry doesn't say which
+    component it was.
     """
     repo_groups = paths_by_repository(chart_dir, deps, values, [path])
-    repo = next(iter(repo_groups), None)
-    if repo is None:
+    group = next(iter(repo_groups), None)
+    if group is None or group.component:
         return None
     expected_url = full_repository_for_path(chart_dir, deps, values, path)
     if expected_url is None:
         return None
-    return historical_repo_app_version(chart_dir, repo, at_or_before, expected_url=expected_url)
+    return historical_repo_app_version(chart_dir, group.repository, at_or_before, expected_url=expected_url)
 
 
 # Read-only properties so a dict attribute matches; pylint counts a Protocol
@@ -118,7 +121,7 @@ class BaselineSetup(Protocol):  # pylint: disable=too-few-public-methods
     def baseline_paths(self) -> Mapping[ValuesPath, str | None]: ...  # pylint: disable=missing-function-docstring
 
     @property
-    def baseline_repo_groups(self) -> Mapping[str, list[ValuesPath]]: ...  # pylint: disable=missing-function-docstring
+    def baseline_repo_groups(self) -> Mapping[RepoGroupKey, list[ValuesPath]]: ...  # pylint: disable=missing-function-docstring
 
 
 @dataclass
@@ -130,7 +133,7 @@ class BaselineLookup:
     target_values: YamlMapping
     baseline_values: YamlMapping | None
     baseline_paths: Mapping[ValuesPath, str | None]
-    baseline_repo_groups: Mapping[str, list[ValuesPath]]
+    baseline_repo_groups: Mapping[RepoGroupKey, list[ValuesPath]]
 
     @cached_property
     def target_index(self) -> ChartImageIndex:
@@ -169,7 +172,8 @@ def baseline_tag_for_sidecar_path(lookup: BaselineLookup, path: ValuesPath) -> s
        pinned elsewhere in baseline_values (e.g. two postgres pins merged
        into one global.images.postgres anchor). The fully-qualified
        repository must match; several candidates are resolved with
-       repo_group_representative.
+       repo_group_representative. A split_repositories repository
+       only matches within the same component (RepoGroupKey).
 
     None when neither tier matches; the past-manifest fallback
     (historical_path_app_version) is the caller's separate next step.
@@ -180,8 +184,8 @@ def baseline_tag_for_sidecar_path(lookup: BaselineLookup, path: ValuesPath) -> s
     if isinstance(exact_tag, str) and exact_tag:
         return exact_tag.split("@", 1)[0]
     repo_groups = paths_by_repository(lookup.chart_dir, lookup.deps, lookup.target_values, [path])
-    repo = next(iter(repo_groups), None)
-    candidates = None if repo is None else lookup.baseline_repo_groups.get(repo)
+    group = next(iter(repo_groups), None)
+    candidates = None if group is None else lookup.baseline_repo_groups.get(group)
     if not candidates:
         return None
     # Compare fully-qualified repositories: stripped names can collide.
@@ -225,9 +229,10 @@ def _switched_consumer_tag(lookup: BaselineLookup, path: ValuesPath) -> str | No
     one; None when no such path exists."""
     index = lookup.target_index
     current_tag = index.paths.get(path)
-    group = next((paths for paths in index.repo_groups.values() if path in paths), None)
-    if group is None:
+    group_key = index.group_of_path.get(path)
+    if group_key is None:
         return None
+    group = index.repo_groups[group_key]
     key_order = values_key_order(lookup.target_values)
     consumers = sorted(
         (other_path for other_path in group if other_path != path),

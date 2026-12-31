@@ -84,7 +84,7 @@ Flags from `resource-overview.md`:
 
 - The `openinwoner-search-index` init container has **no resource settings** — needs settings.
 - **Increase for production**: a single ES node is a SPOF for search; 3 nodes recommended (minimum for a proper quorum).
-- PDB: `minAvailable: 1` for the web deployment. The ECK-managed ES PDB defaults to `minAvailable: 0` — raise to 1 when running 2+ ES nodes.
+- PDB: `maxUnavailable: 1` for the web deployment (`openinwoner.pdb`, on by default). ECK sets the ES PDB from the node count: `minAvailable: 0` for the default single node, one pod at a time while green with more nodes.
 
 ## Integrating Open Inwoner as a new app
 
@@ -92,7 +92,7 @@ Flags from `resource-overview.md`:
 2. **Storage**: ensure the Azure Files share `openinwoner` exists (or set `openinwoner.persistentVolume.volumeAttributeShareName`); the chart renders the PV/PVC (`podiumd-standard`, 10Gi) on first install.
 3. **Keycloak client**: create an OIDC client for Open Inwoner in the `podiumd` realm; put its secret in `openinwoner.configuration.secrets.keycloak_client_secret` and configure `oidc_db_config_admin_auth` in `openinwoner.configuration.data` with the providers schema (the discovery endpoint under `providers`, the claims under each item's `options`; see `docs/_UPGRADE_PATHS/4.9.5-to-4.10.0-values-deltas.md`, "Admin OIDC login: the providers schema"). Set `configuration.oidcUrl` to the public URL. Keep `configuration.pkceEnabled: false`: Open Inwoner cannot send PKCE yet, and the render fails when it is true ([keycloak-security-updates.md](../keycloak/keycloak-security-updates.md#pkce-enforcement)).
 4. **Register with Open Zaak / Open Klant**: add an Autorisaties API application in Open Zaak for client id `openinwoner` (secret → `configuration.secrets` as `openzaak_openinwoner_secret`) and issue an Open Klant token (`openklant_openinwoner_token`); wire both into `zgw_consumers.services` and `openzaak_config.api_groups` in `configuration.data`.
-5. **Set environment values**: `openinwoner.image.tag`, `settings.allowedHosts` (add `<env>-mijn.dimpact.nl` first, plus any other routed hostname), `settings.brpVersion`, `settings.email`, `sites_config` (public domain), and the per-environment `eck-elasticsearch.nodeSets` block (count, resources, ES_JAVA_OPTS, volumeClaimTemplates). Keep `openinwoner.eck-operator.enabled: false` — the central operator reconciles the ES CR.
+5. **Set environment values**: `openinwoner.image.tag`, `settings.allowedHosts` (add `<env>-mijn.dimpact.nl` first, plus any other routed hostname), `settings.brpVersion`, `settings.email`, `sites_config` (public domain), and the per-environment `eck-elasticsearch.nodeSets` block (count, resources, volumeClaimTemplates; leave `ES_JAVA_OPTS` unset so Elasticsearch sizes its heap to half the memory limit). Keep `openinwoner.eck-operator.enabled: false` — the central operator reconciles the ES CR.
 6. **DNS + HTTPRoute**: point `<env>-mijn.dimpact.nl` at the NGF public gateway and have the environment deployment create HTTPRoute `hr-openinwoner-nginx` → service `openinwoner-nginx`.
 7. **Verify**: setup-configuration Job completes; ES cluster goes green (`kubectl get elasticsearch openinwoner-elasticsearch -n podiumd`); the search-index init container finishes; DigiD/OIDC login works on the public URL; zaken from Open Zaak and messages from Open Klant appear; Celery workers/beat show no errors in logs.
 

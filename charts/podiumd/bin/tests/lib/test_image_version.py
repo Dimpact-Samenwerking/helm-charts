@@ -1,13 +1,36 @@
 """lib.image.version tests; registry_tag_exists is monkeypatched."""
 
+import io
+import tarfile
+
 from pathlib import Path
 from types import ModuleType
 
 import pytest
+import yaml
 
 from tests.fixture_data import SHA256_A
 from tests.fixture_data import SHA256_B
 from tests.fixture_data import SHA256_C
+from tests.fixture_data import write_chart_dependencies
+
+
+def _pins(libimageversion: ModuleType, tmp_path: Path, lines: list[str]) -> list[dict[str, object]]:
+    """version_digest_pins of `lines` as values.yaml, in a chart without Chart.yaml or settings."""
+    return libimageversion.version_digest_pins(tmp_path, "\n".join(lines), [])
+
+
+def _vendor_zac(chart_dir: Path, values: dict[str, object]) -> None:
+    """A Chart.yaml with the zac dependency and its vendored chart holding `values`."""
+    write_chart_dependencies(
+        chart_dir / "Chart.yaml", [{"name": "zaakafhandelcomponent", "alias": "zac", "version": "1.0.0"}]
+    )
+    (chart_dir / "charts").mkdir()
+    data = yaml.safe_dump(values).encode("utf-8")
+    with tarfile.open(chart_dir / "charts" / "zaakafhandelcomponent-1.0.0.tgz", "w:gz") as tar:
+        info = tarfile.TarInfo(name="zaakafhandelcomponent/values.yaml")
+        info.size = len(data)
+        tar.addfile(info, io.BytesIO(data))
 
 
 def write_values(tmp_path: Path, text):
@@ -116,25 +139,10 @@ def test_resolve_key_scope_no_matching_dependency_passes_through_unchanged(libim
     assert libimageversion.resolve_key_scope("frankgateway", [dep]) == "frankgateway"
 
 
-# --- find_matches_in_scope / resolve_scoped_matches ---
+# --- resolve_scoped_matches ---
 
 
-def test_find_matches_in_scope_finds_pins_under_key(libimageversion: ModuleType):
-    lines = [
-        "a:",
-        "  image:",
-        "    repository: curlimages/curl",
-        f'    tag: "8.21.0@{SHA256_A}"',
-        "b:",
-        "  image:",
-        "    repository: curlimages/curl",
-        f'    tag: "8.21.0@{SHA256_A}"',
-    ]
-    matches = libimageversion.find_matches_in_scope(lines, "a", "curl")
-    assert [m["line"] for m in matches] == [4]
-
-
-def test_resolve_scoped_matches_multiple_key_translates_to_global_scope(libimageversion: ModuleType):
+def test_resolve_scoped_matches_multiple_key_translates_to_global_scope(libimageversion: ModuleType, tmp_path: Path):
     """MULTIPLE_KEY (release-table.csv's shared base image) resolves to global.images."""
     lines = [
         "global:",
@@ -143,11 +151,13 @@ def test_resolve_scoped_matches_multiple_key_translates_to_global_scope(libimage
         "      repository: curlimages/curl",
         f'      tag: "8.21.0@{SHA256_A}"',
     ]
-    matches = libimageversion.resolve_scoped_matches(lines, libimageversion.MULTIPLE_KEY, "curl")
+    matches = libimageversion.resolve_scoped_matches(
+        _pins(libimageversion, tmp_path, lines), libimageversion.MULTIPLE_KEY, "curl"
+    )
     assert [m["line"] for m in matches] == [5]
 
 
-def test_resolve_scoped_matches_ignores_case_of_key_and_basename(libimageversion: ModuleType) -> None:
+def test_resolve_scoped_matches_ignores_case_of_key_and_basename(libimageversion: ModuleType, tmp_path: Path) -> None:
     lines = [
         "global:",
         "  images:",
@@ -159,8 +169,16 @@ def test_resolve_scoped_matches_ignores_case_of_key_and_basename(libimageversion
         "    repository: ghcr.io/infonl/zaakafhandelcomponent",
         f'    tag: "5.0.2@{SHA256_B}"',
     ]
-    assert [m["line"] for m in libimageversion.resolve_scoped_matches(lines, "multiple", "CURL")] == [5]
-    assert [m["line"] for m in libimageversion.resolve_scoped_matches(lines, "ZAC", "ZaakAfhandelComponent")] == [9]
+    assert [
+        m["line"]
+        for m in libimageversion.resolve_scoped_matches(_pins(libimageversion, tmp_path, lines), "multiple", "CURL")
+    ] == [5]
+    assert [
+        m["line"]
+        for m in libimageversion.resolve_scoped_matches(
+            _pins(libimageversion, tmp_path, lines), "ZAC", "ZaakAfhandelComponent"
+        )
+    ] == [9]
 
 
 def test_resolve_key_scope_ignores_case(libimageversion: ModuleType) -> None:
@@ -169,7 +187,7 @@ def test_resolve_key_scope_ignores_case(libimageversion: ModuleType) -> None:
     assert libimageversion.resolve_key_scope("multiple", [dep]) == libimageversion.MULTIPLE_KEY
 
 
-def test_resolve_scoped_matches_no_match_under_key_raises(libimageversion: ModuleType):
+def test_resolve_scoped_matches_no_match_under_key_raises(libimageversion: ModuleType, tmp_path: Path):
     lines = [
         "a:",
         "  image:",
@@ -177,10 +195,10 @@ def test_resolve_scoped_matches_no_match_under_key_raises(libimageversion: Modul
         f'    tag: "8.21.0@{SHA256_A}"',
     ]
     with pytest.raises(SystemExit, match="no image pin with image basename 'curl' found under 'b'"):
-        libimageversion.resolve_scoped_matches(lines, "b", "curl")
+        libimageversion.resolve_scoped_matches(_pins(libimageversion, tmp_path, lines), "b", "curl")
 
 
-def test_resolve_scoped_matches_ambiguous_repository_under_key_raises(libimageversion: ModuleType):
+def test_resolve_scoped_matches_ambiguous_repository_under_key_raises(libimageversion: ModuleType, tmp_path: Path):
     """Two repositories with the same basename under one key is an error, never a guess."""
     lines = [
         "a:",
@@ -193,13 +211,15 @@ def test_resolve_scoped_matches_ambiguous_repository_under_key_raises(libimageve
         f'      tag: "1.0.0@{SHA256_A}"',
     ]
     with pytest.raises(SystemExit, match="'curl' under 'a' is not unique"):
-        libimageversion.resolve_scoped_matches(lines, "a", "curl")
+        libimageversion.resolve_scoped_matches(_pins(libimageversion, tmp_path, lines), "a", "curl")
 
 
 # --- check_basename_version ---
 
 
-def test_check_basename_version_reports_found(libimageversion: ModuleType, monkeypatch: pytest.MonkeyPatch):
+def test_check_basename_version_reports_found(
+    libimageversion: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
     lines = [
         "pabc:",
         "  image:",
@@ -208,7 +228,9 @@ def test_check_basename_version_reports_found(libimageversion: ModuleType, monke
     ]
     monkeypatch.setattr("lib.registry.registry_tag_exists", lambda host, repo, tag: (True, SHA256_B))
 
-    results = libimageversion.check_basename_version(lines, "pabc", "pabc-api", "1.1.2")
+    results = libimageversion.check_basename_version(
+        _pins(libimageversion, tmp_path, lines), "pabc", "pabc-api", "1.1.2"
+    )
 
     assert results == [
         {
@@ -222,7 +244,9 @@ def test_check_basename_version_reports_found(libimageversion: ModuleType, monke
     ]
 
 
-def test_check_basename_version_reports_missing(libimageversion: ModuleType, monkeypatch: pytest.MonkeyPatch):
+def test_check_basename_version_reports_missing(
+    libimageversion: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
     lines = [
         "pabc:",
         "  image:",
@@ -231,13 +255,17 @@ def test_check_basename_version_reports_missing(libimageversion: ModuleType, mon
     ]
     monkeypatch.setattr("lib.registry.registry_tag_exists", lambda host, repo, tag: (False, None))
 
-    results = libimageversion.check_basename_version(lines, "pabc", "pabc-api", "9.9.9")
+    results = libimageversion.check_basename_version(
+        _pins(libimageversion, tmp_path, lines), "pabc", "pabc-api", "9.9.9"
+    )
 
     assert results[0]["exists"] is False
     assert results[0]["digest"] is None
 
 
-def test_check_basename_version_dedupes_shared_repository(libimageversion: ModuleType, monkeypatch: pytest.MonkeyPatch):
+def test_check_basename_version_dedupes_shared_repository(
+    libimageversion: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
     """The same repository pinned twice needs only one registry lookup."""
     lines = [
         "global:",
@@ -259,7 +287,9 @@ def test_check_basename_version_dedupes_shared_repository(libimageversion: Modul
 
     monkeypatch.setattr("lib.registry.registry_tag_exists", fake_registry_tag_exists)
 
-    results = libimageversion.check_basename_version(lines, libimageversion.MULTIPLE_KEY, "curl", "8.22.0")
+    results = libimageversion.check_basename_version(
+        _pins(libimageversion, tmp_path, lines), libimageversion.MULTIPLE_KEY, "curl", "8.22.0"
+    )
 
     assert len(results) == 1
     assert len(calls) == 1
@@ -295,6 +325,7 @@ def test_update_image_version_single_match(
         "old_digest": SHA256_A,
         "new_version": "1.1.2",
         "new_digest": SHA256_B,
+        "reference": None,
     }
     assert f'tag: "1.1.2@sha256:{"b" * 64}"' in values_path.read_text(encoding="utf-8")
 
@@ -592,7 +623,7 @@ b:
 
 
 def test_basenames_under_scope_ignores_scope_key_case(libimageversion: ModuleType) -> None:
-    """Scope matching ignores case, the same as find_matches_in_scope."""
+    """Scope matching ignores case, the same as resolve_scoped_matches."""
     lines = ["zac:", "  image:", "    repository: ghcr.io/infonl/zac", f'    tag: "1.0@{SHA256_A}"']
     assert list(libimageversion.basenames_under_scope(lines, "ZAC")) == ["zac"]
     assert list(libimageversion.basenames_under_scope_any_tag(lines, "Zac")) == ["zac"]
@@ -601,7 +632,9 @@ def test_basenames_under_scope_ignores_scope_key_case(libimageversion: ModuleTyp
 def test_update_image_version_rewrites_the_reference_comment(
     libimageversion: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """A pin whose repository comes from a "# host/repo:tag@sha256:..." comment gets that comment updated too."""
+    """A pin's "# host/repo:tag@sha256:..." reference comment is updated with it; its repository is the
+    vendored chart's default."""
+    _vendor_zac(tmp_path, {"office_converter": {"image": {"repository": "gotenberg/gotenberg"}}})
     values_path = write_values(
         tmp_path,
         (
@@ -635,6 +668,38 @@ def test_update_image_version_keeps_a_digestless_reference_comment_digestless(
             f'      tag: "1.21.1-static@sha256:{"a" * 64}"\n'
         ),
     )
+    _vendor_zac(tmp_path, {"opa": {"image": {"repository": "openpolicyagent/opa"}}})
     monkeypatch.setattr("lib.registry.registry_tag_exists", lambda host, repo, tag: (True, SHA256_B))
     libimageversion.update_image_version(values_path, "zac", "opa", "1.21.3-static")
     assert "    # openpolicyagent/opa:1.21.3-static\n" in values_path.read_text(encoding="utf-8")
+
+
+def test_update_image_version_rewrites_a_registered_image_reference_string(
+    libimageversion: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A registered image reference string (image_references) gets the new tag and digest; its repository,
+    here an ACR mirror, stays as written."""
+    (tmp_path / "etc").mkdir()
+    (tmp_path / "etc" / "settings.yaml").write_text(
+        "component_resolution:\n"
+        '  image_references: {"openinwoner.eck-elasticsearch.image": "openinwoner.eck-elasticsearch.version"}\n',
+        encoding="utf-8",
+    )
+    values_path = write_values(
+        tmp_path,
+        (
+            "openinwoner:\n"
+            "  eck-elasticsearch:\n"
+            '    version: "9.2.0"\n'
+            f'    image: "acr.example.io/elasticsearch/elasticsearch:9.2.0@sha256:{"a" * 64}"\n'
+        ),
+    )
+    monkeypatch.setattr("lib.registry.registry_tag_exists", lambda host, repo, tag: (True, SHA256_B))
+
+    changes = libimageversion.update_image_version(values_path, "openinwoner", "elasticsearch", "9.2.1")
+
+    assert [(change["line"], change["reference"]) for change in changes] == [
+        (4, "acr.example.io/elasticsearch/elasticsearch")
+    ]
+    text = values_path.read_text(encoding="utf-8")
+    assert f'    image: "acr.example.io/elasticsearch/elasticsearch:9.2.1@sha256:{"b" * 64}"\n' in text

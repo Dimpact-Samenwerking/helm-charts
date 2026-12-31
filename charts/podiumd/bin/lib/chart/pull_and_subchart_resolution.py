@@ -5,17 +5,21 @@ import sys
 import tempfile
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from lib.chart.chart_yaml import ChartDependency
 from lib.chart.chart_yaml import parse_chart_app_version
 from lib.chart.chart_yaml import parse_chart_dependencies
 from lib.chart.nested_subchart_identity import nested_subchart_raw_text
 from lib.chart.registered_paths import image_paths_for
+from lib.chart.registered_paths import registered_image_reference
 from lib.chart.values_tree_primitives import ValuesPath
 from lib.chart.values_tree_primitives import deep_merge
 from lib.chart.values_tree_primitives import dependency_name_and_alias
 from lib.chart.values_tree_primitives import field_text
+from lib.chart.values_tree_primitives import is_image_version_changed
 from lib.chart.values_tree_primitives import mapping_at
 from lib.chart.values_tree_primitives import text_at
 from lib.chart.values_tree_primitives import values_key_of
@@ -55,6 +59,44 @@ def resolved_digest_pin(
     if not isinstance(digest, str) or not digest:
         return None
     return f"{tag}@{digest}" if digest.startswith("sha256:") else f"{tag}@sha256:{digest}"
+
+
+# How a pin's digest differs from the baseline's at the same version; see digest_change.
+type DigestChange = Literal["digest changed", "digest pinned"]
+
+
+@dataclass(frozen=True)
+class PinSides:
+    """Target and baseline values and their {path: tag} maps (chart_image_paths), with the
+    digest sibling fields: what path_digest_change compares."""
+
+    values: YamlMapping | None
+    baseline_values: YamlMapping | None
+    paths: Mapping[ValuesPath, str | None]
+    baseline_paths: Mapping[ValuesPath, str | None]
+    sibling_fields: Mapping[ValuesPath, DigestPinningException]
+
+
+def path_digest_change(sides: PinSides, path: ValuesPath) -> DigestChange | None:
+    """How the digest pinned at `path` differs from the baseline's at the same version.
+
+    "digest changed" when both pin a digest and they differ, "digest pinned"
+    when only the target pins one (resolved_digest_pin on both sides). None
+    when either side has no tag at `path`, the version changed, or the digest
+    is the same.
+    """
+    tag, baseline_tag = sides.paths.get(path), sides.baseline_paths.get(path)
+    if not (tag and baseline_tag) or is_image_version_changed(baseline_tag, tag):
+        return None
+    current = resolved_digest_pin(sides.values, path, tag, sides.sibling_fields)
+    if current is None:
+        return None
+    baseline = resolved_digest_pin(sides.baseline_values, path, baseline_tag, sides.sibling_fields)
+    if baseline is None:
+        return "digest pinned"
+    if current.split("@", 1)[1] == baseline.split("@", 1)[1]:
+        return None
+    return "digest changed"
 
 
 def chart_ref(dep: ChartDependency):
@@ -158,14 +200,16 @@ def formatted_repo(repo: str):
     return f"{host}/{repo_path}"
 
 
-def own_full_repository(values: YamlMapping | None, path: ValuesPath):
+def own_full_repository(values: YamlMapping | None, path: ValuesPath, chart_dir: Path | None = None):
     """The host-qualified repository of the image block at `path`, honouring a sibling "registry:"; or None.
 
-    First tier of full_repository_for_path.
+    A registered image reference string at `path` (registered_image_reference, chart_dir's
+    settings) gives its repository. First tier of full_repository_for_path.
     """
     own_repo = field_text(values, path, "repository")
     if not (isinstance(own_repo, str) and own_repo):
-        return None
+        reference = registered_image_reference(values, path, chart_dir)
+        return None if reference is None else formatted_repo(reference.repository)
     registry = field_text(values, path, "registry")
     if isinstance(registry, str) and registry:
         registry_head = registry.partition("/")[0]

@@ -16,12 +16,12 @@ small operator pod.
 
 - Upstream project: [Keycloak](https://www.keycloak.org/) — open source
   identity and access management (SSO, OIDC, SAML, identity brokering).
-- Image: `quay.io/keycloak/keycloak:26.6.4` (digest-pinned in
+- Image: `quay.io/keycloak/keycloak:26.8.4` (digest-pinned in
   `keycloak.image.tag`).
-- Operator-managed: the chart does not deploy Keycloak directly. The
-  `keycloak-operator` subchart (Adfinis wrapper chart 1.12.1 around the official
-  operator, image `quay.io/keycloak/keycloak-operator:26.6.4`) runs the operator,
-  and the umbrella chart renders a **Keycloak CR**
+- Operator-managed: the chart does not deploy Keycloak directly. The local
+  chart `charts/podiumd-keycloak-operator` (alias `keycloak-operator`) runs the
+  operator with upstream's Deployment, RBAC and Service of the pinned Keycloak
+  version, and the umbrella chart renders a **Keycloak CR**
   (`templates/keycloak-cr.yaml`, `k8s.keycloak.org/v2beta1`) with
   `instances: 2`. The operator reconciles that CR into the actual StatefulSet.
 - Role in the stack: OIDC provider for the `podiumd` realm. Every other PodiumD
@@ -113,24 +113,20 @@ move.
 
 ### Operator CRDs on a fresh install
 
-The operator image (26.8.2) is ahead of the adfinis chart (1.13.1, Keycloak
-26.7.4), so the CRDs come from `scripts/install-keycloak-operator-crds.sh`, not
-from the chart's `crds/`. Helm applies a chart's `crds/` on `helm install` only,
-never on `helm upgrade`. With Helm 4, a fresh `helm install` replaces CRDs that
-are already on the cluster with the chart's 26.7.4 ones. They then lack the 26.8
-fields, such as `spec.unsupported.podTemplate.spec.schedulingGroup` on
-`keycloaks` and `identityProviders[].organizationLinks` on
-`keycloakrealmimports`. CRDs are cluster-wide, so every other PodiumD namespace
-on the cluster gets the older CRDs too.
+`charts/podiumd-keycloak-operator/crds/` holds upstream's CRDs of the pinned
+Keycloak version, so a fresh `helm install` installs the right ones. Helm
+applies a chart's `crds/` on `helm install` only, never on `helm upgrade`: on an
+upgrade to a newer Keycloak, `scripts/install-keycloak-operator-crds.sh`
+applies them. CRDs are cluster-wide, and with Helm 4 a fresh `helm install`
+replaces CRDs that are already on the cluster with the chart's.
 
-- **The cluster already has the CRDs** (another PodiumD namespace, or the CRDs
-  applied before the install, as the upgrade guides say): run `helm install`
-  with `--skip-crds`. The flag skips the `crds/` of every subchart, also those
-  of redis-operator and of the Solr operator in the zac chart, so those CRDs
-  must be on the cluster as well (`scripts/install-redis-operator-crds.sh`, and
-  the Solr CRDs in [`zac-BASICS.md`](../zac/zac-BASICS.md)).
-- **A new cluster:** run `helm install` without `--skip-crds`, then run
-  `scripts/install-keycloak-operator-crds.sh` again.
+- **The cluster already has newer CRDs** (another PodiumD namespace on a newer
+  release): run `helm install` with `--skip-crds`. The flag skips the `crds/`
+  of every subchart, also those of redis-operator and of the Solr operator in
+  the zac chart, so those CRDs must be on the cluster as well
+  (`scripts/install-redis-operator-crds.sh`, and the Solr CRDs in
+  [`zac-BASICS.md`](../zac/zac-BASICS.md)).
+- **A new cluster:** run `helm install` without `--skip-crds`.
 
 A `helm upgrade` is not affected.
 
@@ -209,6 +205,10 @@ deploying Keycloak again. Standing up Keycloak in a fresh environment:
    (keycloak-config-cli, authenticating as the `keycloak-operator` client).
    Realm imports re-run automatically when the realm config or client-secret
    inputs change (checksum-suffixed job names).
+   To rerun `ensure-keycloak-operator-sa-*` by hand, rerun
+   `ensure-podiumd-admin-user-*` first: the operator SA Job disables
+   `podiumd-admin` when it is done, so on its own it cannot log in (HTTP 400
+   on every attempt).
    The import jobs talk to Keycloak via the in-cluster service
    (`http://keycloak-service:8080`) by default — NOT the public admin host,
    which may sit behind a gateway IP-allowlist that does not include the

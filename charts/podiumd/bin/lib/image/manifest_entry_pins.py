@@ -5,6 +5,7 @@ import re
 from collections.abc import Mapping
 
 from lib.chart.pull_and_subchart_resolution import resolved_digest_pin
+from lib.chart.repo_and_path_resolution import RepoGroupKey
 from lib.chart.values_tree_primitives import replace_scalar_value
 from lib.images_manifest import ManifestEntry
 from lib.images_manifest import entry_block_end
@@ -19,14 +20,14 @@ def entry_pin(
     entry: ManifestEntry,
     values: YamlMapping,
     paths: Mapping[tuple[str, ...], str | None],
-    repo_map: dict[str, tuple[str, ...]],
+    repo_map: dict[RepoGroupKey, tuple[str, ...]],
     sibling_fields: dict[tuple[str, ...], DigestPinningException],
 ) -> tuple[tuple[str, ...] | None, str | None]:
     """(path, tag) pinned for an images-manifest entry, digest from a sibling field if needed.
 
     tag None when the path has no tag; (None, None) when no path matches.
     """
-    path = resolve_entry_image_path(entry["name"], paths.keys(), repo_map)
+    path = resolve_entry_image_path(entry, paths, repo_map)
     if not path:
         return None, None
     tag = paths[path]

@@ -11,6 +11,7 @@ from functools import cached_property
 
 from lib.chart.chart_yaml import ChartDependency
 from lib.chart.registered_paths import is_primary_image_path
+from lib.chart.repo_and_path_resolution import RepoGroupKey
 from lib.chart.values_tree_primitives import ValuesPath
 from lib.component_docs.doc_lines import remove_lines
 from lib.images_manifest import ENTRY_START_RE
@@ -21,6 +22,7 @@ from lib.images_manifest import entry_line_indices
 from lib.images_manifest import parse_manifest_lines
 from lib.line_spans import consecutive_spans
 from lib.upgradedoc.app_version_and_image_paths import chart_image_paths
+from lib.upgradedoc.app_version_and_image_paths import entry_group
 from lib.upgradedoc.app_version_and_image_paths import resolve_entry_image_path
 from lib.upgradedoc.grouped_comments import comment_lines_above
 from lib.upgradedoc.grouped_comments import find_grouped_comment_line
@@ -51,20 +53,24 @@ class EntryResolution:
 
     deps: list[ChartDependency]
     current_paths: dict[tuple[str, ...], str]
-    repo_map: dict[str, tuple[str, ...]]
+    repo_map: dict[RepoGroupKey, tuple[str, ...]]
     canonical_names: dict[str, tuple[str, ...]]
 
-    def entry_path(self, entry_name: str) -> ValuesPath | None:
-        """The image path a manifest entry "name:" resolves to (resolve_entry_image_path), or None."""
-        return resolve_entry_image_path(entry_name, self.current_paths.keys(), self.repo_map)
+    def entry_group(self, entry: ManifestEntry) -> RepoGroupKey | None:
+        """The repository group a manifest entry lists (app_version_and_image_paths.entry_group), or None."""
+        return entry_group(entry, self.repo_map)
+
+    def entry_path(self, entry: ManifestEntry) -> ValuesPath | None:
+        """The image path a manifest entry resolves to (resolve_entry_image_path), or None."""
+        return resolve_entry_image_path(entry, self.current_paths, self.repo_map)
 
     def display_name(self, path: ValuesPath) -> str:
         """path_display_name of `path`: the name "# Changes:" items and entry comments use."""
         return path_display_name(path, self.deps, self.canonical_names)
 
-    def entry_display_name(self, entry_name: str) -> tuple[ValuesPath, str] | None:
-        """(image path, display name) of a manifest entry "name:", or None when it resolves to no path."""
-        path = self.entry_path(entry_name)
+    def entry_display_name(self, entry: ManifestEntry) -> tuple[ValuesPath, str] | None:
+        """(image path, display name) of a manifest entry, or None when it resolves to no path."""
+        path = self.entry_path(entry)
         return None if path is None else (path, self.display_name(path))
 
 
@@ -77,7 +83,7 @@ class ManifestSortContext:
 
     deps: list[ChartDependency]
     values: YamlMapping
-    repo_map: dict[str, tuple[str, ...]]
+    repo_map: dict[RepoGroupKey, tuple[str, ...]]
     canonical_names: dict[str, tuple[str, ...]]
 
     @cached_property
@@ -89,7 +95,7 @@ class ManifestSortContext:
 def build_entry_resolution(
     deps: list[ChartDependency],
     values: YamlMapping,
-    repo_map: dict[str, ValuesPath],
+    repo_map: dict[RepoGroupKey, ValuesPath],
     canonical_names: dict[str, ValuesPath],
     paths: dict[ValuesPath, str] | None = None,
 ) -> EntryResolution:
@@ -107,10 +113,10 @@ def build_entry_resolution(
 def entry_component(
     entry: ManifestEntry,
     current_paths: Mapping[tuple[str, ...], str | None],
-    repo_map: Mapping[str, tuple[str, ...]] | None,
+    repo_map: Mapping[RepoGroupKey, tuple[str, ...]] | None,
 ) -> str | None:
     """The top-level values-tree key an entry resolves to, or None if unresolved."""
-    path = resolve_entry_image_path(entry["name"], current_paths.keys(), repo_map)
+    path = resolve_entry_image_path(entry, current_paths, repo_map)
     return path[0] if path else None
 
 
@@ -118,7 +124,7 @@ def are_manifest_entries_grouped(
     entry_a: ManifestEntry,
     entry_b: ManifestEntry,
     current_paths: Mapping[tuple[str, ...], str | None],
-    repo_map: Mapping[str, tuple[str, ...]] | None,
+    repo_map: Mapping[RepoGroupKey, tuple[str, ...]] | None,
 ) -> bool:
     """True when two entries form one shared-comment group: same component and same version.
 
@@ -227,7 +233,7 @@ def find_faulty_manifest_headers(manifest: ParsedManifest, resolution: EntryReso
     (e.g. "keycloak", "global"): with no parent, the sidecar shape doesn't apply."""
     problems: list[tuple[str, str, str]] = []
     for entry, line_idx in zip(manifest.entries, manifest.entry_line_indices, strict=True):
-        resolved = resolution.entry_display_name(entry["name"])
+        resolved = resolution.entry_display_name(entry)
         if resolved is None or is_primary_image_path(resolved[0], resolution.deps):
             continue
         display_name = resolved[1]
@@ -277,9 +283,9 @@ def _images_manifest_groups(manifest: ParsedManifest, resolution: EntryResolutio
 
     groups: list[ManifestGroup] = []
     for indices in index_groups:
-        entry_name = manifest.entries[indices[0]]["name"]
-        resolved = resolution.entry_display_name(entry_name)
-        groups.append((indices, None, entry_name) if resolved is None else (indices, *resolved))
+        entry = manifest.entries[indices[0]]
+        resolved = resolution.entry_display_name(entry)
+        groups.append((indices, None, entry["name"]) if resolved is None else (indices, *resolved))
     return groups
 
 
