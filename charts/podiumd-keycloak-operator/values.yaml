@@ -1,0 +1,52 @@
+# The Keycloak operator of PodiumD. podiumd uses this chart under alias
+# `keycloak-operator` (condition `keycloak-operator.enabled`), so every path
+# below is `keycloak-operator.<path>` when set through podiumd. podiumd's own
+# templates read `keycloak-operator.jobs.*` (the bootstrap and realm import
+# Jobs); this chart ignores that key.
+
+# -- Pull secrets for the operator image.
+imagePullSecrets: []
+
+operator:
+  replicaCount: 1
+  image:
+    repository: quay.io/keycloak/keycloak-operator
+    pullPolicy: IfNotPresent
+    # -- Empty: the chart's appVersion. No digest here; it goes in `sha`.
+    tag: ""
+    # -- The image digest without "sha256:"; empty leaves the digest out.
+    sha: ""
+  config:
+    # -- The Keycloak server image the operator uses for a Keycloak CR without
+    # its own image (RELATED_IMAGE_KEYCLOAK). Same fields as `image`.
+    keycloakImage:
+      repository: quay.io/keycloak/keycloak
+      tag: ""
+      sha: ""
+  deploymentAnnotations: {}
+  podAnnotations: {}
+  podSecurityContext: {}
+  # -- The operator image runs as uid 1000.
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: [ALL]
+  # -- Requests and limits as upstream's manifests set them.
+  resources:
+    requests:
+      cpu: 300m
+      memory: 450Mi
+    limits:
+      cpu: 700m
+      memory: 450Mi
+  nodeSelector: {}
+  podTopologySpreadConstraints: []
+  tolerations: []
+  affinity: {}
+  # -- The Service in front of the operator's port 8080 (health and metrics).
+  service:
+    enabled: true
+    type: ClusterIP
+    port: 8080

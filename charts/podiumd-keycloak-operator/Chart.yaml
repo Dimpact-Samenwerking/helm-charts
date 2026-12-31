@@ -1,0 +1,6 @@
+apiVersion: v2
+name: podiumd-keycloak-operator
+description: The Keycloak operator as PodiumD runs it - upstream's Deployment, RBAC and Service of the pinned Keycloak version, with PodiumD's hardening
+type: application
+version: 1.0.0
+appVersion: "26.8.4"

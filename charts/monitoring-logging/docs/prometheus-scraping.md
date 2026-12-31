@@ -91,7 +91,7 @@ Metrics are explicitly enabled in `podiumd/values.yaml`:
 
 ```yaml
 # podiumd/values.yaml
-keycloak-operator:
+keycloak:
   additionalOptions:
     - name: metrics-enabled
       value: "true"
