@@ -5,7 +5,7 @@ workloads; a template without the field can't be fixed by env values.
 
 Scans raw template source (Go templating breaks a YAML parser), split on `---`, so it
 only confirms a `nodeSelector:` key exists in the document. A chunk that `include`s
-a same-file `define` block (e.g. pabc-seed-job.yaml's pod template) is credited with
+a same-file `define` block (e.g. openinwoner-configure-kvk.yaml's pod template) is credited with
 that block's text, since a define emits nothing where it is written. Only plain
 `include "X"` of a same-file define counts; `include (print ...)` never matches.
 """

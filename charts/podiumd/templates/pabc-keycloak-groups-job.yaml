@@ -89,8 +89,9 @@ spec:
 # Keycloak image or the resources change: spec.template on a batch/v1 Job is
 # immutable, so a name that hashed only the script made the next helm upgrade
 # fail with "field is immutable" after a Keycloak image bump. It is kept
-# separate from pabc-seed-job on purpose: that Job's name hashes its own pod
-# template, and folding this in would re-seed (and wipe) PABC.
+# separate from pabc-seed-<revision> on purpose: that Job seeds PABC itself
+# and records what it seeded in PABC's database, while this one only adds
+# roles and groups in Keycloak and is safe to repeat.
 apiVersion: batch/v1
 kind: Job
 metadata:
