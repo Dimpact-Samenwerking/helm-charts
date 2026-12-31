@@ -4794,19 +4794,28 @@ pabc:
   # Required by seedJob below.
   datasetConfigMap:
     enabled: false
-  # -- One-shot Job that seeds the PABC database from the pabc-dataset
-  # ConfigMap. Enable together with datasetConfigMap on an environment whose
+  # -- Job that seeds the PABC database from the pabc-dataset ConfigMap, once
+  # per dataset. Enable together with datasetConfigMap on an environment whose
   # PABC is still empty: without it ZAC resolves no application roles at all and
   # every user lands on "u heeft geen toestemming om deze pagina te bekijken".
   #
-  # The Job name carries a checksum of the dataset and of the rendered pod
-  # template, so it runs once and stays put across upgrades; editing
-  # files/pabc-dataset.json re-seeds on purpose, and so does a change that
-  # alters the Job itself, such as a migrations image tag bump.
-  # Seeding REPLACES all PABC content. On an environment that has already been
-  # curated through the PABC UI, leave this disabled.
+  # The Job (pabc-seed-<revision>) runs on every deploy, after the pabc
+  # migrations Job, and seeds only a dataset the database has not recorded yet
+  # (table podiumd_pabc_seed). A changed files/pabc-dataset.json re-seeds, and a
+  # seed REPLACES all applications, roles, domains, entity types and mappings,
+  # edits made in the PABC UI included; there is no merge. A first run on a
+  # PABC that already holds functional roles or mappings records the dataset
+  # without seeding. To re-seed on purpose: DELETE FROM podiumd_pabc_seed.
+  # On an environment curated through the PABC UI, leave this disabled.
   seedJob:
     enabled: false
+    backoffLimit: 6
+    # The Job is not the "seeded" marker (the database row is), so it may go.
+    # Helm also removes it on the next upgrade, whichever comes first.
+    ttlSecondsAfterFinished: 3600
+    # -- Image of the seed Job's psql steps (decide, record).
+    # global.imageRegistry does not apply: an environment that mirrors images sets this path too.
+    image: *postgresImage
     resources:
       requests:
         memory: "128Mi"

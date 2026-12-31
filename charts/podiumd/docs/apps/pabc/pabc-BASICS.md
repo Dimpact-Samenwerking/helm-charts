@@ -111,6 +111,17 @@ hostname for the management UI. Footprint is tiny: a single small pod.
   `post-deployment-pabc-init` Job from `podiumd-infra` — see
   `enabling-pabc.md`. Without it, all ZAC authorisation calls return empty
   results.
+- **Seed Job (test environments)**: with `pabc.seedJob.enabled` (and
+  `pabc.datasetConfigMap.enabled`) the Job `pabc-seed-<revision>` seeds
+  `files/pabc-dataset.json` after the pabc migrations Job. It records the
+  seeded dataset's sha256 in the table `podiumd_pabc_seed` of PABC's database
+  and seeds again only when the dataset changes. A seed **replaces** all
+  applications, roles, domains, entity types and mappings, UI edits included;
+  there is no merge. A first run on a PABC that already holds functional roles
+  or mappings records the dataset without seeding. To re-seed on purpose:
+  `DELETE FROM podiumd_pabc_seed;`, then deploy. Helm removes the previous
+  revision's seed Job on the next upgrade, so the log of a seed run is kept
+  only in the log store (Loki): `{job_name="pabc-seed-<revision>"}`.
 - No Redis, ClamAV, Elasticsearch, RabbitMQ, SMTP, or Open Zaak /
   Open Notificaties registration.
 

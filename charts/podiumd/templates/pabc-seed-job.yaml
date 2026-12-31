@@ -1,122 +1,239 @@
 {{/*
-Pod template for the one-shot PABC seed job, rendered separately so its
-checksum can go into the Job name (see below).
+psql environment from the pabc Secret's Npgsql connection string
+(ConnectionStrings__Pabc: Host=...;Port=...;Database=...;Username=...;Password=...),
+for the SQL steps of the seed Job. Reading the Secret, not values, also covers
+pabc.existingSecret.
 */}}
-{{- define "podiumd.pabcSeedJob.podTemplate" -}}
-metadata:
-  labels:
-    {{- include "podiumd.selectorLabels" . | nindent 4 }}
-    app.kubernetes.io/component: pabc
-spec:
-  {{- if .Values.pabc.migrations.nodeSelector }}
-  nodeSelector:
-    {{- toYaml .Values.pabc.migrations.nodeSelector | nindent 4 }}
-  {{- else if .Values.pabc.nodeSelector }}
-  nodeSelector:
-    {{- toYaml .Values.pabc.nodeSelector | nindent 4 }}
-  {{- else if .Values.nodeSelector }}
-  nodeSelector:
-    {{- toYaml .Values.nodeSelector | nindent 4 }}
-  {{- end }}
-  restartPolicy: Never
-  volumes:
-  - name: pabc-dataset
-    configMap:
-      name: pabc-dataset
-      items:
-      - key: dataset.json
-        path: dataset.json
-  # readOnlyRootFilesystem is on, and the .NET runtime wants a writable
-  # scratch dir even though the migration service itself only reads.
-  - name: tmp
-    emptyDir:
-      sizeLimit: 64Mi
-  {{- if .Values.pabc.migrations.prefill.applications }}
-  # The pabc ConfigMap sets PREFILL_PATH whenever prefill is configured.
-  - name: prefill
-    configMap:
-      name: {{ .Values.pabc.fullnameOverride | default "pabc" }}-prefill
-  {{- end }}
-  automountServiceAccountToken: false
-  containers:
-  - name: pabc-seed
-    image: {{ include "podiumd.image" .Values.pabc.migrations.image }}
-    imagePullPolicy: {{ .Values.pabc.migrations.image.pullPolicy | default "IfNotPresent" }}
-    resources:
-      {{- toYaml .Values.pabc.seedJob.resources | nindent 6 }}
-    securityContext:
-      runAsNonRoot: true
-      allowPrivilegeEscalation: false
-      readOnlyRootFilesystem: true
-      capabilities:
-        drop: ["ALL"]
-      seccompProfile:
-        type: RuntimeDefault
-    # Database connection, API keys and OIDC settings come from the objects
-    # the pabc subchart already renders (fullnameOverride: pabc).
-    envFrom:
-    - secretRef:
-        name: {{ .Values.pabc.existingSecret | default .Values.pabc.fullnameOverride | default "pabc" }}
-    - configMapRef:
-        name: {{ .Values.pabc.fullnameOverride | default "pabc" }}
-    # Explicit env wins over envFrom, so this also overrides a
-    # JSON_DATASET_PATH that migrations.dataSetPath may have put in the
-    # ConfigMap.
-    env:
-    - name: JSON_DATASET_PATH
-      value: /dataset/dataset.json
-    volumeMounts:
-    - name: pabc-dataset
-      mountPath: /dataset
-      readOnly: true
-    - name: tmp
-      mountPath: /tmp
-    {{- if .Values.pabc.migrations.prefill.applications }}
-    - name: prefill
-      mountPath: /app/prefill.json
-      subPath: prefill.json
-      readOnly: true
-    {{- end }}
+{{- define "podiumd.pabcSeedJob.pgEnv" -}}
+connection=$(printenv ConnectionStrings__Pabc)
+IFS=';'
+for pair in $connection; do
+  key=$(printf '%s' "${pair%%=*}" | tr '[:upper:]' '[:lower:]' | tr -d ' ')
+  value=${pair#*=}
+  # Npgsql allows a quoted value; one with a ";" in it is not supported here.
+  case "$value" in
+    \"*\") value=${value#\"}; value=${value%\"} ;;
+    \'*\') value=${value#\'}; value=${value%\'} ;;
+  esac
+  case "$key" in
+    host|server) export PGHOST="$value" ;;
+    port) [ "$value" = 0 ] || export PGPORT="$value" ;;
+    database) export PGDATABASE="$value" ;;
+    username|userid|user) export PGUSER="$value" ;;
+    password) export PGPASSWORD="$value" ;;
+    # Npgsql's VerifyCA and VerifyFull are libpq's verify-ca and verify-full.
+    sslmode)
+      PGSSLMODE=$(printf '%s' "$value" | tr '[:upper:]' '[:lower:]')
+      case "$PGSSLMODE" in verifyca) PGSSLMODE=verify-ca ;; verifyfull) PGSSLMODE=verify-full ;; esac
+      export PGSSLMODE ;;
+  esac
+done
+unset IFS
+# No NOTICE lines such as "relation ... already exists, skipping".
+export PGOPTIONS='-c client_min_messages=warning'
 {{- end }}
+
+{{- define "podiumd.pabcSeedJob.sqlContainer" -}}
+- name: {{ .name }}
+  image: {{ include "podiumd.image" .root.Values.pabc.seedJob.image }}
+  imagePullPolicy: {{ .root.Values.pabc.seedJob.image.pullPolicy | default "IfNotPresent" }}
+  resources:
+    {{- toYaml .root.Values.pabc.seedJob.resources | nindent 4 }}
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 999
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: RuntimeDefault
+  env:
+  - name: ConnectionStrings__Pabc
+    valueFrom:
+      secretKeyRef:
+        name: {{ .root.Values.pabc.existingSecret | default .root.Values.pabc.fullnameOverride | default "pabc" }}
+        key: ConnectionStrings__Pabc
+  - name: DATASET_SHA256
+    value: {{ .datasetSha | quote }}
+  command: ["/bin/sh", "-c"]
+  args:
+  - |
+    set -eu
+    {{- include "podiumd.pabcSeedJob.pgEnv" . | nindent 4 }}
+    {{- .script | nindent 4 }}
+  volumeMounts:
+  - name: decision
+    mountPath: /work
+{{- end }}
+
 {{- if and .Values.pabc.enabled .Values.pabc.seedJob.enabled }}
+{{- $pabcName := .Values.pabc.fullnameOverride | default "pabc" }}
+{{- $datasetSha := .Files.Get "files/pabc-dataset.json" | sha256sum }}
 ---
-# Job: one-shot seed of the PABC authorisation dataset.
+# Job: seeds the PABC database from files/pabc-dataset.json once per dataset
+# (podiumd-chart-77).
 #
-# Runs the pabc-migrations image with JSON_DATASET_PATH pointing at the
-# pabc-dataset ConfigMap. The migration service runs EF migrations and then
-# REPLACES all applications, application roles, functional roles, domains,
-# entity types and mappings with the dataset contents (see DatabaseInitializer:
-# ExecuteDeleteAsync on all six tables, then insert). It is therefore NOT wired
-# into pabc.migrations.dataSetPath: that job reruns on every helm upgrade and
-# would wipe every edit made in the PABC UI.
+# The seed runs the pabc-migrations image with JSON_DATASET_PATH: it runs the EF
+# migrations and then REPLACES all applications, application roles, functional
+# roles, domains, entity types and mappings with the dataset, edits made in the
+# PABC UI included. So it must run only for a dataset that is not seeded yet.
 #
-# Idempotency: the Job name carries a checksum of everything that decides what
-# this Job does, being the dataset file plus the rendered pod template. An
-# unchanged input renders the same name on every upgrade, so the completed Job
-# already exists and nothing reruns. Changing files/pabc-dataset.json yields a
-# new name and deliberately re-seeds. There is intentionally no
-# ttlSecondsAfterFinished: the finished Job object IS the marker that says
-# "already seeded", and letting it be garbage collected would re-seed on
-# the next upgrade and discard UI edits.
-#
-# The pod template has to be in the checksum as well, because spec.template on
-# a batch/v1 Job is immutable: bumping pabc.migrations.image.tag or changing
-# seedJob.resources against an identical dataset would otherwise keep the old
-# name and make the next helm upgrade fail on "field is immutable". Hashing it
-# is safe against chart bumps: the template carries only selectorLabels (name
-# and release), not the helm.sh/chart label that the ConfigMap has, so a chart
-# version bump on its own does not re-seed a curated environment.
-{{- $podTemplate := include "podiumd.pabcSeedJob.podTemplate" . }}
-{{- $jobSuffix := printf "%s\n%s" (.Files.Get "files/pabc-dataset.json") $podTemplate | sha256sum | trunc 10 }}
+# The marker is a row in the PABC database itself (table podiumd_pabc_seed, the
+# dataset's sha256), so it lives exactly as long as the data: a restored or new
+# database brings its own marker or none. The Job runs on every deploy and its
+# steps decide:
+#   1. wait-for-migrations: until the pabc chart's pabc-migrations-<revision>
+#      Job has completed, so the two never run the migrations at the same time.
+#   2. decide: the stored sha equals the dataset's: skip. Another sha: seed. No
+#      row yet (first run): seed when PABC holds no functional roles or mappings
+#      (a new database; the migrations' prefill only adds applications), else
+#      adopt: record the sha without seeding, keeping what is there.
+#   3. seed: the migration service with the dataset, only for "seed".
+#   4. record: writes the sha after "seed" or "adopt".
+# A failed step leaves the old marker, so the next deploy tries again.
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: pabc-seed-job-{{ $jobSuffix }}
+  name: pabc-seed-{{ .Release.Revision }}
   labels:
     {{- include "podiumd.labels" . | nindent 4 }}
     app.kubernetes.io/component: pabc
 spec:
-  backoffLimit: 10
+  backoffLimit: {{ .Values.pabc.seedJob.backoffLimit }}
+  ttlSecondsAfterFinished: {{ .Values.pabc.seedJob.ttlSecondsAfterFinished }}
   template:
-    {{- $podTemplate | nindent 4 }}
+    metadata:
+      labels:
+        {{- include "podiumd.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: pabc
+    spec:
+      {{- if .Values.pabc.migrations.nodeSelector }}
+      nodeSelector:
+        {{- toYaml .Values.pabc.migrations.nodeSelector | nindent 8 }}
+      {{- else if .Values.pabc.nodeSelector }}
+      nodeSelector:
+        {{- toYaml .Values.pabc.nodeSelector | nindent 8 }}
+      {{- else if .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml .Values.nodeSelector | nindent 8 }}
+      {{- end }}
+      restartPolicy: Never
+      # The pabc chart's ServiceAccount may read Jobs (Role
+      # <pabc>-service-job-reader), which wait-for-migrations needs.
+      serviceAccountName: {{ $pabcName }}
+      automountServiceAccountToken: true
+      volumes:
+      - name: pabc-dataset
+        configMap:
+          name: pabc-dataset
+          items:
+          - key: dataset.json
+            path: dataset.json
+      # readOnlyRootFilesystem is on, and the .NET runtime wants a writable
+      # scratch dir even though the migration service itself only reads.
+      - name: tmp
+        emptyDir:
+          sizeLimit: 64Mi
+      - name: decision
+        emptyDir:
+          sizeLimit: 1Mi
+      {{- if .Values.pabc.migrations.prefill.applications }}
+      # The pabc ConfigMap sets PREFILL_PATH whenever prefill is configured.
+      - name: prefill
+        configMap:
+          name: {{ $pabcName }}-prefill
+      {{- end }}
+      initContainers:
+      - name: wait-for-migrations
+        image: {{ include "podiumd.image" .Values.pabc.initContainers.waitFor.image }}
+        imagePullPolicy: {{ .Values.pabc.initContainers.waitFor.image.pullPolicy | default "IfNotPresent" }}
+        args:
+        - job-wr
+        - {{ printf "%s-migrations-%d" $pabcName .Release.Revision }}
+        resources:
+          {{- toYaml .Values.pabc.seedJob.resources | nindent 10 }}
+        securityContext:
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+          seccompProfile:
+            type: RuntimeDefault
+      {{- $decide := `psql -v ON_ERROR_STOP=1 -qAt -c "CREATE TABLE IF NOT EXISTS podiumd_pabc_seed (dataset_sha256 text PRIMARY KEY, seeded_at timestamptz NOT NULL DEFAULT now())"
+stored=$(psql -v ON_ERROR_STOP=1 -qAt -c "SELECT dataset_sha256 FROM podiumd_pabc_seed LIMIT 1")
+if [ "$stored" = "$DATASET_SHA256" ]; then
+  decision=skip
+elif [ -n "$stored" ]; then
+  decision=seed
+else
+  # Assigned first: set -e does not apply inside an if condition, and a failed
+  # query must fail the pod, not choose the seed that wipes the data.
+  has_data=$(psql -v ON_ERROR_STOP=1 -qAt -c "SELECT EXISTS (SELECT 1 FROM functional_role) OR EXISTS (SELECT 1 FROM mapping)")
+  if [ "$has_data" = t ]; then decision=adopt; else decision=seed; fi
+fi
+printf '%s' "$decision" > /work/decision
+case "$decision" in
+  skip) echo "The dataset $DATASET_SHA256 is seeded already: no seed." ;;
+  seed) echo "Seeding the dataset $DATASET_SHA256 (seeded before: ${stored:-none})." ;;
+  adopt) echo "PABC holds data but no seed marker: recording the dataset $DATASET_SHA256 without seeding, so the data stays." ;;
+esac` }}
+      {{- include "podiumd.pabcSeedJob.sqlContainer" (dict "root" . "name" "decide" "datasetSha" $datasetSha "script" $decide) | nindent 6 }}
+      - name: seed
+        image: {{ include "podiumd.image" .Values.pabc.migrations.image }}
+        imagePullPolicy: {{ .Values.pabc.migrations.image.pullPolicy | default "IfNotPresent" }}
+        resources:
+          {{- toYaml .Values.pabc.seedJob.resources | nindent 10 }}
+        securityContext:
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+          seccompProfile:
+            type: RuntimeDefault
+        # The image's entrypoint is the migration service; its /bin/sh starts
+        # it only when decide chose "seed".
+        command: ["/bin/sh", "-c"]
+        args:
+        - |
+          if [ "$(cat /work/decision)" = seed ]; then exec dotnet PABC.MigrationService.dll; fi
+          echo "No seed: $(cat /work/decision)."
+        # Database connection, API keys and OIDC settings come from the objects
+        # the pabc subchart already renders (fullnameOverride: pabc).
+        envFrom:
+        - secretRef:
+            name: {{ .Values.pabc.existingSecret | default $pabcName }}
+        - configMapRef:
+            name: {{ $pabcName }}
+        # Explicit env wins over envFrom, so this also overrides a
+        # JSON_DATASET_PATH that migrations.dataSetPath may have put in the
+        # ConfigMap.
+        env:
+        - name: JSON_DATASET_PATH
+          value: /dataset/dataset.json
+        volumeMounts:
+        - name: pabc-dataset
+          mountPath: /dataset
+          readOnly: true
+        - name: tmp
+          mountPath: /tmp
+        - name: decision
+          mountPath: /work
+          readOnly: true
+        {{- if .Values.pabc.migrations.prefill.applications }}
+        - name: prefill
+          mountPath: /app/prefill.json
+          subPath: prefill.json
+          readOnly: true
+        {{- end }}
+      containers:
+      {{- $record := `case "$(cat /work/decision)" in
+  seed|adopt)
+    psql -v ON_ERROR_STOP=1 -q -c "BEGIN; DELETE FROM podiumd_pabc_seed; INSERT INTO podiumd_pabc_seed (dataset_sha256) VALUES ('$DATASET_SHA256'); COMMIT;"
+    echo "Recorded the dataset $DATASET_SHA256 as seeded." ;;
+  *) echo "Nothing to record." ;;
+esac` }}
+      {{- include "podiumd.pabcSeedJob.sqlContainer" (dict "root" . "name" "record" "datasetSha" $datasetSha "script" $record) | nindent 6 }}
 {{- end }}
