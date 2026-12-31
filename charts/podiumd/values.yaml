@@ -567,7 +567,9 @@ redis-operator:
     # takes out at most one of them. The zone matters for the disks: a Redis volume is a zonal
     # disk, created in the zone of the pod's first node, and keeps its pod in that zone
     # (podiumd-chart-79). ScheduleAnyway: on a cluster with fewer nodes or zones than replicas,
-    # or without zone labels (minikube), the pods still start.
+    # or without zone labels (minikube), the pods still start. The scheduler ignores a node
+    # without a zone label for both items, so on a multi-node cluster without zone labels the
+    # hostname spread stops working too: there, set this list to the hostname item only.
     # The template adds the selector (app: redis-ha; the sentinel pods carry app: redis-ha-s) to
     # an item without its own labelSelector.
     # Set to [] to schedule freely.
@@ -621,7 +623,8 @@ redis-operator:
           cpu: 100m
           memory: 64Mi
       # -- Spread the sentinels over the nodes and the zones, so one node or zone failure leaves
-      # a majority.
+      # a majority. On a multi-node cluster without zone labels, set this list to the hostname
+      # item only, as for the Redis pods.
       # The template adds the sentinel pods' selector to an item without its own labelSelector.
       topologySpreadConstraints:
         - maxSkew: 1
