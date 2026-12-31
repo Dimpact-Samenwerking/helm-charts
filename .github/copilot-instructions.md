@@ -97,13 +97,13 @@ Does NOT define app containers directly. It:
 - Wires shared config across sub-charts via `values.yaml`
 - Enables/disables via `<component>.enabled` booleans + `tags.*` groups
 - ~30 custom templates for cross-cutting concerns:
-  - `keycloak-cr.yaml`, `keycloak-secrets.yaml`, `keycloak-*-realm-config.yaml` — Keycloak operator CRD, DB creds, realm ConfigMaps
-  - `keycloak-ensure-*.yaml`, `keycloak-import-*.yaml` — Jobs provisioning SA client, admin user, realm imports
+  - `keycloak/` — Keycloak: the CR, DB creds, the bootstrap Jobs (`ensure-*-job.yaml`), and per realm (`master-realm/`, `podiumd-realm/`) the ConfigMap, Secret and import Job; the podiumd realm config is split into `_*.tpl` parts
   - `api-proxy-*.yaml` — nginx Deployment/Service/ConfigMap proxying BAG, BRP, KVK Dutch gov APIs
   - `adapter-*.yaml` — KISS adapter Deployment/Service/ConfigMap/Secret
   - `*-storage.yaml` — PVCs for stateful apps (Azure CSI driver)
   - `create-required-*.yaml` — Python seeding jobs (scripts in ConfigMaps); must be idempotent or guarded by `global.configuration` flags
   - `_helpers.tpl` — Shared label/name/image helpers
+  - A component with several templates gets its own folder `templates/<component>/`: file names without the component prefix, a Job's file name ending in `-job.yaml`, the component's helpers in its own `_helpers.tpl` (names keep the `podiumd.<component>.` prefix), its render guards in its own `validations.yaml`, and large templated YAML split into named `_*.tpl` parts. `files/` holds only static content (scripts, JSON)
   - `serviceaccount.yaml` — Shared ServiceAccount for seeding jobs
 
 **Key sub-charts**: OpenZaak, OpenKlant, OpenFormulieren, OpenInwoner, OpenNotificaties, Objecten (the `openobject` chart, aliased `objecten` — merges the former separate Objecten+Objecttypen), KISS, ZAC, Keycloak Operator, ClamAV, Redis Operator, more.
@@ -126,7 +126,7 @@ Does NOT define app containers directly. It:
 
 ### Keycloak Migration (Active)
 Transitioning Bitnami Keycloak + Infinispan → **Hostzero Keycloak Operator**:
-- **New (default)**: `keycloak-operator.enabled: true` — manages Keycloak via `Keycloak` CRD (`keycloak-cr.yaml`)
+- **New (default)**: `keycloak-operator.enabled: true` — manages Keycloak via `Keycloak` CRD (`keycloak/cr.yaml`)
 - **Legacy (deprecated)**: `keycloak.enabled: true` + `infinispan.enabled: true`
 - Both use SAME PostgreSQL database; realm data preserved
 - Key `keycloak.*` values (e.g. `externalDatabase`, `secretsName`, `config`, `image`) shared by both
@@ -158,7 +158,7 @@ All images in podiumd templates use `{{ include "podiumd.image" <image> }}` with
 On aks-blue envs, all images pulled from env-specific ACR (set via `global.imageRegistry`). Tags defined by chart defaults — env values files only contain repository overrides, not tags.
 
 ### Keycloak Client URLs
-Every Keycloak client with redirect URIs in `keycloak-podiumd-realm-config.yaml` must have an entry in its `$oidcClients` render check, gated on the component's `.enabled` (and the client's own `keycloak.config.clients.<name>.enabled` flag where it has one). Adding a client means adding that entry and a `ci.podiumd.test` URL in `ci/lint-values.yaml`. NEVER give the URL an `example.nl` default in `values.yaml`: keep it `""` and put the example in the `# --` comment.
+Every Keycloak client with redirect URIs in `keycloak/podiumd-realm/_clients.tpl` must have an entry in the `$oidcClients` render check of `keycloak/podiumd-realm/config.yaml`, gated on the component's `.enabled` (and the client's own `keycloak.config.clients.<name>.enabled` flag where it has one). Adding a client means adding that entry and a `ci.podiumd.test` URL in `ci/lint-values.yaml`. NEVER give the URL an `example.nl` default in `values.yaml`: keep it `""` and put the example in the `# --` comment.
 
 ### AKS-Blue Cluster Conventions
 - **Never** `helm install/upgrade/delete` or `kubectl apply/delete` directly against aks-blue. All changes via CI/CD pipeline.

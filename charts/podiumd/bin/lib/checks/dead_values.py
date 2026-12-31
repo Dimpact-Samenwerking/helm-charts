@@ -59,6 +59,7 @@ from lib.chart.pull_and_subchart_resolution import subchart_values
 from lib.chart.values_tree_primitives import ValuesPath
 from lib.chart.values_tree_primitives import deep_merge
 from lib.chart.values_tree_primitives import mapping_at
+from lib.chart.values_tree_primitives import own_template_sources
 from lib.chart.values_tree_primitives import values_key_of
 from lib.procutil import run
 from lib.render_scope import CHART_NAME
@@ -337,13 +338,9 @@ def _own_template_subchart_refs(chart_dir: Path) -> set[str]:
 
     _make_own_scope must keep these vendored. Read literally from the templates, not guessed.
     """
-    templates_dir = chart_dir / "templates"
-    if not templates_dir.is_dir():
-        return set()
     refs: set[str] = set()
-    for path in sorted(templates_dir.rglob("*.yaml")):
-        if path.is_file():
-            refs.update(re.findall(r"\.Subcharts\.([A-Za-z0-9_-]+)", path.read_text(encoding="utf-8")))
+    for path in own_template_sources(chart_dir):
+        refs.update(re.findall(r"\.Subcharts\.([A-Za-z0-9_-]+)", path.read_text(encoding="utf-8")))
     return refs
 
 

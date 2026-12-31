@@ -182,7 +182,7 @@ keycloak:
   # rolls a patch release or the same version from another registry; a minor
   # or major upgrade is still recreated. With Auto, a deploy that changes the
   # running Keycloak's major or minor version uses RecreateOnImageChange
-  # instead (templates/keycloak-cr.yaml), so no update Job runs and fails.
+  # instead (templates/keycloak/cr.yaml), so no update Job runs and fails.
   # Any field of the CR's spec.update (strategy, revision, labels, scheduling)
   # can be set here.
   update:
@@ -3718,7 +3718,7 @@ kiss:
         truncate:
       # -- Rolnamen zoals ze in de podiumd-realm staan (client kiss). KISS 3.0.0
       # splitst de redacteursrol in REDACTEUR en BEHEERDER; de realm-config in
-      # templates/keycloak-podiumd-realm-config.yaml levert beide rollen.
+      # templates/keycloak/podiumd-realm/config.yaml levert beide rollen.
       klantcontactmedewerkerRole: "Klantcontactmedewerker"
       redacteurRole: "Redacteur"
       kennisbankRole: "Kennisbank"
@@ -5811,7 +5811,7 @@ openbao:
     # -- Allow `bao login -method=oidc` from a workstation: adds the redirect URI http://localhost:8250/oidc/callback to the Keycloak client and the OIDC role. Off by default (security review NW-13): any local process on port 8250 could catch the login. Without it, log in to the OpenBao UI and use its token.
     cliLogin: false
     # Keycloak OIDC client secret for the `openbao` client. Empty => auto-generated
-    # and kept stable across upgrades by keycloak-podiumd-realm-secrets.yaml
+    # and kept stable across upgrades by keycloak/podiumd-realm/secrets.yaml
     # (identical pattern to the other apps' OIDC secrets).
     secrets:
       keycloak_client_secret: ""
@@ -5825,7 +5825,7 @@ openbao:
     uploadersGroup: vault-uploaders
     # Keycloak CLIENT-ROLE (on the `openbao` client) that gates upload access.
     # Single source of truth: templates the realm role and the group's role
-    # mapping (keycloak-podiumd-realm-config.yaml), and the config Job names
+    # mapping (keycloak/podiumd-realm/config.yaml), and the config Job names
     # the OpenBao group-alias after it — the openbao client's role mapper
     # emits client-role names in the token's `groups` claim, so alias name and
     # claim value must both be this role name for the binding to match.

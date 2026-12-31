@@ -795,6 +795,18 @@ def test_own_template_files_referencing_finds_a_literal_values_reference(
     assert files == ["templates/frankgateway-nginx.yaml"]
 
 
+def test_own_template_files_referencing_finds_a_tpl_part_in_a_subfolder(
+    libchartvaluestreeprimitives: ModuleType, tmp_path: Path
+):
+    """A component folder's named template part reads values too (templates/keycloak/...)."""
+    realm_dir = tmp_path / "templates" / "keycloak" / "podiumd-realm"
+    realm_dir.mkdir(parents=True)
+    (realm_dir / "_clients.tpl").write_text("rootUrl: {{ $root.Values.zac.contextUrl }}\n", encoding="utf-8")
+    (realm_dir / "notes.txt").write_text("{{ .Values.zac.contextUrl }}\n", encoding="utf-8")
+    files = libchartvaluestreeprimitives.own_template_files_referencing(tmp_path, "zac")
+    assert files == ["templates/keycloak/podiumd-realm/_clients.tpl"]
+
+
 def test_own_template_files_referencing_no_templates_dir_returns_empty(
     libchartvaluestreeprimitives: ModuleType, tmp_path: Path
 ):

@@ -37,14 +37,16 @@ SERVICE_ACCOUNT_CLIENT = """\
 """
 
 
-def write_realm_config(chart_dir: Path, text: str):
-    templates_dir = chart_dir / "templates"
-    templates_dir.mkdir(exist_ok=True)
-    (templates_dir / "keycloak-podiumd-realm-config.yaml").write_text(text, encoding="utf-8")
+def write_realm_config(chart_dir: Path, texts: tuple[str, str]):
+    """Write (config.yaml text, _clients.tpl text) where the check reads them."""
+    realm_dir = chart_dir / "templates" / "keycloak" / "podiumd-realm"
+    realm_dir.mkdir(parents=True, exist_ok=True)
+    (realm_dir / "config.yaml").write_text(texts[0], encoding="utf-8")
+    (realm_dir / "_clients.tpl").write_text(texts[1], encoding="utf-8")
 
 
-def realm(*clients: str, header: str = OIDC_CLIENTS) -> str:
-    return "".join((header, "data:\n  realm.yaml: |\n    clients:\n", *clients))
+def realm(*clients: str, header: str = OIDC_CLIENTS) -> tuple[str, str]:
+    return f"{header}data:\n  realm.yaml: |\n", "".join(("    clients:\n", *clients))
 
 
 def test_covered_client_passes(vp: ModuleType, tmp_path: Path):
@@ -121,7 +123,7 @@ def test_missing_template_fails(vp: ModuleType, tmp_path: Path, capsys: pytest.C
     ok, detail = vp.check_oidc_url_coverage(tmp_path)
     assert ok is False
     assert "realm config template missing" in detail
-    assert "keycloak-podiumd-realm-config.yaml not found" in capsys.readouterr().out
+    assert "podiumd-realm/_clients.tpl not found" in capsys.readouterr().out
 
 
 def test_multiple_redirect_uri_lines_in_one_client_each_checked(
