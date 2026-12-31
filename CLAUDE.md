@@ -135,10 +135,12 @@ The rule is in [`.github/copilot-instructions.md` § Where CVE numbers may appea
 | `/verify-release-branches` | Audit release branch hygiene |
 | `/kc-list-idp` | List configured Keycloak IDPs |
 | `/kc-idp-secret` | Manage Keycloak IDP secrets |
+| `/helm-docs-check` | Check that a chart's `README.md` matches its `values.yaml` |
+| `/helm-scripts-lint` | Lint the podiumd Python helper scripts |
+| `/upgrade-guide` | Write or review the upgrade docs of the current hop |
 
 ## Available skills
 
 | Skill | Purpose |
 |---|---|
-| `/podiumd-check-updates` | Check available updates for all PodiumD components |
-| `/podiumd-configure-component` | Generate environment-specific component config + Keycloak client |
+| `/release-notes` | Write the release notes and slide deck for a PodiumD release |
