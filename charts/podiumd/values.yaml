@@ -3507,8 +3507,8 @@ eck-operator:
   # override: values-enable-observability.yaml sets config.metrics.port and enables podMonitor
   installCRDs: true
   image:
-    tag: "3.5.0"
-    digest: "sha256:b6f261372d9d9af7b00aab03efea25263314d16063c4d440ac322e52c2fdf314"
+    tag: "3.6.0"
+    digest: "sha256:1090615b10ed356ec8094ef03fe6acb468be7ed2c7e9ce35e6776697ad7ed64f"
   createClusterScopedResources: false
   config:
     # no RBAC access to cluster-wide storage classes, hence disable storage class validation

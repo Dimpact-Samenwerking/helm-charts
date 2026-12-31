@@ -108,7 +108,7 @@ dependencies:
     version: 0.28.1
     condition: redis-operator.enabled
   - name: eck-operator
-    version: 3.5.0
+    version: 3.6.0
     repository: https://helm.elastic.co
     condition: eck-operator.enabled
     tags:
