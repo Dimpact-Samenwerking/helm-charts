@@ -10,13 +10,22 @@ IFS=';'
 for pair in $connection; do
   key=$(printf '%s' "${pair%%=*}" | tr '[:upper:]' '[:lower:]' | tr -d ' ')
   value=${pair#*=}
+  # Npgsql allows a quoted value; one with a ";" in it is not supported here.
+  case "$value" in
+    \"*\") value=${value#\"}; value=${value%\"} ;;
+    \'*\') value=${value#\'}; value=${value%\'} ;;
+  esac
   case "$key" in
     host|server) export PGHOST="$value" ;;
     port) [ "$value" = 0 ] || export PGPORT="$value" ;;
     database) export PGDATABASE="$value" ;;
     username|userid|user) export PGUSER="$value" ;;
     password) export PGPASSWORD="$value" ;;
-    sslmode) PGSSLMODE=$(printf '%s' "$value" | tr '[:upper:]' '[:lower:]'); export PGSSLMODE ;;
+    # Npgsql's VerifyCA and VerifyFull are libpq's verify-ca and verify-full.
+    sslmode)
+      PGSSLMODE=$(printf '%s' "$value" | tr '[:upper:]' '[:lower:]')
+      case "$PGSSLMODE" in verifyca) PGSSLMODE=verify-ca ;; verifyfull) PGSSLMODE=verify-full ;; esac
+      export PGSSLMODE ;;
   esac
 done
 unset IFS
@@ -26,8 +35,8 @@ export PGOPTIONS='-c client_min_messages=warning'
 
 {{- define "podiumd.pabcSeedJob.sqlContainer" -}}
 - name: {{ .name }}
-  image: {{ include "podiumd.image" .root.Values.global.images.postgres }}
-  imagePullPolicy: {{ .root.Values.global.images.postgres.pullPolicy | default "IfNotPresent" }}
+  image: {{ include "podiumd.image" .root.Values.pabc.seedJob.image }}
+  imagePullPolicy: {{ .root.Values.pabc.seedJob.image.pullPolicy | default "IfNotPresent" }}
   resources:
     {{- toYaml .root.Values.pabc.seedJob.resources | nindent 4 }}
   securityContext:
@@ -158,10 +167,11 @@ if [ "$stored" = "$DATASET_SHA256" ]; then
   decision=skip
 elif [ -n "$stored" ]; then
   decision=seed
-elif [ "$(psql -v ON_ERROR_STOP=1 -qAt -c "SELECT EXISTS (SELECT 1 FROM functional_role) OR EXISTS (SELECT 1 FROM mapping)")" = t ]; then
-  decision=adopt
 else
-  decision=seed
+  # Assigned first: set -e does not apply inside an if condition, and a failed
+  # query must fail the pod, not choose the seed that wipes the data.
+  has_data=$(psql -v ON_ERROR_STOP=1 -qAt -c "SELECT EXISTS (SELECT 1 FROM functional_role) OR EXISTS (SELECT 1 FROM mapping)")
+  if [ "$has_data" = t ]; then decision=adopt; else decision=seed; fi
 fi
 printf '%s' "$decision" > /work/decision
 case "$decision" in
