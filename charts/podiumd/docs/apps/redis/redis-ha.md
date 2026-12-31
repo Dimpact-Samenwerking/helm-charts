@@ -256,7 +256,7 @@ Three settings under `redis-operator.redis-ha` limit what a failover does to the
 
 | Value | Default | Effect |
 | --- | --- | --- |
-| `topologySpreadConstraints` | `maxSkew: 1` on `kubernetes.io/hostname`, `ScheduleAnyway` | The Redis pods go to different nodes where possible. `ScheduleAnyway` does not guarantee it: with fewer nodes than pods, or a zonal disk that keeps a pod in its zone, one node fault can take out more than one pod. |
+| `topologySpreadConstraints` | `maxSkew: 1` on `kubernetes.io/hostname` and on `topology.kubernetes.io/zone` (since 4.11.0), `ScheduleAnyway` | The Redis pods go to different nodes and zones where possible. `ScheduleAnyway` does not guarantee it: with fewer nodes or zones than pods, or a zonal disk that keeps a pod in its zone, one node or zone fault can take out more than one pod. |
 | `pdb` | `enabled: true`, `maxUnavailable: 1` | The operator creates a PodDisruptionBudget: a node drain evicts one Redis pod at a time. |
 | `masterReadinessCheck.enabled` | `true` | A pod labelled `redis-role=master` that reports `role:slave` itself is NotReady, so it drops out of the `redis-ha-master` Service (IN-2961). A pod that reports `role:slave` also closes its client connections older than 10 seconds (podiumd-chart-28, below). |
 
@@ -280,9 +280,12 @@ operator's, the exporter's and the probe's own connections are younger than that
 apps back until replication is up is not possible from this chart: their charts have no init
 containers. (IN-2962 asks Maykin to reconnect on `READONLY`.)
 
-The spread only applies where the scheduler has a choice. The Redis volumes are zonal disks, so
-an existing pod restarts in the zone of its disk; to move a replica, recreate it with a new volume
-as described in the 4.10.0 upgrade guide ("Redis HA: failover safeguards").
+The spread only applies where the scheduler has a choice. The Redis volumes are zonal disks,
+created in the zone of a pod's first node, so an existing pod restarts in the zone of its disk.
+When the cluster loses the other nodes of that zone (an autoscaler scale-down), all Redis pods can
+end up on one node (podiumd-chart-79). The zone spread (4.11.0) only places new disks; to move an
+existing one, recreate a replica with a new volume as described in the 4.10.5 → 4.11.0 upgrade
+guide, step E6.
 
 ---
 
